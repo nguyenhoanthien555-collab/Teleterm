@@ -33,18 +33,9 @@ export class FootstepAudioSystem {
 
     initAudioContext() {
         const unlock = () => {
-            if (!this.ctx) {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (AudioCtx) {
-                    this.ctx = new AudioCtx();
-                    this.masterGain = this.ctx.createGain();
-                    const initialVol = this.volumeLevel * soundSettings.getEffectivePlayerSoundsVolume();
-                    this.masterGain.gain.setValueAtTime(initialVol, this.ctx.currentTime);
-                    this.masterGain.connect(this.ctx.destination);
-                }
-            }
+            this.ensureContext();
             if (this.ctx && this.ctx.state === 'suspended') {
-                this.ctx.resume();
+                this.ctx.resume().catch(() => {});
             }
         };
 
@@ -56,9 +47,8 @@ export class FootstepAudioSystem {
 
     ensureContext() {
         if (!this.ctx) {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) {
-                this.ctx = new AudioCtx();
+            this.ctx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            if (this.ctx && !this.masterGain) {
                 this.masterGain = this.ctx.createGain();
                 this.masterGain.gain.setValueAtTime(this.volumeLevel, this.ctx.currentTime);
                 this.masterGain.connect(this.ctx.destination);
@@ -381,15 +371,21 @@ export class FootstepAudioSystem {
         noiseNode.stop(time + 0.03);
     }
 
-    createNoiseNode(duration) {
-        const bufferSize = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
-        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-            data[i] = Math.random() * 2 - 1;
+    getSharedNoiseBuffer() {
+        if (!this.sharedNoiseBuffer && this.ctx) {
+            const length = Math.floor(this.ctx.sampleRate * 2.0);
+            this.sharedNoiseBuffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+            const data = this.sharedNoiseBuffer.getChannelData(0);
+            for (let i = 0; i < length; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
         }
+        return this.sharedNoiseBuffer;
+    }
+
+    createNoiseNode(duration) {
         const node = this.ctx.createBufferSource();
-        node.buffer = buffer;
+        node.buffer = this.getSharedNoiseBuffer();
         return node;
     }
 }

@@ -137,8 +137,23 @@ export class DynamicQualityScaler {
         const config = tierConfigs[tier] || tierConfigs[2];
 
         // 1. Pixel Ratio
-        if (this.renderer.getPixelRatio() !== config.pixelRatio || force) {
-            this.renderer.setPixelRatio(config.pixelRatio);
+        // If PerformanceManager is active and governing DRS, defer DPR governance to it to prevent thrashing
+        const perfMgr = typeof window !== 'undefined' ? (window.openWorld3D?.performanceManager || window.performanceManager) : null;
+        if (!perfMgr) {
+            if (this.renderer.getPixelRatio() !== config.pixelRatio || force) {
+                this.renderer.setPixelRatio(config.pixelRatio);
+                const composer = typeof window !== 'undefined' ? (window.openWorld3D?.postProcessing?.composer || window.openWorld3D?.composer) : null;
+                if (composer) {
+                    if (typeof composer.setPixelRatio === 'function') {
+                        composer.setPixelRatio(config.pixelRatio);
+                    }
+                    if (typeof composer.setSize === 'function') {
+                        const w = typeof window !== 'undefined' ? window.innerWidth : 1920;
+                        const h = typeof window !== 'undefined' ? window.innerHeight : 1080;
+                        composer.setSize(w, h);
+                    }
+                }
+            }
         }
 
         // 2. Weather particles scaling

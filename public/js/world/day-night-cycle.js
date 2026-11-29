@@ -181,17 +181,17 @@ export class DayNightCycleSystem {
         const shadowFade = THREE.MathUtils.clamp((elevation - 0.08) / 0.15, 0.0, 1.0);
 
         if (this.celestialLight) {
-            // Position light either as Sun (day) or Moon (night)
-            if (sunY >= 0) {
-                this.celestialLight.position.set(sunX, sunY, sunZ);
-                this.celestialLight.color.copy(colors.sunColor);
-                this.celestialLight.intensity = colors.lightIntensity;
-            } else {
-                // Invert for Moon
-                this.celestialLight.position.set(-sunX, -sunY, -sunZ);
-                this.celestialLight.color.copy(colors.sunColor);
-                this.celestialLight.intensity = colors.lightIntensity;
+            // Position light either as Sun (day) or Moon (night) unless governed by authoritative player-tracking shadow caster
+            if (!this.celestialLight.userData?.isPlayerTracking) {
+                if (sunY >= 0) {
+                    this.celestialLight.position.set(sunX, sunY, sunZ);
+                } else {
+                    // Invert for Moon
+                    this.celestialLight.position.set(-sunX, -sunY, -sunZ);
+                }
             }
+            this.celestialLight.color.copy(colors.sunColor);
+            this.celestialLight.intensity = colors.lightIntensity;
 
             // Apply smooth shadow fade near horizon to prevent long shadow artifacts
             if (this.celestialLight.shadow) {

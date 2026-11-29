@@ -45,18 +45,18 @@ export class NpcDialogueSystem {
 
     initAudio() {
         try {
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            if (AudioContext) {
-                this.audioCtx = new AudioContext();
+            if (!this.audioCtx) {
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
             }
         } catch (e) {}
     }
 
     playChime(type = 'talk') {
+        if (!this.audioCtx) this.initAudio();
         if (!this.audioCtx) return;
         try {
             if (this.audioCtx.state === 'suspended') {
-                this.audioCtx.resume();
+                this.audioCtx.resume().catch(() => {});
             }
             const now = this.audioCtx.currentTime;
             const osc = this.audioCtx.createOscillator();

@@ -616,8 +616,10 @@ export class ZenFishingSystem {
 
     getAudioContext() {
         if (!this.audioCtx && typeof window !== 'undefined') {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) this.audioCtx = new AudioCtx();
+            this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+        }
+        if (this.audioCtx && this.audioCtx.state === 'suspended') {
+            this.audioCtx.resume().catch(() => {});
         }
         return this.audioCtx;
     }

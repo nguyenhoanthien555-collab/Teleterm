@@ -54,7 +54,8 @@ export class VoiceChatManager {
 
     getAudioContext() {
         if (!this.ctx) {
-            const existing = (window.openWorld3D && window.openWorld3D.audioCtx) || window.audioContext;
+            const shared = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || null);
+            const existing = shared || (window.openWorld3D && window.openWorld3D.audioCtx) || window.audioContext;
             if (existing && existing.state !== 'closed') {
                 this.ctx = existing;
             } else {

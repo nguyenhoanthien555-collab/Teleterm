@@ -18,8 +18,8 @@
 
     <!-- Stylesheets -->
     <link rel="stylesheet" href="/vendor/xterm/xterm/css/xterm.css">
-    <link rel="stylesheet" href="/style.css?v=33">
-    <link rel="stylesheet" href="/css/desktop-launcher.css?v=33">
+    <link rel="stylesheet" href="/style.css?v=36">
+    <link rel="stylesheet" href="/css/desktop-launcher.css?v=36">
 
     <!-- Immediate Theme Initialization (Zero FOUC) -->
     <script>
@@ -153,36 +153,36 @@
 
         <div class="nav-actions">
             <!-- Thermal Governor Cooling Mode Toggle -->
-            <button id="btn-cooling-mode-toggle" class="cyber-btn-nav btn-cooling-mode" title="Hạ Nhiệt Máy & Tiết Kiệm Pin (Cooling Mode)">
+            <button id="btn-cooling-mode-toggle" class="cyber-btn-nav btn-cooling-mode" title="Hạ Nhiệt Máy & Tiết Kiệm Pin (Cooling Mode)" aria-label="Hạ nhiệt máy Cooling Mode">
                 <span class="cooling-icon">❄️</span> <span class="cooling-text">Cool</span>
             </button>
             <!-- Desktop Installer Direct Download Button -->
-            <a id="btn-download-desktop" class="cyber-btn-nav cyber-btn-download-pc" href="https://github.com/nguyenhoanthien555-collab/Teleterm/releases/download/v1.0.0/TeleTerm.Setup.exe" target="_blank" rel="noopener noreferrer" title="Tải Bản Cài Đặt TeleTerm cho Windows (145MB .exe)">
+            <a id="btn-download-desktop" class="cyber-btn-nav cyber-btn-download-pc" href="https://github.com/nguyenhoanthien555-collab/Teleterm/releases/download/v1.0.0/TeleTerm.Setup.exe" target="_blank" rel="noopener noreferrer" title="Tải Bản Cài Đặt TeleTerm cho Windows (145MB .exe)" aria-label="Tải Game PC Windows (145MB .exe)">
                 <span class="tt-icon" data-icon="download" data-size="15"></span> <span class="btn-pc-text">Tải Game PC</span>
             </a>
             <!-- Launcher / Home Screen Trigger -->
-            <button id="btn-open-launcher" class="cyber-btn-nav" title="Return to Desktop Launcher / Home Screen">
+            <button id="btn-open-launcher" class="cyber-btn-nav" title="Return to Desktop Launcher / Home Screen" aria-label="Return to Home Launcher">
                 <span class="tt-icon" data-icon="home" data-size="15"></span> <span>Home</span>
             </button>
             <!-- Lofi Vibe Capsule Trigger -->
-            <button id="btn-lofi-toggle-panel" class="cyber-btn-nav" title="Open LoFi Chillhop Music Controls">
+            <button id="btn-lofi-toggle-panel" class="cyber-btn-nav" title="Open LoFi Chillhop Music Controls" aria-label="LoFi Music Player">
                 <span class="tt-icon" data-icon="headphones" data-size="15"></span> <span data-i18n="nav_lofi">LoFi</span>
             </button>
             <!-- Avatar Customizer Trigger -->
-            <button id="btn-open-customizer" class="cyber-btn-nav" title="Customize 3D Avatar & Skin">
+            <button id="btn-open-customizer" class="cyber-btn-nav" title="Customize 3D Avatar & Skin" aria-label="Avatar Skin Customizer">
                 <span class="tt-icon" data-icon="shirt" data-size="15"></span> <span data-i18n="nav_skin">Skin</span>
             </button>
             <!-- Fish Dex Encyclopedia Trigger (Alt + F) -->
-            <button id="btn-open-fish-dex" class="cyber-btn-nav" title="Zen Fish Dex Encyclopedia (Alt + F)">
+            <button id="btn-open-fish-dex" class="cyber-btn-nav" title="Zen Fish Dex Encyclopedia (Alt + F)" aria-label="Fish Dex Encyclopedia (Alt + F)">
                 <span class="tt-icon" data-icon="fish" data-size="15"></span> <span>Fish Dex</span>
             </button>
-            <button id="btn-nav-mode" class="cyber-btn-nav active" title="Toggle Explore / Focus Mode">
+            <button id="btn-nav-mode" class="cyber-btn-nav active" title="Toggle Explore / Focus Mode" aria-label="Toggle Explore and Focus Mode">
                 <span id="nav-mode-icon" class="tt-icon" data-icon="compass" data-size="15"></span> <span id="nav-mode-text" data-i18n="nav_mode_explore">Explore</span>
             </button>
-            <button id="btn-theme-toggle" class="cyber-btn-nav btn-theme-toggle" title="Toggle Theme (Dark / Light)">
+            <button id="btn-theme-toggle" class="cyber-btn-nav btn-theme-toggle" title="Toggle Theme (Dark / Light)" aria-label="Toggle Dark and Light Theme">
                 <span id="theme-toggle-icon" class="tt-icon" data-icon="moon" data-size="15"></span> <span id="theme-toggle-text">Dark</span>
             </button>
-            <button id="btn-nav-hub" class="cyber-btn-nav" title="Quick Control Hub">
+            <button id="btn-nav-hub" class="cyber-btn-nav" title="Quick Control Hub" aria-label="Quick Control Hub">
                 <span class="tt-icon" data-icon="settings" data-size="15"></span> <span data-i18n="nav_hub">Hub</span>
             </button>
         </div>
@@ -1700,6 +1700,7 @@
     <div id="toast-container"></div>
 
     <!-- METAVERSE CLIENT SUBSYSTEMS -->
+    <script type="module" src="/js/core/audio-context-manager.js?v=46"></script>
     <script type="module" src="/js/ui/teleterm-icons.js?v=26"></script>
     <script src="/js/lofi-engine.js?v=25"></script>
     <script src="/js/mmo-chat.js?v=26"></script>

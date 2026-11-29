@@ -7,128 +7,11 @@
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <!-- CSS -->
-    <link rel="stylesheet" href="/style.css?v=26">
-    <link rel="stylesheet" href="/css/desktop-launcher.css?v=2">
-    <script src="/js/ui/teleterm-icons.js?v=26"></script>
-    <style>
-        html, body {
-            margin: 0;
-            padding: 0;
-            width: 100vw;
-            height: 100vh;
-            overflow: hidden;
-            background: #04070e;
-            user-select: none;
-            font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-            color: #f8fafc;
-        }
-
-        .standalone-launcher-window {
-            position: relative;
-            width: 100vw;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            padding: 50px 52px 32px 52px;
-            box-sizing: border-box;
-            background: radial-gradient(circle at 50% 45%, rgba(15, 23, 42, 0.18) 0%, rgba(4, 7, 14, 0.42) 65%, rgba(3, 6, 10, 0.72) 100%),
-                        linear-gradient(to top, rgba(2, 4, 8, 0.65) 0%, transparent 25%),
-                        linear-gradient(to bottom, rgba(2, 4, 8, 0.55) 0%, transparent 20%),
-                        url('/anime-world-preview.png') no-repeat center center / cover;
-            overflow: hidden;
-        }
-
-        /* Frameless Titlebar */
-        .standalone-titlebar {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 38px;
-            background: rgba(4, 7, 14, 0.85);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            z-index: 10000;
-        }
-
-        .titlebar-drag-area {
-            -webkit-app-region: drag;
-            flex: 1;
-            height: 100%;
-            display: flex;
-            align-items: center;
-            padding-left: 18px;
-            gap: 10px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 11px;
-            font-weight: 500;
-            letter-spacing: 0.12em;
-            color: #64748b;
-        }
-
-        .titlebar-brand-name {
-            color: #f1f5f9;
-            font-weight: 700;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .titlebar-actions {
-            -webkit-app-region: no-drag;
-            display: flex;
-            height: 100%;
-        }
-
-        .tb-btn {
-            background: transparent;
-            border: none;
-            color: #94a3b8;
-            width: 46px;
-            height: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            font-size: 11px;
-            transition: background 0.15s ease, color 0.15s ease;
-        }
-
-        .tb-btn:hover {
-            background: rgba(255, 255, 255, 0.08);
-            color: #f8fafc;
-        }
-
-        .tb-btn-close:hover {
-            background: #e11d48;
-            color: #ffffff;
-        }
-
-        /* Modals in standalone launcher */
-        .launcher-modal-overlay {
-            position: fixed;
-            inset: 0;
-            z-index: 99999;
-            background: rgba(2, 4, 8, 0.75);
-            backdrop-filter: blur(12px);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            opacity: 1;
-            transition: opacity 0.25s ease;
-        }
-
-        .launcher-modal-overlay.hidden {
-            display: none !important;
-        }
-    </style>
+    <link rel="stylesheet" href="/style.css?v=37">
+    <link rel="stylesheet" href="/css/desktop-launcher.css?v=37">
+    <script type="module" src="/js/ui/teleterm-icons.js?v=26"></script>
 </head>
 <body class="desktop-app launcher-active">
 
@@ -136,7 +19,11 @@
     <header class="standalone-titlebar" id="desktop-titlebar">
         <div class="titlebar-drag-area">
             <span class="titlebar-brand-name">
-                <span class="tt-icon tt-icon-14 tt-icon-accent" data-icon="sparkles"></span> TELETERM LAUNCHER
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="vertical-align:middle;margin-right:2px;">
+                    <path d="M 5 7.5 L 11 12.5 L 5 17.5" stroke="#da7756" stroke-width="2.6" stroke-linecap="round"/>
+                    <path d="M 13 17.5 L 19 17.5" stroke="#da7756" stroke-width="2.6" stroke-linecap="round"/>
+                </svg>
+                TeleTerm Workstation
             </span>
         </div>
         <div class="titlebar-actions">
@@ -148,14 +35,14 @@
     <!-- 2. Standalone Launcher Viewport -->
     <div class="standalone-launcher-window">
 
-        <!-- Sakura Canvas -->
+        <!-- Ambient Particle Canvas -->
         <canvas id="launcher-petals-canvas" class="launcher-petals-canvas"></canvas>
 
         <!-- Top Bar: Brand, Status & Settings Trigger -->
         <header class="launcher-top-bar">
             <div class="launcher-brand-mark">
                 <span class="brand-dot"></span>
-                <span>TELETERM 3D</span>
+                <span>TeleTerm</span>
             </div>
             <div class="launcher-top-controls">
                 <div id="launcher-server-status" class="launcher-server-status status-connecting">
@@ -166,15 +53,23 @@
             </div>
         </header>
 
-        <!-- Center Hero Anchor: START VIBING -->
+        <!-- Center Hero Anchor: Anthropic Editorial Workstation -->
         <main class="launcher-hero-center">
-            <h1 class="launcher-hero-title">TELETERM</h1>
-            <p class="launcher-hero-subtitle">Enter the Cyber Valley</p>
+            <div class="launcher-hero-glyph" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M 5 7.5 L 11 12.5 L 5 17.5" stroke="#da7756" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M 13 17.5 L 19 17.5" stroke="#da7756" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M 16 4.5 C 16 6.3 17.2 7.5 19 7.5 C 17.2 7.5 16 8.7 16 10.5 C 16 8.7 14.8 7.5 13 7.5 C 14.8 7.5 16 6.3 16 4.5 Z" fill="#da7756"/>
+                </svg>
+            </div>
+            <h1 class="launcher-hero-title">TeleTerm</h1>
+            <p class="launcher-hero-subtitle">A contemplative spatial terminal & living world workspace.</p>
 
             <button id="btn-start-vibing" class="btn-start-vibing" autofocus>
-                <span>START VIBING</span>
+                <span>Enter Workspace</span>
+                <span class="btn-arrow" aria-hidden="true">→</span>
             </button>
-            <div class="vibing-subtext">Press [ Enter ] to launch</div>
+            <div class="vibing-subtext">Press <kbd>↵ Enter</kbd> to launch</div>
         </main>
 
         <!-- Bottom Bar: Account Capsule & Metadata -->
@@ -182,12 +77,12 @@
             <div id="launcher-account-capsule" class="launcher-account-capsule" title="Click to manage account / sign in">
                 <div class="launcher-avatar-circle" id="launcher-avatar-circle"><span class="tt-icon tt-icon-18" data-icon="users"></span></div>
                 <div class="launcher-account-details">
-                    <span class="launcher-account-name" id="launcher-account-name">Traveler</span>
-                    <span class="launcher-account-rank" id="launcher-account-rank">Lv. 1 Novice</span>
+                    <span class="launcher-account-name" id="launcher-account-name">Host Owner</span>
+                    <span class="launcher-account-rank" id="launcher-account-rank">Developer</span>
                 </div>
             </div>
             <div class="launcher-meta-info">
-                <span>v5.0.0 • Desktop Client</span>
+                <span>v5.0.0 • Anthropic Architecture</span>
             </div>
         </footer>
 

@@ -384,8 +384,15 @@ export class PhotoStudioModal {
             });
         }
 
-        // 2. Synchronous Render call
-        this.renderer.render(this.scene, this.camera);
+        // 2. Synchronous Render call (render through post-processing pipeline if enabled)
+        const pp = this.world?.postProcessing || window.openWorld3D?.postProcessing;
+        const composer = pp?.composer || this.world?.composer || window.openWorld3D?.composer;
+        const ppEnabled = pp ? (pp.enabled !== false) : ((this.world?.postProcessingEnabled !== false) && (window.openWorld3D?.postProcessingEnabled !== false));
+        if (composer && ppEnabled) {
+            composer.render();
+        } else {
+            this.renderer.render(this.scene, this.camera);
+        }
 
         // 3. Offscreen 2D Canvas compositing
         const w = this.renderer.domElement.width;
@@ -490,11 +497,12 @@ export class PhotoStudioModal {
     _playShutterSound() {
         try {
             if (!this.audioCtx) {
-                this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
             }
-            if (this.audioCtx.state === 'suspended') {
-                this.audioCtx.resume();
+            if (this.audioCtx && this.audioCtx.state === 'suspended') {
+                this.audioCtx.resume().catch(() => {});
             }
+            if (!this.audioCtx) return;
             const osc = this.audioCtx.createOscillator();
             const gain = this.audioCtx.createGain();
             osc.type = 'triangle';

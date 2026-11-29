@@ -109,7 +109,20 @@ export class PcMaxMaterialEnhancer {
         if (!material.isMeshStandardMaterial || material.isMeshPhysicalMaterial || material.transparent || material.alphaTest > 0 || (material.roughness ?? 1) < 0.12) return material;
         if (this.enhancedMaterials.has(material)) return this.enhancedMaterials.get(material);
 
-        const physical = new THREE.MeshPhysicalMaterial().copy(material);
+        let physical;
+        try {
+            physical = new THREE.MeshPhysicalMaterial().copy(material);
+        } catch (_) {
+            // Fallback safe property copying if Three.js .copy() encounters missing properties (e.g. normalScale)
+            physical = new THREE.MeshPhysicalMaterial();
+            if (material.color) physical.color.copy(material.color);
+            physical.map = material.map || null;
+            physical.metalness = material.metalness ?? 0;
+            if (material.normalMap) {
+                physical.normalMap = material.normalMap;
+                if (material.normalScale) physical.normalScale.copy(material.normalScale);
+            }
+        }
         physical.userData = { ...material.userData, pcMaxOriginal: material };
         physical.roughness = Math.max(0.32, Math.min(0.94, material.roughness ?? 0.72));
         physical.clearcoat = material.metalness > 0.35 ? 0.18 : 0.08;

@@ -246,8 +246,7 @@ export class RadialEmoteWheel {
     initAudio() {
         if (this.audioCtx) return;
         try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) this.audioCtx = new AudioCtx();
+            this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
         } catch (e) {}
     }
 
@@ -255,7 +254,7 @@ export class RadialEmoteWheel {
         this.initAudio();
         if (!this.audioCtx) return;
         try {
-            if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+            if (this.audioCtx.state === 'suspended') this.audioCtx.resume().catch(() => {});
             const now = this.audioCtx.currentTime;
             const osc = this.audioCtx.createOscillator();
             const gain = this.audioCtx.createGain();

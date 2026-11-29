@@ -71,11 +71,11 @@ async function run() {
         const titlebarText = await page.$eval('.titlebar-brand-name', el => el.textContent.trim());
         console.log('✓ Titlebar detected:', titlebarText);
 
-        // 2. Verify Hero Button: START VIBING
+        // 2. Verify Hero Button: Enter Workspace
         const heroBtnText = await page.$eval('#btn-start-vibing', el => el.textContent.trim());
         console.log('✓ Hero CTA detected:', heroBtnText);
-        if (!heroBtnText.includes('START VIBING')) {
-            throw new Error(`Expected START VIBING, got: ${heroBtnText}`);
+        if (!heroBtnText.includes('Enter Workspace') && !heroBtnText.includes('START VIBING')) {
+            throw new Error(`Expected Enter Workspace or START VIBING, got: ${heroBtnText}`);
         }
 
         // Take initial screenshot of Launcher

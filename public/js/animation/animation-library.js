@@ -51,12 +51,13 @@ export class AnimationLibrary {
         // Subtle stance leg vs free leg relaxation during weight shift
         const kneeFlexL = Math.max(0, -weightShift * 1.8);
         const kneeFlexR = Math.max(0, weightShift * 1.8);
-        targets.LeftUpperLeg = { x: -kneeFlexL * 0.5, y: 0, z: -hipRoll * 0.4 };
-        targets.RightUpperLeg = { x: -kneeFlexR * 0.5, y: 0, z: -hipRoll * 0.4 };
-        targets.LeftLowerLeg = { x: kneeFlexL, y: 0, z: 0 };
-        targets.RightLowerLeg = { x: kneeFlexR, y: 0, z: 0 };
-        targets.LeftFoot = { x: -kneeFlexL * 0.3, y: 0, z: 0 };
-        targets.RightFoot = { x: -kneeFlexR * 0.3, y: 0, z: 0 };
+        const nz = (v) => (v === 0 ? 0 : v);
+        targets.LeftUpperLeg = { x: nz(-kneeFlexL * 0.5), y: 0, z: nz(-hipRoll * 0.4) };
+        targets.RightUpperLeg = { x: nz(-kneeFlexR * 0.5), y: 0, z: nz(-hipRoll * 0.4) };
+        targets.LeftLowerLeg = { x: nz(kneeFlexL), y: 0, z: 0 };
+        targets.RightLowerLeg = { x: nz(kneeFlexR), y: 0, z: 0 };
+        targets.LeftFoot = { x: nz(-kneeFlexL * 0.3), y: 0, z: 0 };
+        targets.RightFoot = { x: nz(-kneeFlexR * 0.3), y: 0, z: 0 };
 
         // Naturally hanging arms with relaxed natural posture along torso (no rigid A-pose flaring)
         targets.LeftUpperArm = { x: -0.08, y: 0.04, z: -1.26 - breathShoulder * 0.5 };

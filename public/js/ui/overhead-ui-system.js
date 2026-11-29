@@ -15,19 +15,19 @@ import * as THREE from '/vendor/three/build/three.module.js';
  */
 
 export const CLIENT_RANK_TIERS = [
-    { minLevel: 100, id: 'legendary_developer', key: 'rank_legendary_developer', name: 'Legendary Developer', motif: 'radiant_crown', badgeColor: '#fbbf24' },
-    { minLevel: 75,  id: 'distinguished_architect', key: 'rank_distinguished_architect', name: 'Distinguished Architect', motif: 'layered_prism', badgeColor: '#f43f5e' },
-    { minLevel: 60,  id: 'master_builder', key: 'rank_master_builder', name: 'Master Builder', motif: 'celestial_cube', badgeColor: '#e11d48' },
-    { minLevel: 50,  id: 'systems_architect', key: 'rank_systems_architect', name: 'Systems Architect', motif: 'multi_node', badgeColor: '#c084fc' },
-    { minLevel: 40,  id: 'principal_engineer', key: 'rank_principal_engineer', name: 'Principal Engineer', motif: 'network_matrix', badgeColor: '#a855f7' },
-    { minLevel: 35,  id: 'senior_architect', key: 'rank_senior_architect', name: 'Senior Architect', motif: 'layered_geometry', badgeColor: '#818cf8' },
-    { minLevel: 30,  id: 'architect', key: 'rank_architect', name: 'Architect', motif: 'structural_pyramid', badgeColor: '#6366f1' },
-    { minLevel: 25,  id: 'specialist', key: 'rank_specialist', name: 'Specialist', motif: 'focused_crystal', badgeColor: '#38bdf8' },
-    { minLevel: 20,  id: 'engineer', key: 'rank_engineer', name: 'Engineer', motif: 'circuit_glyph', badgeColor: '#00f0ff' },
-    { minLevel: 15,  id: 'developer', key: 'rank_developer', name: 'Developer', motif: 'structured_node', badgeColor: '#34d399' },
-    { minLevel: 10,  id: 'coder', key: 'rank_coder', name: 'Coder', motif: 'terminal_prompt', badgeColor: '#10b981' },
-    { minLevel: 5,   id: 'apprentice', key: 'rank_apprentice', name: 'Apprentice', motif: 'dual_chevron', badgeColor: '#a3e635' },
-    { minLevel: 1,   id: 'novice', key: 'rank_novice', name: 'Novice', motif: 'seed_dot', badgeColor: '#94a3b8' }
+    { minLevel: 100, id: 'legendary_developer', key: 'rank_legendary_developer', name: 'Legendary Developer', motif: 'radiant_crown', badgeColor: '#da7756' },
+    { minLevel: 75,  id: 'distinguished_architect', key: 'rank_distinguished_architect', name: 'Distinguished Architect', motif: 'layered_prism', badgeColor: '#d49746' },
+    { minLevel: 60,  id: 'master_builder', key: 'rank_master_builder', name: 'Master Builder', motif: 'celestial_cube', badgeColor: '#c8a882' },
+    { minLevel: 50,  id: 'systems_architect', key: 'rank_systems_architect', name: 'Systems Architect', motif: 'multi_node', badgeColor: '#bfa98e' },
+    { minLevel: 40,  id: 'principal_engineer', key: 'rank_principal_engineer', name: 'Principal Engineer', motif: 'network_matrix', badgeColor: '#b08872' },
+    { minLevel: 35,  id: 'senior_architect', key: 'rank_senior_architect', name: 'Senior Architect', motif: 'layered_geometry', badgeColor: '#9c7a6e' },
+    { minLevel: 30,  id: 'architect', key: 'rank_architect', name: 'Architect', motif: 'structural_pyramid', badgeColor: '#da7756' },
+    { minLevel: 25,  id: 'specialist', key: 'rank_specialist', name: 'Specialist', motif: 'focused_crystal', badgeColor: '#d49746' },
+    { minLevel: 20,  id: 'engineer', key: 'rank_engineer', name: 'Engineer', motif: 'circuit_glyph', badgeColor: '#c8a882' },
+    { minLevel: 15,  id: 'developer', key: 'rank_developer', name: 'Developer', motif: 'structured_node', badgeColor: '#bfa98e' },
+    { minLevel: 10,  id: 'coder', key: 'rank_coder', name: 'Coder', motif: 'terminal_prompt', badgeColor: '#da7756' },
+    { minLevel: 5,   id: 'apprentice', key: 'rank_apprentice', name: 'Apprentice', motif: 'dual_chevron', badgeColor: '#b08872' },
+    { minLevel: 1,   id: 'novice', key: 'rank_novice', name: 'Novice', motif: 'seed_dot', badgeColor: '#a39e93' }
 ];
 
 export function getRankTierForLevel(level) {
@@ -160,16 +160,16 @@ export class OverheadUiSystem {
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            padding: 3px 8px;
-            border-radius: 8px;
+            padding: 4px 9px;
+            border-radius: 6px;
             max-width: 175px;
-            background: rgba(15, 23, 42, 0.88);
-            border: 1.2px solid ${tier.badgeColor};
-            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45), 0 0 8px ${tier.badgeColor}35;
+            background: rgba(20, 19, 17, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
             backdrop-filter: blur(8px);
             -webkit-backdrop-filter: blur(8px);
-            color: #ffffff;
-            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #edeae3;
+            font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
             text-align: center;
             white-space: nowrap;
             user-select: none;
@@ -228,7 +228,7 @@ export class OverheadUiSystem {
             font-size: 9px;
             font-family: 'JetBrains Mono', monospace;
             font-style: italic;
-            color: ${config.statusColor || '#38bdf8'};
+            color: ${config.statusColor || '#da7756'};
             line-height: 1.05;
             max-width: 165px;
             overflow: hidden;

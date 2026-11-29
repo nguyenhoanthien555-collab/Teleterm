@@ -562,10 +562,8 @@ export class ToriiWarpSystem {
 
     playWarpSound() {
         try {
-            const ctx = window.AudioContext || window.webkitAudioContext;
-            if (!ctx) return;
-            const audioCtx = window._teletermAudioCtx || new ctx();
-            window._teletermAudioCtx = audioCtx;
+            const audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || window._teletermAudioCtx);
+            if (!audioCtx) return;
 
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();

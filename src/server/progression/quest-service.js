@@ -18,43 +18,106 @@ class QuestService {
     }
 
     /**
+     * Helper to persist quest state to profile repository
+     */
+    _persistUserState(userId, state) {
+        if (!profileRepo || !userId) return;
+        try {
+            const profile = profileRepo.getOrCreate ? profileRepo.getOrCreate(userId) : profileRepo.get(userId);
+            if (profile) {
+                profile.questState = state;
+                profileRepo.save(profile);
+            }
+        } catch (e) {
+            logger.warn(`[QuestService] Failed to persist questState for ${userId}: ${e.message}`);
+        }
+    }
+
+    /**
      * Get or initialize player quest state
      */
     getUserState(userId = 'default_user') {
         if (!this.userStates.has(userId)) {
-            const state = {
-                activeQuestId: 'Q101',
-                quests: {},
-                unlockedEmotes: ['wave'], // default starting emote
-                unlockedLofiTracks: []
-            };
-
-            // Initialize all quests
-            QUEST_DEFINITIONS.forEach(q => {
-                if (q.autoAccept) {
-                    state.quests[q.id] = {
-                        id: q.id,
-                        status: 'ACTIVE',
-                        currentStepIndex: 0,
-                        stepProgress: {},
-                        acceptedAt: Date.now()
-                    };
-                } else if (!q.requires || q.requires.length === 0) {
-                    state.quests[q.id] = {
-                        id: q.id,
-                        status: 'AVAILABLE',
-                        currentStepIndex: 0,
-                        stepProgress: {}
-                    };
-                } else {
-                    state.quests[q.id] = {
-                        id: q.id,
-                        status: 'LOCKED',
-                        currentStepIndex: 0,
-                        stepProgress: {}
-                    };
+            // Check if profile exists and has persisted questState
+            let state = null;
+            try {
+                const profile = profileRepo ? (profileRepo.get(userId) || (profileRepo.getOrCreate ? profileRepo.getOrCreate(userId) : null)) : null;
+                if (profile && profile.questState && typeof profile.questState === 'object') {
+                    state = profile.questState;
                 }
-            });
+            } catch (e) {
+                logger.warn(`[QuestService] Failed to load persisted questState: ${e.message}`);
+            }
+
+            if (!state) {
+                state = {
+                    activeQuestId: 'Q101',
+                    quests: {},
+                    unlockedEmotes: ['wave'], // default starting emote
+                    unlockedLofiTracks: []
+                };
+
+                // Initialize all quests
+                QUEST_DEFINITIONS.forEach(q => {
+                    if (q.autoAccept) {
+                        state.quests[q.id] = {
+                            id: q.id,
+                            status: 'ACTIVE',
+                            currentStepIndex: 0,
+                            stepProgress: {},
+                            acceptedAt: Date.now()
+                        };
+                    } else if (!q.requires || q.requires.length === 0) {
+                        state.quests[q.id] = {
+                            id: q.id,
+                            status: 'AVAILABLE',
+                            currentStepIndex: 0,
+                            stepProgress: {}
+                        };
+                    } else {
+                        state.quests[q.id] = {
+                            id: q.id,
+                            status: 'LOCKED',
+                            currentStepIndex: 0,
+                            stepProgress: {}
+                        };
+                    }
+                });
+                this._persistUserState(userId, state);
+            } else {
+                // Ensure state schema integrity and add any newly introduced quest definitions
+                if (!state.quests) state.quests = {};
+                if (!Array.isArray(state.unlockedEmotes)) state.unlockedEmotes = ['wave'];
+                if (!Array.isArray(state.unlockedLofiTracks)) state.unlockedLofiTracks = [];
+
+                QUEST_DEFINITIONS.forEach(q => {
+                    if (!state.quests[q.id]) {
+                        if (q.autoAccept) {
+                            state.quests[q.id] = {
+                                id: q.id,
+                                status: 'ACTIVE',
+                                currentStepIndex: 0,
+                                stepProgress: {},
+                                acceptedAt: Date.now()
+                            };
+                        } else if (!q.requires || q.requires.length === 0) {
+                            state.quests[q.id] = {
+                                id: q.id,
+                                status: 'AVAILABLE',
+                                currentStepIndex: 0,
+                                stepProgress: {}
+                            };
+                        } else {
+                            state.quests[q.id] = {
+                                id: q.id,
+                                status: 'LOCKED',
+                                currentStepIndex: 0,
+                                stepProgress: {}
+                            };
+                        }
+                    }
+                });
+            }
 
             this.userStates.set(userId, state);
         }
@@ -131,6 +194,7 @@ class QuestService {
             acceptedAt: Date.now()
         };
         userState.activeQuestId = questId;
+        this._persistUserState(userId, userState);
 
         logger.info(`[QuestService] User ${userId} accepted quest ${questId}`);
         const clientState = this.getClientQuestState(userId);
@@ -144,6 +208,7 @@ class QuestService {
         const userState = this.getUserState(userId);
         if (userState.quests[questId]) {
             userState.activeQuestId = questId;
+            this._persistUserState(userId, userState);
             return { success: true, activeQuest: this.getClientQuestState(userId).activeQuest };
         }
         return { success: false, error: 'invalid_quest' };
@@ -231,6 +296,7 @@ class QuestService {
             }
         }
 
+        this._persistUserState(userId, userState);
         logger.info(`[QuestService] User ${userId} claimed rewards for quest ${questId}`);
         const clientState = this.getClientQuestState(userId);
         return {
@@ -438,6 +504,10 @@ class QuestService {
             }
         });
 
+        if (anyProgress) {
+            this._persistUserState(userId, userState);
+        }
+
         const clientState = this.getClientQuestState(userId);
         return {
             success: true,
@@ -452,10 +522,28 @@ class QuestService {
 
     resetUserState(userId = 'default_user') {
         this.userStates.delete(userId);
+        if (profileRepo) {
+            try {
+                const profile = profileRepo.get(userId);
+                if (profile) {
+                    delete profile.questState;
+                    profileRepo.save(profile);
+                }
+            } catch (e) {}
+        }
         return this.getUserState(userId);
     }
 
     deleteUserState(userId) {
+        if (profileRepo) {
+            try {
+                const profile = profileRepo.get(userId);
+                if (profile) {
+                    delete profile.questState;
+                    profileRepo.save(profile);
+                }
+            } catch (e) {}
+        }
         return this.userStates.delete(userId);
     }
 }

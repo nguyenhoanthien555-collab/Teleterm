@@ -74,9 +74,10 @@ export class SpatialBoomboxManager {
     initAudioGraph() {
         if (typeof window === 'undefined') return;
         try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (!AudioCtx) return;
-            this.audioCtx = new AudioCtx();
+            if (!this.audioCtx) {
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            }
+            if (!this.audioCtx) return;
 
             // Master volume gain
             this.masterGain = this.audioCtx.createGain();

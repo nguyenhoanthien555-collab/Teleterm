@@ -96,16 +96,31 @@ export class PerformanceManager {
 
         this.currentDpr = this.targetDpr;
         this.drsCooldown = 0;
-        if (this.renderer) {
-            this.renderer.setPixelRatio(this.currentDpr);
-            if (this.ow) {
-                const w = window.innerWidth;
-                const h = window.innerHeight;
-                this.renderer.setSize(w, h, false);
-            }
+        this._syncDprToRendererAndComposer(this.currentDpr);
+
+        if (typeof document !== 'undefined' && document.body) {
+            document.body.classList.toggle('profile-mobile', profileName === 'mobile');
         }
 
         console.log(`[PerformanceManager] Switched profile to: ${profileName.toUpperCase()} (Target DPR: ${this.targetDpr}, Min DPR: ${this.minDpr})`);
+    }
+
+    _syncDprToRendererAndComposer(dpr) {
+        if (!this.renderer) return;
+        this.renderer.setPixelRatio(dpr);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        this.renderer.setSize(w, h, false);
+
+        const composer = this.ow?.postProcessing?.composer || this.ow?.composer || window.openWorld3D?.postProcessing?.composer || window.openWorld3D?.composer;
+        if (composer) {
+            if (typeof composer.setPixelRatio === 'function') {
+                composer.setPixelRatio(dpr);
+            }
+            if (typeof composer.setSize === 'function') {
+                composer.setSize(w, h);
+            }
+        }
     }
 
     /**
@@ -141,10 +156,7 @@ export class PerformanceManager {
                 const nextDpr = Math.max(this.minDpr, Number((this.currentDpr - 0.10).toFixed(2)));
                 if (nextDpr !== this.currentDpr) {
                     this.currentDpr = nextDpr;
-                    if (this.renderer) {
-                        this.renderer.setPixelRatio(this.currentDpr);
-                        if (this.ow) this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-                    }
+                    this._syncDprToRendererAndComposer(this.currentDpr);
                     this.drsCooldown = 0;
                     console.info(`[PerformanceManager] DRS throttled DPR to ${this.currentDpr} (avgFps: ${this.avgFps.toFixed(1)})`);
                 }
@@ -152,10 +164,7 @@ export class PerformanceManager {
                 const nextDpr = Math.min(this.targetDpr, Number((this.currentDpr + 0.05).toFixed(2)));
                 if (nextDpr !== this.currentDpr) {
                     this.currentDpr = nextDpr;
-                    if (this.renderer) {
-                        this.renderer.setPixelRatio(this.currentDpr);
-                        if (this.ow) this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-                    }
+                    this._syncDprToRendererAndComposer(this.currentDpr);
                     this.drsCooldown = 0;
                     console.info(`[PerformanceManager] DRS recovered DPR to ${this.currentDpr} (avgFps: ${this.avgFps.toFixed(1)})`);
                 }

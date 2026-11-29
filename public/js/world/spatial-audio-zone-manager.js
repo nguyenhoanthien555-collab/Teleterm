@@ -40,14 +40,13 @@ export class SpatialAudioZoneManager {
     initOnUserGesture() {
         const unlock = () => {
             if (!this.ctx) {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (AudioCtx) {
-                    this.ctx = new AudioCtx();
+                this.ctx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+                if (this.ctx) {
                     this.setupAudioGraph();
                 }
             }
             if (this.ctx && this.ctx.state === 'suspended') {
-                this.ctx.resume();
+                this.ctx.resume().catch(() => {});
             }
         };
 

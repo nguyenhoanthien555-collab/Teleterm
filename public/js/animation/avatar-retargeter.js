@@ -10,9 +10,43 @@ const _invLLeg = new THREE.Quaternion();
 const _invRLeg = new THREE.Quaternion();
 const _compQuat = new THREE.Quaternion();
 
+// Pre-allocated Module Scratch Target Dictionaries (Argon Task #3 - Zero-Allocation Blend Tree)
+const _scratchIdleTargets = {};
+const _scratchLocoTargets = {};
+const _scratchGroundTargets = {};
+const _scratchAirTargets = {};
+
+function _clearTargetDict(dict) {
+    for (const k in dict) {
+        delete dict[k];
+    }
+}
+
+function _copyTarget(destDict, bone, src) {
+    if (!destDict[bone]) {
+        destDict[bone] = { x: src.x || 0, y: src.y || 0, z: src.z || 0 };
+    } else {
+        const d = destDict[bone];
+        d.x = src.x || 0;
+        d.y = src.y || 0;
+        d.z = src.z || 0;
+    }
+    if (src.posY !== undefined) destDict[bone].posY = src.posY;
+    else if (destDict[bone].posY !== undefined) delete destDict[bone].posY;
+    if (src.posX !== undefined) destDict[bone].posX = src.posX;
+    else if (destDict[bone].posX !== undefined) delete destDict[bone].posX;
+}
+
+function _getOrAllocTarget(dict, bone) {
+    if (!dict[bone]) {
+        dict[bone] = { x: 0, y: 0, z: 0 };
+    }
+    return dict[bone];
+}
+
 // Fixed-Timestep Physics Configuration (Argon Task #2)
 export const FIXED_PHYSICS_DT = 1 / 60; // 16.666ms per sub-step
-export const MAX_PHYSICS_DELTA = 0.05;   // Clamps lag spikes/tab-switching to max 3 sub-steps (50ms) to prevent spring explosion
+export const MAX_PHYSICS_DELTA = 0.1;   // Clamps lag spikes/tab-switching to max 6 sub-steps (100ms) to prevent spring explosion
 
 /**
  * AVATAR RETARGETER & KINEMATICS ENGINE
@@ -70,8 +104,8 @@ export class AvatarRetargeter {
             this.currentRots[name] = { x: b.rotation.x, y: b.rotation.y, z: b.rotation.z };
         }
 
-        // Secondary Motion & Spring-Damper Dynamics Engine
-        this.secondaryMotion = new SecondaryMotionSolver(model);
+        // Secondary Motion & Spring-Damper Dynamics Engine (Argon Task #2 - Consolidated with AvatarRetargeter)
+        this.secondaryMotion = new SecondaryMotionSolver(model, { skipHairAndSkirt: true });
 
         // Animation Crossfader 0.35s S-Curve Blending State
         this.crossfadeElapsed = 0;
@@ -215,7 +249,22 @@ export class AvatarRetargeter {
         if (this.currentAnim !== animName) {
             // Snapshot previous raw bone pose for seamless 0.35s S-curve transition
             if (this.lastRawTargets && Object.keys(this.lastRawTargets).length > 0) {
-                this.prevTargets = JSON.parse(JSON.stringify(this.lastRawTargets));
+                if (!this.prevTargets) this.prevTargets = {};
+                for (const b in this.lastRawTargets) {
+                    const src = this.lastRawTargets[b];
+                    if (!this.prevTargets[b]) {
+                        this.prevTargets[b] = { x: src.x || 0, y: src.y || 0, z: src.z || 0 };
+                    } else {
+                        const pt = this.prevTargets[b];
+                        pt.x = src.x || 0;
+                        pt.y = src.y || 0;
+                        pt.z = src.z || 0;
+                    }
+                    if (src.posY !== undefined) this.prevTargets[b].posY = src.posY;
+                    else delete this.prevTargets[b].posY;
+                    if (src.posX !== undefined) this.prevTargets[b].posX = src.posX;
+                    else delete this.prevTargets[b].posX;
+                }
                 this.crossfadeElapsed = 0;
                 this.isCrossfading = true;
             }
@@ -305,7 +354,9 @@ export class AvatarRetargeter {
             this.faceRig.update(delta);
         }
 
-        const targets = {};
+        if (!this._frameTargets) this._frameTargets = {};
+        const targets = this._frameTargets;
+        _clearTargetDict(targets);
 
         // Solve Drinking State Machine (Hold RMB or One-Shot)
         let drinkTargets = null;
@@ -426,58 +477,58 @@ export class AvatarRetargeter {
                     break;
             }
         } else {
-            // 1. Solve Idle Ground Base
-            const targetsIdle = {};
-            AnimationLibrary.solveIdle(this.time, targetsIdle, this.restHipsY);
+            // 1. Solve Idle Ground Base (In-Place Zero-Allocation)
+            _clearTargetDict(_scratchIdleTargets);
+            AnimationLibrary.solveIdle(this.time, _scratchIdleTargets, this.restHipsY);
 
             // Standing Emotes overlay when idle
             if (!drinkTargets) {
-                const activeAnim = (window.inworldHologramSystem?.currentTool && window.inworldHologramSystem.currentTool !== 'NONE' && (!this.currentAnim || this.currentAnim === 'Idle'))
+                const activeAnim = (typeof window !== 'undefined' && window.inworldHologramSystem?.currentTool && window.inworldHologramSystem.currentTool !== 'NONE' && (!this.currentAnim || this.currentAnim === 'Idle'))
                     ? 'Typing'
                     : this.currentAnim;
 
                 switch (activeAnim) {
                     case 'Thinking':
-                        AnimationLibrary.solveThinking(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveThinking(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Reading':
-                        AnimationLibrary.solveReading(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveReading(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Typing':
-                        AnimationLibrary.solveTyping(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveTyping(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Coffee':
-                        AnimationLibrary.solveCoffee(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveCoffee(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Vibing':
-                        AnimationLibrary.solveVibing(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveVibing(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Celebrate':
-                        AnimationLibrary.solveCelebrate(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveCelebrate(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Wave':
-                        AnimationLibrary.solveWave(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveWave(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Bow':
-                        AnimationLibrary.solveBow(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveBow(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Meditate':
                     case 'Zen':
-                        AnimationLibrary.solveMeditate(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveMeditate(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'VibeDance':
                     case 'Dance':
                         const danceTime = (this.phaseLockEmoteTime !== undefined && this.phaseLockEmoteTime !== null) ? this.phaseLockEmoteTime : this.time;
-                        AnimationLibrary.solveVibeDance(danceTime, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveVibeDance(danceTime, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'PhotoPose':
-                        AnimationLibrary.solvePhotoPose(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solvePhotoPose(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Stretch':
-                        AnimationLibrary.solveStretch(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveStretch(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Chatting':
-                        AnimationLibrary.solveChatting(this.time, targetsIdle, this.restHipsY);
+                        AnimationLibrary.solveChatting(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Idle':
                     default:
@@ -489,36 +540,39 @@ export class AvatarRetargeter {
             const tLoco = THREE.MathUtils.clamp((this.speedNorm - 0.01) / 0.17, 0, 1);
             const wLoco = tLoco * tLoco * (3.0 - 2.0 * tLoco);
 
-            const groundTargets = {};
+            _clearTargetDict(_scratchGroundTargets);
             if (wLoco > 0.001) {
-                const targetsLoco = {};
-                this.solveLocomotion(delta, targetsLoco, wLoco);
+                _clearTargetDict(_scratchLocoTargets);
+                this.solveLocomotion(delta, _scratchLocoTargets, wLoco);
 
-                for (const bone in targetsIdle) {
-                    groundTargets[bone] = { ...targetsIdle[bone] };
+                for (const bone in _scratchIdleTargets) {
+                    _copyTarget(_scratchGroundTargets, bone, _scratchIdleTargets[bone]);
                 }
-                for (const bone in targetsLoco) {
-                    const idl = targetsIdle[bone];
-                    const loc = targetsLoco[bone];
+                for (const bone in _scratchLocoTargets) {
+                    const idl = _scratchIdleTargets[bone];
+                    const loc = _scratchLocoTargets[bone];
                     if (!idl) {
-                        groundTargets[bone] = { ...loc };
+                        _copyTarget(_scratchGroundTargets, bone, loc);
                     } else {
-                        groundTargets[bone] = {
-                            x: THREE.MathUtils.lerp(idl.x || 0, loc.x || 0, wLoco),
-                            y: THREE.MathUtils.lerp(idl.y || 0, loc.y || 0, wLoco),
-                            z: THREE.MathUtils.lerp(idl.z || 0, loc.z || 0, wLoco)
-                        };
+                        const tgt = _getOrAllocTarget(_scratchGroundTargets, bone);
+                        tgt.x = THREE.MathUtils.lerp(idl.x || 0, loc.x || 0, wLoco);
+                        tgt.y = THREE.MathUtils.lerp(idl.y || 0, loc.y || 0, wLoco);
+                        tgt.z = THREE.MathUtils.lerp(idl.z || 0, loc.z || 0, wLoco);
                         if (idl.posY !== undefined || loc.posY !== undefined) {
-                            groundTargets[bone].posY = THREE.MathUtils.lerp(idl.posY ?? this.restHipsY, loc.posY ?? this.restHipsY, wLoco);
+                            tgt.posY = THREE.MathUtils.lerp(idl.posY ?? this.restHipsY, loc.posY ?? this.restHipsY, wLoco);
+                        } else if (tgt.posY !== undefined) {
+                            delete tgt.posY;
                         }
                         if (idl.posX !== undefined || loc.posX !== undefined) {
-                            groundTargets[bone].posX = THREE.MathUtils.lerp(idl.posX ?? 0, loc.posX ?? 0, wLoco);
+                            tgt.posX = THREE.MathUtils.lerp(idl.posX ?? 0, loc.posX ?? 0, wLoco);
+                        } else if (tgt.posX !== undefined) {
+                            delete tgt.posX;
                         }
                     }
                 }
             } else {
-                for (const bone in targetsIdle) {
-                    groundTargets[bone] = { ...targetsIdle[bone] };
+                for (const bone in _scratchIdleTargets) {
+                    _copyTarget(_scratchGroundTargets, bone, _scratchIdleTargets[bone]);
                 }
             }
 
@@ -532,35 +586,38 @@ export class AvatarRetargeter {
             }
 
             if (this.airBlendWeight > 0.001) {
-                const targetsAir = {};
-                AnimationLibrary.solveJumpAirborne(this.jumpVerticalVelocity, targetsAir, this.restHipsY, this.airTime);
+                _clearTargetDict(_scratchAirTargets);
+                AnimationLibrary.solveJumpAirborne(this.jumpVerticalVelocity, _scratchAirTargets, this.restHipsY, this.airTime);
                 const wAir = this.airBlendWeight;
 
-                for (const bone in groundTargets) {
-                    targets[bone] = { ...groundTargets[bone] };
+                for (const bone in _scratchGroundTargets) {
+                    _copyTarget(targets, bone, _scratchGroundTargets[bone]);
                 }
-                for (const bone in targetsAir) {
-                    const gnd = groundTargets[bone];
-                    const air = targetsAir[bone];
+                for (const bone in _scratchAirTargets) {
+                    const gnd = _scratchGroundTargets[bone];
+                    const air = _scratchAirTargets[bone];
                     if (!gnd) {
-                        targets[bone] = { ...air };
+                        _copyTarget(targets, bone, air);
                     } else {
-                        targets[bone] = {
-                            x: THREE.MathUtils.lerp(gnd.x || 0, air.x || 0, wAir),
-                            y: THREE.MathUtils.lerp(gnd.y || 0, air.y || 0, wAir),
-                            z: THREE.MathUtils.lerp(gnd.z || 0, air.z || 0, wAir)
-                        };
+                        const tgt = _getOrAllocTarget(targets, bone);
+                        tgt.x = THREE.MathUtils.lerp(gnd.x || 0, air.x || 0, wAir);
+                        tgt.y = THREE.MathUtils.lerp(gnd.y || 0, air.y || 0, wAir);
+                        tgt.z = THREE.MathUtils.lerp(gnd.z || 0, air.z || 0, wAir);
                         if (gnd.posY !== undefined || air.posY !== undefined) {
-                            targets[bone].posY = THREE.MathUtils.lerp(gnd.posY ?? this.restHipsY, air.posY ?? this.restHipsY, wAir);
+                            tgt.posY = THREE.MathUtils.lerp(gnd.posY ?? this.restHipsY, air.posY ?? this.restHipsY, wAir);
+                        } else if (tgt.posY !== undefined) {
+                            delete tgt.posY;
                         }
                         if (gnd.posX !== undefined || air.posX !== undefined) {
-                            targets[bone].posX = THREE.MathUtils.lerp(gnd.posX ?? 0, air.posX ?? 0, wAir);
+                            tgt.posX = THREE.MathUtils.lerp(gnd.posX ?? 0, air.posX ?? 0, wAir);
+                        } else if (tgt.posX !== undefined) {
+                            delete tgt.posX;
                         }
                     }
                 }
             } else {
-                for (const bone in groundTargets) {
-                    targets[bone] = { ...groundTargets[bone] };
+                for (const bone in _scratchGroundTargets) {
+                    _copyTarget(targets, bone, _scratchGroundTargets[bone]);
                 }
             }
 
@@ -601,7 +658,7 @@ export class AvatarRetargeter {
             if (drinkTargets.RightLowerArm) targets.RightLowerArm = drinkTargets.RightLowerArm;
             if (drinkTargets.RightHand) targets.RightHand = drinkTargets.RightHand;
             if (drinkTargets.Head) targets.Head = drinkTargets.Head;
-        } else if (window.inworldHologramSystem?.currentTool !== 'NONE') {
+        } else if (typeof window !== 'undefined' && window.inworldHologramSystem?.currentTool && window.inworldHologramSystem.currentTool !== 'NONE') {
             // Upper body maintains typing posture on floating hologram while walking
             const tapL = Math.sin(this.time * 11.0) * 0.035;
             const tapR = Math.cos(this.time * 13.0) * 0.035;
@@ -646,8 +703,23 @@ export class AvatarRetargeter {
             }
         }
 
-        // Cache raw targets for crossfade transitions
-        this.lastRawTargets = JSON.parse(JSON.stringify(targets));
+        // Cache raw targets for crossfade transitions (zero-allocation in-place update)
+        if (!this.lastRawTargets) this.lastRawTargets = {};
+        for (const boneName in targets) {
+            const t = targets[boneName];
+            if (!this.lastRawTargets[boneName]) {
+                this.lastRawTargets[boneName] = { x: t.x || 0, y: t.y || 0, z: t.z || 0 };
+            } else {
+                const rt = this.lastRawTargets[boneName];
+                rt.x = t.x || 0;
+                rt.y = t.y || 0;
+                rt.z = t.z || 0;
+            }
+            if (t.posY !== undefined) this.lastRawTargets[boneName].posY = t.posY;
+            else delete this.lastRawTargets[boneName].posY;
+            if (t.posX !== undefined) this.lastRawTargets[boneName].posX = t.posX;
+            else delete this.lastRawTargets[boneName].posX;
+        }
 
         // 0.35s S-Curve Animation Crossfader (Eliminates abrupt snapping between animations/emotes)
         if (this.isCrossfading && this.prevTargets) {

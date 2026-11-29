@@ -1305,9 +1305,9 @@ class MultiplayerClient {
 
     playClinkSound() {
         try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            const ctx = window.openWorld3D?.audioContext || new AudioCtx();
+            const ctx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
             if (!ctx) return;
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
             const now = ctx.currentTime;
             [2400, 3600, 4800].forEach((freq, idx) => {
                 const osc = ctx.createOscillator();

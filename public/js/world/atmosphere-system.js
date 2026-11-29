@@ -182,19 +182,16 @@ export class AtmosphereSystem {
         }
         this.scene.add(this.skyMesh);
 
-        // 3. Radiant Spring Sunlight (Soft fill - directional shadows managed by WeatherSystem)
-        this.sunLight = new THREE.DirectionalLight(0xfff8ee, 0.24);
-        this.sunLight.position.set(38, 56, 28);
-        this.sunLight.castShadow = false;
-        this.scene.add(this.sunLight);
+        // 3. Radiant Spring Sunlight & Ambient Fill: Managed authoritatively by WeatherSystem & DayNightCycleSystem
+        // Duplicate lights eliminated to prevent multi-light stacking and restore ~1.25 calibrated exposure
+        this.sunLight = null;
+        this.ambientLight = null;
 
-        // 4. Balanced Ambient Light (Soft sky/earth diffuse fill, preventing facial & terrain blowout)
-        this.ambientLight = new THREE.AmbientLight(0xffffff, 0.26);
-        this.scene.add(this.ambientLight);
-
-        // 5. Stylized Anime Rim Light (Crisp contour definition on character & foliage)
+        // 4. Stylized Anime Rim Light (Crisp contour definition on character & foliage)
         this.rimLight = new THREE.DirectionalLight(0xffedd5, 0.22);
+        this.rimLight.name = 'AnimeRimLight';
         this.rimLight.position.set(-36, 26, -30);
+        this.rimLight.castShadow = false;
         this.scene.add(this.rimLight);
     }
 
@@ -254,14 +251,14 @@ export class AtmosphereSystem {
 
         if (!timeOfDaySystem) return;
 
-        if (this.scene.fog) {
+        if (this.scene.fog && timeOfDaySystem.currentFogColor) {
             this.scene.fog.color.copy(timeOfDaySystem.currentFogColor);
             if (this.scene.background) {
                 this.scene.background.copy(timeOfDaySystem.currentFogColor);
             } else {
                 this.scene.background = timeOfDaySystem.currentFogColor.clone();
             }
-            const phase = timeOfDaySystem.getPhase();
+            const phase = typeof timeOfDaySystem.getPhase === 'function' ? timeOfDaySystem.getPhase() : { id: 'day' };
             if (this.scene.fog.isFogExp2) {
                 if (phase.id === 'night') {
                     this.scene.fog.density = 0.0115;
@@ -284,7 +281,7 @@ export class AtmosphereSystem {
             }
         }
 
-        if (this.skyMesh?.material) {
+        if (this.skyMesh?.material && timeOfDaySystem.currentSkyColor) {
             if (typeof window !== 'undefined' && (window.ghibliSkyDome || window.dayNightCycleSystem?.ghibliSkyDome)) {
                 this.skyMesh.visible = false;
             } else {
@@ -292,14 +289,14 @@ export class AtmosphereSystem {
             }
         }
 
-        if (this.sunLight) {
+        if (this.sunLight && timeOfDaySystem.currentSunColor) {
             this.sunLight.color.copy(timeOfDaySystem.currentSunColor);
-            this.sunLight.intensity = Math.max(0.15, timeOfDaySystem.sunIntensity * 0.28);
+            this.sunLight.intensity = Math.max(0.15, (timeOfDaySystem.sunIntensity || 1) * 0.28);
         }
 
-        if (this.ambientLight) {
+        if (this.ambientLight && timeOfDaySystem.currentAmbientColor) {
             this.ambientLight.color.copy(timeOfDaySystem.currentAmbientColor);
-            this.ambientLight.intensity = Math.max(0.20, timeOfDaySystem.ambientIntensity * 0.42);
+            this.ambientLight.intensity = Math.max(0.20, (timeOfDaySystem.ambientIntensity || 1) * 0.42);
         }
     }
 }

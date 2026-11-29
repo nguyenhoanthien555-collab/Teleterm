@@ -240,8 +240,18 @@ export class WorldCollisionSystem {
         }
 
         // 4. Northern Alpine Mountain Cliff Face Boundary (Clamped sliding at base of mountain wall)
-        if (resZ < -68.0) {
-            resZ = -68.0 + radius;
+        // Alpine trail corridor (x in [10, 35]) opens up to z = -85.0 into the pine forest biome
+        const inCorridorEntrance = (oldX >= 10.0 && oldX <= 35.0) || (resX >= 10.0 && resX <= 35.0);
+        if (inCorridorEntrance && (oldZ <= -68.0 || resZ <= -68.0)) {
+            // Inside the alpine corridor: lateral canyon walls at [10, 35] and back cliff at -85
+            if (resX < 10.0 + radius) resX = 10.0 + radius;
+            if (resX > 35.0 - radius) resX = 35.0 - radius;
+            if (resZ < -85.0 + radius) resZ = -85.0 + radius;
+        } else {
+            // Outside the alpine trail corridor, base mountain cliff wall is at z = -68.0
+            if (resZ < -68.0 + radius) {
+                resZ = -68.0 + radius;
+            }
         }
 
         return { x: resX, z: resZ };

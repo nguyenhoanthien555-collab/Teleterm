@@ -512,6 +512,10 @@ export class DesktopLauncher {
             }, 500);
         }
 
+        if (window.openWorld3D && typeof window.openWorld3D.resumeRendering === 'function') {
+            window.openWorld3D.resumeRendering();
+        }
+
         const canvas = document.getElementById('open-world-canvas');
         if (canvas) canvas.focus();
     }
@@ -523,6 +527,11 @@ export class DesktopLauncher {
             this.dom.overlay.style.display = 'flex';
             this.dom.overlay.classList.remove('fade-out');
         }
+
+        if (window.openWorld3D && typeof window.openWorld3D.pauseRendering === 'function') {
+            window.openWorld3D.pauseRendering();
+        }
+
         this.stateMachine.transition(LauncherState.READY, { message: 'Ready' });
         if (this.dom.btnStartVibing) this.dom.btnStartVibing.focus();
     }

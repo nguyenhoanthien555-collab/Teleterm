@@ -33,10 +33,13 @@ export class WeatherSystem {
     initLights() {
         // Hemispherical anime sky/ground fill light - luminous sky and soft warm bounce (eliminates greenish shadows)
         this.hemiLight = new THREE.HemisphereLight(0xfff5eb, 0xf6ede6, 0.45);
+        this.hemiLight.name = 'AuthoritativeHemiLight';
         this.scene.add(this.hemiLight);
 
         // Main directional sun light (calibrated to 0.95 per Argon radiometric energy budget)
         this.sunLight = new THREE.DirectionalLight(0xfffaf0, 0.95);
+        this.sunLight.name = 'AuthoritativeSunLight';
+        this.sunLight.userData = { isPlayerTracking: true, isAuthoritativeShadow: true };
         this.sunLight.position.set(45, 30, -55);
         this.sunLight.castShadow = true;
         const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (typeof window !== 'undefined' && window.innerWidth <= 768);

@@ -122,15 +122,17 @@ export class VisualNovelDialogueModal {
 
     initAudio() {
         try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) this.audioCtx = new AudioCtx();
+            if (!this.audioCtx) {
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            }
         } catch (e) {}
     }
 
     playChime(type = 'step') {
+        if (!this.audioCtx) this.initAudio();
         if (!this.audioCtx) return;
         try {
-            if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+            if (this.audioCtx.state === 'suspended') this.audioCtx.resume().catch(() => {});
             const now = this.audioCtx.currentTime;
             const osc = this.audioCtx.createOscillator();
             const gain = this.audioCtx.createGain();

@@ -346,10 +346,11 @@ export class ZenGardenPomodoroSystem {
      */
     playSingingBowlChime() {
         try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (!AudioCtx) return;
-            if (!this.audioCtx) this.audioCtx = new AudioCtx();
-            if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+            if (!this.audioCtx) {
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            }
+            if (!this.audioCtx) return;
+            if (this.audioCtx.state === 'suspended') this.audioCtx.resume().catch(() => {});
 
             const now = this.audioCtx.currentTime;
             // 432Hz (Sacred meditation bowl tuning) + natural overtones

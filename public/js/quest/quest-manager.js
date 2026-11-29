@@ -4,6 +4,8 @@
  * evaluates proximity to targets, and dispatches unlock rewards.
  */
 
+import { audioContextManager } from '../core/audio-context-manager.js';
+
 export class QuestManager {
     constructor(options = {}) {
         this.apiBase = options.apiBase || '/api/quests';
@@ -370,7 +372,8 @@ export class QuestManager {
      */
     playQuestStepSound() {
         try {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const ctx = audioContextManager.getContext();
+            if (!ctx) return;
             const t = ctx.currentTime;
             [
                 { freq: 880, time: 0.0, dur: 0.15 },
@@ -395,7 +398,8 @@ export class QuestManager {
      */
     playQuestClaimFanfare() {
         try {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const ctx = audioContextManager.getContext();
+            if (!ctx) return;
             const t = ctx.currentTime;
             // Radiant major chord fanfare (Genshin impact aesthetic)
             [

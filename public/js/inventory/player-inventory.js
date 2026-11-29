@@ -628,6 +628,11 @@ export class PlayerInventory {
 
     bindKeyboardShortcuts() {
         window.addEventListener('keydown', (e) => {
+            // Suppress inventory shortcuts whenever launcher is visible
+            if (typeof window !== 'undefined' && window.desktopLauncher?.isLauncherVisible) {
+                return;
+            }
+
             // Ignore when typing in an input, textarea, terminal or chat
             const active = document.activeElement;
             if (active && (
@@ -648,11 +653,28 @@ export class PlayerInventory {
                 return;
             }
 
-            // Key 'E' or 'I' toggles Full Player Inventory modal (Section 8)
-            if (e.key === 'e' || e.key === 'E' || e.key === 'i' || e.key === 'I') {
+            // Key 'I' toggles Full Player Inventory modal (Section 8)
+            if (e.key === 'i' || e.key === 'I') {
                 e.preventDefault();
                 this.toggleInventory();
                 return;
+            }
+
+            // Key 'E' is the primary world interaction key; only toggle inventory if no interaction target/prompt is active
+            if (e.key === 'e' || e.key === 'E') {
+                const promptEl = document.getElementById('world-interact-prompt');
+                const isPromptVisible = promptEl && !promptEl.classList.contains('hidden') && promptEl.style.display !== 'none';
+                const hasInteractionTarget = !!(
+                    (window.openWorld3D && (window.openWorld3D.activeInteractTarget || window.openWorld3D.isSeated || window.openWorld3D.isDialogueActive)) ||
+                    isPromptVisible ||
+                    (window.visualNovelDialogueModal && window.visualNovelDialogueModal.isOpen) ||
+                    (window.openWorld3D?.terminalKiosk && window.openWorld3D.terminalKiosk.isKioskActive)
+                );
+                if (!hasInteractionTarget) {
+                    e.preventDefault();
+                    this.toggleInventory();
+                    return;
+                }
             }
 
             // Escape closes inventory

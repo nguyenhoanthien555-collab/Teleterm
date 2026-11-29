@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
-import { GammaCorrectionShader } from 'three/addons/shaders/GammaCorrectionShader.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const QUALITY_PRESETS = {
     ULTRA: 'ultra',
@@ -18,8 +18,9 @@ export const QUALITY_PRESETS = {
  * CinematicPostProcessing - Master Post-Processing Pipeline for TeleTerm 3D
  * Architected by Lead Architect Gemini 4 Argon.
  * Features:
- * - Selective, soft anime bloom (UnrealBloomPass, threshold 0.88, strength 0.35, radius 0.45)
- * - ACES Filmic Tone Mapping with sRGB gamma correction
+ * - Selective, soft anime bloom (UnrealBloomPass, threshold 0.83, strength 0.30, radius 0.44)
+ * - Three.js r186 OutputPass with ACES Filmic Tone Mapping and sRGB color space conversion
+ * - Enforces Linear HDR input for Bloom and SMAA, placing OutputPass before LDR passes (FXAA)
  * - Subpixel Morphological Anti-Aliasing (SMAA) on Ultra, FXAA on High/Medium
  * - Seamless mobile / low-spec bypass to guarantee 60 FPS
  */
@@ -42,13 +43,17 @@ export class CinematicPostProcessing {
         // Configure Tone Mapping on renderer
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.0;
-        this.renderer.outputEncoding = THREE.sRGBEncoding;
+        if (THREE.SRGBColorSpace) {
+            this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+        } else if (THREE.sRGBEncoding) {
+            this.renderer.outputEncoding = THREE.sRGBEncoding;
+        }
 
         this.composer = null;
         this.renderPass = null;
         this.bloomPass = null;
         this.aaPass = null;
-        this.gammaCorrectionPass = null;
+        this.outputPass = null;
 
         this._initPipeline();
     }
@@ -75,9 +80,8 @@ export class CinematicPostProcessing {
             this.composer = new EffectComposer(this.renderer, renderTarget);
             this.composer.setSize(this.width, this.height);
 
-            // 1. Base Scene Render Pass
+            // 1. Base Scene Render Pass (Linear HDR)
             this.renderPass = new RenderPass(this.scene, this.camera);
-            this.composer.addPass(this.renderPass);
 
             // 2. Cinematic Anime Bloom Pass (Kawase pyramid, half-resolution 0.5x for 75% GPU blur fill-rate saving)
             this.bloomPass = new UnrealBloomPass(
@@ -86,13 +90,11 @@ export class CinematicPostProcessing {
                 0.44,  // radius: soft cinematic light dispersion
                 0.83   // threshold: emissive cyber items, fireflies & sun flare bloom beautifully
             );
-            this.composer.addPass(this.bloomPass);
 
-            // 3. Gamma Correction (convert to sRGB before presenting to screen)
-            this.gammaCorrectionPass = new ShaderPass(GammaCorrectionShader);
-            this.composer.addPass(this.gammaCorrectionPass);
+            // 3. Three.js r186 Tone Mapping & Color Space OutputPass
+            this.outputPass = new OutputPass();
 
-            // Apply default quality profile
+            // Apply default quality profile and assemble pipeline passes
             this.setQualityPreset(this.currentPreset);
         } catch (err) {
             console.warn('[CinematicPostProcessing] Failed to initialize post-processing pipeline, falling back to direct rendering:', err);
@@ -113,7 +115,6 @@ export class CinematicPostProcessing {
 
         // Remove active Anti-Aliasing pass if any
         if (this.aaPass) {
-            this.composer.removePass(this.aaPass);
             if (this.aaPass.dispose) this.aaPass.dispose();
             this.aaPass = null;
         }
@@ -130,15 +131,15 @@ export class CinematicPostProcessing {
                     this.bloomPass.threshold = 0.82;
                 }
 
-                // Subpixel Morphological Anti-Aliasing for crisp anime outlines
+                // Subpixel Morphological Anti-Aliasing for crisp anime outlines (HDR linear)
                 try {
                     this.aaPass = new SMAAPass(
                         Math.max(1, Math.floor(this.width * pixelRatio)),
                         Math.max(1, Math.floor(this.height * pixelRatio))
                     );
-                    this.composer.addPass(this.aaPass);
+                    this.aaPass.isSMAAPass = true;
                 } catch (e) {
-                    this._fallbackToFXAA(pixelRatio);
+                    this._setupFXAA(pixelRatio);
                 }
                 break;
 
@@ -151,7 +152,7 @@ export class CinematicPostProcessing {
                     this.bloomPass.radius = 0.44;
                     this.bloomPass.threshold = 0.84;
                 }
-                this._fallbackToFXAA(pixelRatio);
+                this._setupFXAA(pixelRatio);
                 break;
 
             case QUALITY_PRESETS.MEDIUM:
@@ -163,7 +164,7 @@ export class CinematicPostProcessing {
                     this.bloomPass.radius = 0.36;
                     this.bloomPass.threshold = 0.88;
                 }
-                this._fallbackToFXAA(pixelRatio * 0.75);
+                this._setupFXAA(pixelRatio * 0.75);
                 break;
 
             case QUALITY_PRESETS.LOW:
@@ -175,17 +176,40 @@ export class CinematicPostProcessing {
                 break;
         }
 
+        this._rebuildPassChain();
         this.composer.setSize(this.width, this.height);
     }
 
-    _fallbackToFXAA(dpr) {
+    _setupFXAA(dpr) {
         try {
             this.aaPass = new ShaderPass(FXAAShader);
+            this.aaPass.isSMAAPass = false;
             this._updateFXAAUniforms(this.width * dpr, this.height * dpr);
-            this.composer.addPass(this.aaPass);
         } catch (e) {
             console.warn('[CinematicPostProcessing] FXAA fallback unavailable:', e);
         }
+    }
+
+    _rebuildPassChain() {
+        if (!this.composer) return;
+        while (this.composer.passes.length > 0) {
+            this.composer.passes.pop();
+        }
+
+        // Pass 1: Scene Base Render (Linear HDR)
+        if (this.renderPass) this.composer.addPass(this.renderPass);
+
+        // Pass 2: Bloom (Linear HDR)
+        if (this.bloomPass && this.bloomPass.enabled) this.composer.addPass(this.bloomPass);
+
+        // Pass 3: SMAA (Linear HDR subpixel AA, before color space compression)
+        if (this.aaPass && this.aaPass.isSMAAPass) this.composer.addPass(this.aaPass);
+
+        // Pass 4: OutputPass (Tone Mapping + Color Space sRGB transfer)
+        if (this.outputPass) this.composer.addPass(this.outputPass);
+
+        // Pass 5: FXAA (LDR screen-space AA, placed after OutputPass per Three.js r186 guidelines)
+        if (this.aaPass && !this.aaPass.isSMAAPass) this.composer.addPass(this.aaPass);
     }
 
     _updateFXAAUniforms(width, height) {
@@ -211,7 +235,7 @@ export class CinematicPostProcessing {
         const h = Math.max(1, Math.floor(height * effectivePixelRatio));
 
         if (this.aaPass) {
-            if (this.aaPass instanceof SMAAPass) {
+            if (this.aaPass.isSMAAPass && this.aaPass.setSize) {
                 this.aaPass.setSize(w, h);
             } else if (this.aaPass.material && this.aaPass.material.uniforms['resolution']) {
                 this._updateFXAAUniforms(w, h);

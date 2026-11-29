@@ -99,6 +99,7 @@ export class OpenWorld3D {
         this.renderer = null;
         this.lastFrameTime = performance.now();
         this.worldStartTime = performance.now();
+        this.isRenderingPaused = typeof window !== 'undefined' && !!window.desktopLauncher?.isLauncherVisible;
 
         // Game & Exploration State
         this.isExploreMode = true;
@@ -319,8 +320,11 @@ export class OpenWorld3D {
         window.visualNovelDialogueModal = visualNovelDialogueModal;
 
         // 3h. Day/Night Celestial Cycle & Atmospheric Shader Sync
+        const weatherSun = this.worldComposition?.weather?.sunLight || this.worldComposition?.weatherSystem?.sunLight;
+        const weatherHemi = this.worldComposition?.weather?.hemiLight || this.worldComposition?.weatherSystem?.hemiLight;
         this.dayNightCycle = new DayNightCycleSystem(this.scene, {
-            directionalLight: this.worldComposition?.timeOfDay?.sunLight
+            directionalLight: weatherSun,
+            ambientLight: weatherHemi
         });
         window.dayNightCycleSystem = this.dayNightCycle;
 
@@ -1910,11 +1914,12 @@ export class OpenWorld3D {
 
     playDrinkSound() {
         try {
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            if (!AudioContext) return;
-            if (!this.audioCtx) this.audioCtx = new AudioContext();
+            if (!this.audioCtx) {
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            }
+            if (!this.audioCtx) return;
             const ctx = this.audioCtx;
-            if (ctx.state === 'suspended') ctx.resume();
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
             const volScale = (window.soundSettings ? window.soundSettings.getEffectivePlayerSoundsVolume() : 1.0);
             const t = ctx.currentTime;
@@ -1959,11 +1964,12 @@ export class OpenWorld3D {
 
     playVendingSound() {
         try {
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            if (!AudioContext) return;
-            if (!this.audioCtx) this.audioCtx = new AudioContext();
+            if (!this.audioCtx) {
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            }
+            if (!this.audioCtx) return;
             const ctx = this.audioCtx;
-            if (ctx.state === 'suspended') ctx.resume();
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
             const volScale = (window.soundSettings ? window.soundSettings.getEffectivePlayerSoundsVolume() : 1.0);
             const t = ctx.currentTime;
@@ -1997,11 +2003,12 @@ export class OpenWorld3D {
 
     playBicycleBellSound() {
         try {
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            if (!AudioContext) return;
-            if (!this.audioCtx) this.audioCtx = new AudioContext();
+            if (!this.audioCtx) {
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            }
+            if (!this.audioCtx) return;
             const ctx = this.audioCtx;
-            if (ctx.state === 'suspended') ctx.resume();
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
             const t = ctx.currentTime;
             // High crisp dual-tone vintage bell strike: 2450Hz and 2750Hz with bright harmonics
@@ -3304,11 +3311,26 @@ export class OpenWorld3D {
         joystickZone.addEventListener('touchcancel', resetStick, { passive: true });
     }
 
+    pauseRendering() {
+        this.isRenderingPaused = true;
+    }
+
+    resumeRendering() {
+        this.isRenderingPaused = false;
+        this.lastFrameTime = performance.now();
+        this.lastRenderTime = performance.now();
+    }
+
     /* =========================================================================
        ANIMATE & SIMULATION LOOP
        ========================================================================= */
     animate() {
         requestAnimationFrame(() => this.animate());
+
+        if (this.isRenderingPaused) {
+            this.lastFrameTime = performance.now();
+            return;
+        }
 
         const now = performance.now();
 

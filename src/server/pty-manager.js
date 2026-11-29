@@ -116,6 +116,8 @@ class PtySessionManager extends EventEmitter {
             masterClientId: null,
             _drainInterval: null,
             _resizeDebounceTimer: null,
+            _pendingOutput: '',
+            _batchTimer: null,
             unreadCount: 0,
             subscribers: new Set()
         };
@@ -168,6 +170,8 @@ class PtySessionManager extends EventEmitter {
             masterClientId: null,
             _drainInterval: null,
             _resizeDebounceTimer: null,
+            _pendingOutput: '',
+            _batchTimer: null,
             unreadCount: 0,
             subscribers: new Set()
         };
@@ -175,6 +179,52 @@ class PtySessionManager extends EventEmitter {
         this._bindPtySession(session, ptyProcess, id);
         this.sessions.set(id, session);
         return session;
+    }
+
+    /**
+     * Flush buffered stdout chunks for a session to subscribers
+     * @private
+     */
+    _flushSessionOutput(session) {
+        if (!session || !session._pendingOutput) return;
+        const data = session._pendingOutput;
+        session._pendingOutput = '';
+        if (session._batchTimer) {
+            clearTimeout(session._batchTimer);
+            session._batchTimer = null;
+        }
+
+        let maxBuffered = 0;
+        const payload = JSON.stringify({
+            type: 'output',
+            sessionId: session.id,
+            data
+        });
+
+        for (const ws of session.subscribers) {
+            if (ws.readyState === 1 /* OPEN */) {
+                try {
+                    ws.send(payload);
+                    if (ws.bufferedAmount && ws.bufferedAmount > maxBuffered) {
+                        maxBuffered = ws.bufferedAmount;
+                    }
+                } catch (e) {}
+            }
+        }
+
+        if (!session.isPaused && maxBuffered > HIGH_WATERMARK) {
+            session.isPaused = true;
+            try {
+                session.pty.pause();
+            } catch (e) {}
+
+            if (!session._drainInterval) {
+                session._drainInterval = setInterval(() => {
+                    this._checkDrain(session);
+                }, 50);
+                session._drainInterval.unref?.();
+            }
+        }
     }
 
     /**
@@ -191,18 +241,11 @@ class PtySessionManager extends EventEmitter {
 
             this.emit('data', { id, data });
 
-            // Broadcast dữ liệu cho tất cả client đang kết nối vào session này
+            // Synchronous flow control check against subscriber buffers
             let maxBuffered = 0;
             for (const ws of session.subscribers) {
-                if (ws.readyState === 1 /* OPEN */) {
-                    ws.send(JSON.stringify({
-                        type: 'output',
-                        sessionId: id,
-                        data
-                    }));
-                    if (ws.bufferedAmount && ws.bufferedAmount > maxBuffered) {
-                        maxBuffered = ws.bufferedAmount;
-                    }
+                if (ws.bufferedAmount && ws.bufferedAmount > maxBuffered) {
+                    maxBuffered = ws.bufferedAmount;
                 }
             }
 
@@ -220,11 +263,30 @@ class PtySessionManager extends EventEmitter {
                     session._drainInterval.unref?.();
                 }
             }
+
+            // Buffer rapid stdout chunks with a 16ms window to prevent WebSocket frame flooding
+            session._pendingOutput = (session._pendingOutput || '') + data;
+            if (session._pendingOutput.length >= 64 * 1024) {
+                this._flushSessionOutput(session);
+            } else if (!session._batchTimer) {
+                session._batchTimer = setTimeout(() => {
+                    this._flushSessionOutput(session);
+                }, 16);
+                session._batchTimer.unref?.();
+            }
         });
 
         ptyProcess.onExit(({ exitCode, signal }) => {
+            // Flush remaining output before signaling exit
+            this._flushSessionOutput(session);
+
             session.status = 'exited';
             session.exitCode = exitCode;
+
+            if (session._batchTimer) {
+                clearTimeout(session._batchTimer);
+                session._batchTimer = null;
+            }
 
             if (session._drainInterval) {
                 clearInterval(session._drainInterval);
@@ -552,6 +614,12 @@ class PtySessionManager extends EventEmitter {
             clearTimeout(session._resizeDebounceTimer);
             session._resizeDebounceTimer = null;
         }
+
+        if (session._batchTimer) {
+            clearTimeout(session._batchTimer);
+            session._batchTimer = null;
+        }
+        session._pendingOutput = '';
 
         if (session.buffer && typeof session.buffer.clear === 'function') {
             session.buffer.clear();

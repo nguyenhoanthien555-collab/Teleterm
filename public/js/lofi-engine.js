@@ -26,11 +26,10 @@ class LofiVibeEngine {
 
     ensureAudioContext() {
         if (!this.ctx) {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            this.ctx = new AudioCtx();
+            this.ctx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
         }
-        if (this.ctx.state === 'suspended') {
-            this.ctx.resume();
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
         }
     }
 
@@ -75,12 +74,15 @@ class LofiVibeEngine {
         gain.connect(this.ctx.destination);
         noiseSource.start();
 
-        this.rainNode = { source: noiseSource, gain };
+        this.rainNode = { source: noiseSource, filter, gain };
     }
 
     stopRain() {
         if (this.rainNode) {
             try { this.rainNode.source.stop(); } catch (e) {}
+            try { this.rainNode.source.disconnect(); } catch (e) {}
+            try { this.rainNode.filter?.disconnect(); } catch (e) {}
+            try { this.rainNode.gain?.disconnect(); } catch (e) {}
             this.rainNode = null;
         }
     }
@@ -120,6 +122,7 @@ class LofiVibeEngine {
     stopFireplace() {
         if (this.fireNode) {
             this.fireNode.stop();
+            try { this.fireNode.gain?.disconnect(); } catch (e) {}
             this.fireNode = null;
         }
     }
@@ -143,12 +146,15 @@ class LofiVibeEngine {
         gain.connect(this.ctx.destination);
         source.start();
 
-        this.vinylNode = { source, gain };
+        this.vinylNode = { source, filter, gain };
     }
 
     stopVinyl() {
         if (this.vinylNode) {
             try { this.vinylNode.source.stop(); } catch (e) {}
+            try { this.vinylNode.source.disconnect(); } catch (e) {}
+            try { this.vinylNode.filter?.disconnect(); } catch (e) {}
+            try { this.vinylNode.gain?.disconnect(); } catch (e) {}
             this.vinylNode = null;
         }
     }

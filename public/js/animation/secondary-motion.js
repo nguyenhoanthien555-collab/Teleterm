@@ -11,12 +11,16 @@ import * as THREE from 'three';
  * v = clamp(v + a * dt, -maxVel, maxVel)
  * theta = clamp(theta + v * dt, -maxAngle, maxAngle)
  */
+export const FIXED_SECONDARY_DT = 1 / 60; // 16.666ms per sub-step
+export const MAX_SECONDARY_STEPS = 3;     // Step clamp (steps < 3) to prevent spring explosion
+
 export class SecondaryMotionSolver {
     constructor(model, options = {}) {
         this.model = model;
         this.stiffness = options.stiffness || 140.0; // Spring restorative strength
         this.damping = options.damping || 14.0;     // Energy dissipation factor
         this.maxDisplacement = options.maxDisplacement || 0.42; // Radian limit to prevent unnatural deformation
+        this.skipHairAndSkirt = !!options.skipHairAndSkirt;
         
         // Node state tracking: bone.uuid -> { angleX, velX, angleZ, velZ, restRot }
         this.nodes = new Map();
@@ -28,6 +32,9 @@ export class SecondaryMotionSolver {
         this.prevRotY = 0;
         this.angularVelocityY = 0;
         
+        // Fixed-timestep physics accumulator (steps < 3)
+        this.physicsAccumulator = 0;
+
         // Spine follow-through state
         this.spineLagX = 0;
         this.spineLagZ = 0;
@@ -47,6 +54,10 @@ export class SecondaryMotionSolver {
                 const isRibbon = name.includes('Ribbon');
                 const isSkirt = name.includes('Skirt');
                 const isAccessory = name.includes('Sleeve') || name.includes('Coat') || name.includes('Tie');
+
+                if (this.skipHairAndSkirt && (isHair || isSkirt)) {
+                    return;
+                }
 
                 if (isHair || isRibbon || isSkirt || isAccessory) {
                     const nodeType = isHair ? 'hair' : (isRibbon ? 'ribbon' : (isSkirt ? 'skirt' : 'accessory'));
@@ -69,7 +80,7 @@ export class SecondaryMotionSolver {
     }
 
     /**
-     * Updates physics simulation step with analytical timestep clamping
+     * Updates physics simulation step with analytical timestep clamping and fixed accumulator (steps < 3)
      * @param {number} delta - Frame delta in seconds
      * @param {THREE.Vector3} currentPos - Current world position of avatar root
      * @param {number} currentRotY - Current avatar facing angle in radians
@@ -78,16 +89,14 @@ export class SecondaryMotionSolver {
     update(delta, currentPos, currentRotY = 0, windIntensity = 0.5) {
         if (!this.initialized || delta <= 0.0001) return;
         
-        // Clamp delta to prevent spiral of death during hitching/lag
-        const dt = Math.min(delta, 0.05);
-
         // 1. Calculate linear avatar velocity and acceleration for inertia
+        const dtEst = Math.min(delta, 0.05);
         if (currentPos) {
-            const dx = (currentPos.x - this.prevPos.x) / dt;
-            const dz = (currentPos.z - this.prevPos.z) / dt;
+            const dx = (currentPos.x - this.prevPos.x) / dtEst;
+            const dz = (currentPos.z - this.prevPos.z) / dtEst;
             
-            const ax = (dx - this.velocity.x) / dt;
-            const az = (dz - this.velocity.z) / dt;
+            const ax = (dx - this.velocity.x) / dtEst;
+            const az = (dz - this.velocity.z) / dtEst;
 
             this.acceleration.set(ax, 0, az);
             this.velocity.set(dx, 0, dz);
@@ -98,7 +107,7 @@ export class SecondaryMotionSolver {
         let dRot = currentRotY - this.prevRotY;
         while (dRot > Math.PI) dRot -= Math.PI * 2;
         while (dRot < -Math.PI) dRot += Math.PI * 2;
-        this.angularVelocityY = THREE.MathUtils.lerp(this.angularVelocityY, dRot / dt, Math.min(1.0, dt * 10.0));
+        this.angularVelocityY = THREE.MathUtils.lerp(this.angularVelocityY, dRot / dtEst, Math.min(1.0, dtEst * 10.0));
         this.prevRotY = currentRotY;
 
         // 3. Environmental wind oscillation (soft natural breath and gusts)
@@ -106,7 +115,23 @@ export class SecondaryMotionSolver {
         const windSwayX = Math.sin(time * 2.2) * 0.04 * windIntensity + Math.sin(time * 5.7) * 0.02 * windIntensity;
         const windSwayZ = Math.cos(time * 1.8) * 0.03 * windIntensity;
 
-        // 4. Update Spine Follow-Through (natural torso damping when stopping or turning)
+        // 4. Fixed-Timestep Accumulator with anti-explosion step clamp (steps < 3)
+        const clampedDelta = Math.min(delta, FIXED_SECONDARY_DT * MAX_SECONDARY_STEPS);
+        this.physicsAccumulator = (this.physicsAccumulator || 0) + clampedDelta;
+
+        let steps = 0;
+        while (this.physicsAccumulator >= FIXED_SECONDARY_DT && steps < MAX_SECONDARY_STEPS) {
+            this._substepPhysics(FIXED_SECONDARY_DT, windSwayX, windSwayZ);
+            this.physicsAccumulator -= FIXED_SECONDARY_DT;
+            steps++;
+        }
+        if (this.physicsAccumulator > FIXED_SECONDARY_DT) {
+            this.physicsAccumulator = 0;
+        }
+    }
+
+    _substepPhysics(dt, windSwayX, windSwayZ) {
+        // 1. Update Spine Follow-Through
         const targetSpineLagX = THREE.MathUtils.clamp(-this.velocity.z * 0.015, -0.08, 0.08);
         const targetSpineLagZ = THREE.MathUtils.clamp(-this.angularVelocityY * 0.025, -0.12, 0.12);
         
@@ -118,35 +143,29 @@ export class SecondaryMotionSolver {
         this.spineLagVelZ += fSpineZ * dt;
         this.spineLagZ += this.spineLagVelZ * dt;
 
-        // 5. Update each registered secondary bone
+        // 2. Update each registered secondary bone
         for (const [uuid, node] of this.nodes) {
             const b = node.bone;
             if (!b) continue;
 
-            // Inertial force opposed to movement and centrifugal spin
             const inertiaForceX = -this.acceleration.z * 0.02 * node.mass;
             const inertiaForceZ = (this.angularVelocityY * 0.035 * node.mass) - (this.acceleration.x * 0.02 * node.mass);
 
-            // Total forces
             const forceX = -node.stiffness * node.angleX - node.damping * node.velX + inertiaForceX + windSwayX;
             const forceZ = -node.stiffness * node.angleZ - node.damping * node.velZ + inertiaForceZ + windSwayZ;
 
-            // Semi-implicit Euler
             node.velX += (forceX / node.mass) * dt;
             node.velZ += (forceZ / node.mass) * dt;
 
-            // Velocity clamp
             node.velX = THREE.MathUtils.clamp(node.velX, -2.5, 2.5);
             node.velZ = THREE.MathUtils.clamp(node.velZ, -2.5, 2.5);
 
             node.angleX += node.velX * dt;
             node.angleZ += node.velZ * dt;
 
-            // Displacement clamp
             node.angleX = THREE.MathUtils.clamp(node.angleX, -this.maxDisplacement, this.maxDisplacement);
             node.angleZ = THREE.MathUtils.clamp(node.angleZ, -this.maxDisplacement, this.maxDisplacement);
 
-            // Apply directly onto bone orientation relative to rest rotation
             b.rotation.x = node.restRot.x + node.angleX;
             b.rotation.z = node.restRot.z + node.angleZ;
         }

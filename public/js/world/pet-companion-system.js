@@ -307,8 +307,10 @@ export class PetEntity {
     playPetSound(action = 'pet') {
         try {
             if (!this.audioCtx) {
-                const AudioContext = window.AudioContext || window.webkitAudioContext;
-                if (AudioContext) this.audioCtx = new AudioContext();
+                this.audioCtx = window.getSharedAudioContext ? window.getSharedAudioContext() : (window.audioContextManager?.getContext() || (window.AudioContext ? new window.AudioContext() : null));
+            }
+            if (this.audioCtx && this.audioCtx.state === 'suspended') {
+                this.audioCtx.resume().catch(() => {});
             }
             if (!this.audioCtx || this.audioCtx.state !== 'running') return;
 
