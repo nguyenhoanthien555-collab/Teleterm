@@ -215,6 +215,8 @@ export class RadialEmoteWheel {
 
     bindEvents() {
         window.addEventListener('keydown', (e) => {
+            const world = window.openWorld3D;
+            if (e.defaultPrevented || (world && (!world.canControlPlayer() || world.getGameplayOverlay()))) return;
             const active = document.activeElement;
             if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.closest('.xterm') || active.closest('#mmo-chat-container'))) {
                 return;
@@ -396,9 +398,7 @@ export class RadialEmoteWheel {
         this.playTriggerChime();
 
         // 1. Optimistic local skeletal animation trigger
-        if (window.openWorld3D?.retargeter) {
-            window.openWorld3D.retargeter.setAnimation(slice.anim);
-        }
+        if (!window.openWorld3D?.playPlayerEmote(slice.anim)) return;
 
         // 2. Broadcast to network peers via WebSocket
         if (window.multiplayerClient && typeof window.multiplayerClient.sendEmote === 'function') {

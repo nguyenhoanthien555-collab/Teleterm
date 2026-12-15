@@ -246,7 +246,7 @@ export class SpatialAudioZoneManager {
         }
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const playerVol = soundSettings.getEffectivePlayersVolume();
+        const playerVol = soundSettings.getEffectivePlayerSoundsVolume();
         if (playerVol < 0.01) return;
 
         // 1. Create Spatial PannerNode with inverse distance attenuation

@@ -4,85 +4,31 @@
  */
 
 const WebSocket = require('ws');
+const { isDeepStrictEqual } = require('util');
 const roomManager = require('./room-manager');
 const chatService = require('../social/chat-service');
 const xpService = require('../progression/xp-service');
 const profileRepo = require('../persistence/profile-repository');
+const economy = require('./economy');
+const { detectWaterTarget, rollFishCatch } = require('../../../public/js/minigames/fishing-rules.mjs');
+const security = require('../auth/security');
 const logger = require('../logger');
 
 const TICK_RATE_HZ = 12; // 12 updates per second (approx 83.3ms)
 const HEARTBEAT_INTERVAL_MS = 25_000;
+const FISHING_RODS = new Set(['item_bamboo_rod', 'item_golden_rod']);
+const COOKED_FISH = new Set(['item_grilled_fish', 'item_burnt_fish']);
 
-const SHOP_CATALOG = {
-    item_golden_rod: {
-        id: 'item_golden_rod',
-        name: 'Golden Master Fishing Rod',
-        vi: 'Cần Câu Vàng Hoàng Gia',
-        price: 250,
-        type: 'tool',
-        holdable: true,
-        handPose: 'fishing_rod',
-        gripProfile: 'fishing_rod',
-        model: 'golden_rod',
-        desc: 'Royal golden rod forged from sunstone alloys. Increases bite frequency and catches rare species.'
-    },
-    item_luminous_bait: {
-        id: 'item_luminous_bait',
-        name: 'Luminous Night Bait',
-        vi: 'Mồi Câu Phát Quang',
-        price: 40,
-        type: 'consumable',
-        holdable: false,
-        desc: 'Bioluminescent deep-lake bait that attracts legendary nocturnal fish.'
-    },
-    item_onsen_herbal_tea: {
-        id: 'item_onsen_herbal_tea',
-        name: 'Onsen Herbal Tea',
-        vi: 'Trà Thảo Mộc Suối Nước Nóng',
-        price: 35,
-        type: 'consumable',
-        holdable: true,
-        handPose: 'mug',
-        gripProfile: 'mug',
-        useAnimation: 'Coffee',
-        useSound: 'drink_soft',
-        model: 'onsen_tea',
-        desc: 'Steaming hot herbal infusion brewed with alpine spring water. Restores 30 Energy.'
-    },
-    item_lofi_boombox: {
-        id: 'item_lofi_boombox',
-        name: 'Spatial Lo-Fi Boombox',
-        vi: 'Đài Cassette Lo-Fi Cổ Điển',
-        price: 280,
-        type: 'holdable',
-        holdable: true,
-        handPose: 'phone',
-        gripProfile: 'phone',
-        model: 'lofi_boombox',
-        desc: 'Vintage cyberpunk stereo deck that plays synchronized chillhop beats.'
-    }
-};
+function isRawFish(item) {
+    return item && Object.hasOwn(economy.FISH_SELL_PRICES, item.id) && !COOKED_FISH.has(item.id);
+}
 
-const FISH_SELL_PRICES = {
-    nullpointer_koi: 30,
-    async_salmon: 45,
-    memory_leak_eel: 65,
-    deadlock_crab: 60,
-    stackoverflow_bass: 75,
-    docker_whale_fry: 160,
-    regex_pufferfish: 140,
-    git_kraken_mini: 180,
-    kernel_catfish: 350,
-    zero_day_sturgeon: 500,
-    quantum_qubit_trout: 600,
-    argon_dragonfish: 1500,
-    fish_koi: 50,
-    fish_salmon: 45,
-    fish_bass: 40,
-    fish_ayu: 30,
-    item_grilled_fish: 85,
-    item_burnt_fish: 5
-};
+function grantInventoryXp(userId, profile, amount, reason) {
+    profileRepo.save(profile);
+    const xp = xpService.awardDirectXp(userId, amount, reason);
+    Object.assign(profile, profileRepo.get(userId));
+    return xp;
+}
 
 class RealtimeGateway {
     constructor() {
@@ -90,7 +36,7 @@ class RealtimeGateway {
         this.tickTimer = null;
         this.heartbeatTimer = null;
         this.activeCookings = new Map(); // userId -> { startTime, fishId, slotIndex }
-        this.activeTradeLocks = new Set(); // userId transaction mutex
+        this.activeFishing = new Map();
         this.boomboxState = {
             id: 'party_boombox_north_terrace',
             position: { x: 15.1, y: 0.8, z: 16.2 },
@@ -159,7 +105,7 @@ class RealtimeGateway {
             });
 
             ws.on('close', () => {
-                if (currentUserId) {
+                if (currentUserId && roomManager.getWs(currentUserId) === ws) {
                     this.removePlayer(currentUserId);
                 }
             });
@@ -232,25 +178,34 @@ class RealtimeGateway {
     }
 
     handlePacket(ws, currentUserId, packet, authenticatedSession) {
+        if (currentUserId && roomManager.getWs(currentUserId) !== ws) return currentUserId;
         switch (packet.type) {
             case 'join': {
                 if (currentUserId) return currentUserId;
                 const customName = typeof packet.username === 'string' && packet.username.trim() 
                     ? packet.username.trim() 
                     : (typeof packet.customUser === 'string' && packet.customUser.trim() ? packet.customUser.trim() : null);
-                const userId = (customName ? 'dev_' + customName.toLowerCase().replace(/[^a-z0-9_]/g, '') : null) 
-                    || authenticatedSession?.userId 
+                const userId = authenticatedSession?.userId
+                    || (customName ? 'dev_' + customName.toLowerCase().replace(/[^a-z0-9_]/g, '') : null)
                     || ('guest_' + Math.random().toString(36).slice(2, 8));
-                const displayName = customName || authenticatedSession?.displayName || authenticatedSession?.username || ('Developer ' + userId.slice(-4));
-                const profile = profileRepo.getOrCreate(userId, {
-                    username: displayName,
-                    displayName: displayName,
-                    avatarUrl: authenticatedSession?.avatarUrl,
-                    presetId: customName?.toLowerCase().includes('kaede') ? 'kemono_coder' : 'sakura_alice'
+                const displayName = authenticatedSession?.displayName || authenticatedSession?.username || customName || ('Developer ' + userId.slice(-4));
+                const profile = profileRepo.transaction(() => {
+                    profileRepo.getOrCreate(userId, {
+                        username: displayName,
+                        displayName,
+                        avatarUrl: authenticatedSession?.avatarUrl,
+                        presetId: !authenticatedSession && customName?.toLowerCase().includes('kaede') ? 'kemono_coder' : 'sakura_alice'
+                    });
+                    return economy.getReadyProfile(userId);
                 });
 
-                const initialPos = packet.position || null;
-                const state = roomManager.addPlayer(userId, ws, profile, initialPos);
+                const existing = roomManager.getPlayer(userId);
+                const previousSocket = existing?.ws;
+                const state = existing || roomManager.addPlayer(userId, ws, profile, packet.position || null);
+                if (previousSocket) {
+                    state.ws = ws;
+                    previousSocket.close(4409, 'session replaced');
+                }
 
                 // Send welcome sync packet to the joined player
                 this.sendToClient(ws, {
@@ -264,7 +219,9 @@ class RealtimeGateway {
                         currentLevelXp: profile.currentLevelXp,
                         nextLevelReq: xpService.getXpRequiredForNextLevel(profile.level),
                         title: profile.title,
-                        teleCoins: typeof profile.teleCoins === 'number' ? profile.teleCoins : 120,
+                        ...(authenticatedSession?.userId
+                            ? economy.inventorySnapshot(profile)
+                            : { teleCoins: profile.teleCoins }),
                         presetId: profile.presetId,
                         customColors: profile.customColors,
                         customModelUrl: profile.customModelUrl
@@ -291,7 +248,7 @@ class RealtimeGateway {
                 });
 
                 // Notify all other players
-                this.broadcastToAll({
+                if (!existing) this.broadcastToAll({
                     type: 'player_join',
                     player: {
                         id: state.id,
@@ -364,7 +321,9 @@ class RealtimeGateway {
                 if (!currentUserId) return currentUserId;
                 const { tool, lines } = packet;
                 const safeTool = typeof tool === 'string' && ['NONE', 'TERM', 'CODEX', 'AGY', 'ADE'].includes(tool) ? tool : 'NONE';
-                const safeLines = Array.isArray(lines) ? lines.slice(-8).map(l => String(l).slice(0, 80)) : [];
+                const safeLines = security.getServerMode() !== 'game' && Array.isArray(lines)
+                    ? lines.slice(-8).map(l => String(l).slice(0, 80))
+                    : [];
                 roomManager.updateHoloState(currentUserId, safeTool, safeLines);
                 this.broadcastToAll({
                     type: 'holo_update',
@@ -494,61 +453,95 @@ class RealtimeGateway {
 
             case 'fish_cast': {
                 if (!currentUserId) return currentUserId;
-                const bobberPos = packet.bobberPos;
-                roomManager.updatePlayerCustom(currentUserId, {
-                    isFishing: true,
-                    fishingState: 'waiting',
-                    bobberPos: bobberPos || null
-                });
-                this.broadcastToAll({
-                    type: 'fish_cast_update',
-                    playerId: currentUserId,
-                    bobberPos: bobberPos
-                }, currentUserId);
+                const player = roomManager.getPlayer(currentUserId);
+                const { bobberPos, operationId, rodId } = packet;
+                const water = Number.isFinite(bobberPos?.x) && Number.isFinite(bobberPos?.z)
+                    ? detectWaterTarget(bobberPos.x, bobberPos.z) : null;
+                if (!water || Math.hypot(bobberPos.x - player.position.x, bobberPos.z - player.position.z) > 8) {
+                    this.sendToClient(ws, { type: 'fish_cast_ack', success: false, operationId, error: 'cast_near_water' });
+                    return currentUserId;
+                }
+                const now = Date.now();
+                const pending = this.activeFishing.get(currentUserId);
+                if (pending?.expiresAt > now && pending.operationId === operationId) {
+                    this.sendToClient(ws, { type: 'fish_cast_ack', success: true, operationId, biteAt: pending.biteAt, serverTime: now });
+                    return currentUserId;
+                }
+                const profile = profileRepo.get(currentUserId);
+                if (!FISHING_RODS.has(rodId) || !profile?.inventory?.some(item => item?.id === rodId)) {
+                    if (authenticatedSession) this.sendToClient(ws, { type: 'fish_cast_ack', success: false, operationId, error: 'fishing_rod_required' });
+                    return currentUserId;
+                }
+                const position = { x: bobberPos.x, y: Number.isFinite(bobberPos.y) ? bobberPos.y : water.waterY, z: bobberPos.z };
+                const biteAt = now + (rodId === 'item_golden_rod' ? 4600 : 5500) + Math.round(Math.random() * 3000);
+                this.activeFishing.set(currentUserId, { operationId, biteAt, expiresAt: biteAt + 7000, position, biome: water.biome });
+                roomManager.updatePlayerCustom(currentUserId, { isFishing: true, fishingState: 'waiting', bobberPos: position });
+                this.sendToClient(ws, { type: 'fish_cast_ack', success: true, operationId, biteAt, serverTime: now });
+                this.broadcastToAll({ type: 'fish_cast_update', playerId: currentUserId, bobberPos: position }, currentUserId);
                 return currentUserId;
             }
 
             case 'fish_bite': {
-                if (!currentUserId) return currentUserId;
-                this.broadcastToAll({
-                    type: 'fish_bite_update',
-                    playerId: currentUserId,
-                    bobberPos: packet.bobberPos
-                }, currentUserId);
+                const session = this.activeFishing.get(currentUserId);
+                const now = Date.now();
+                if (!session || now < session.biteAt - 250 || now >= session.expiresAt || session.biteShown) return currentUserId;
+                session.biteShown = true;
+                roomManager.updatePlayerCustom(currentUserId, { fishingState: 'bite' });
+                this.broadcastToAll({ type: 'fish_bite_update', playerId: currentUserId, bobberPos: session.position }, currentUserId);
                 return currentUserId;
             }
 
             case 'fish_catch': {
-                if (!currentUserId) return currentUserId;
-                const { fishId, fishName, weight, rarity } = packet;
-                roomManager.updatePlayerCustom(currentUserId, {
-                    isFishing: false,
-                    fishingState: 'idle',
-                    bobberPos: null
-                });
-                // Broadcast 3D celebration visual effect to nearby players
-                this.broadcastToAll({
-                    type: 'fish_catch_update',
-                    playerId: currentUserId,
-                    fishId: String(fishId).slice(0, 48),
-                    fishName: String(fishName).slice(0, 48),
-                    weight: Number(weight) || 1.0,
-                    rarity: String(rarity).slice(0, 24)
-                });
-
-                // Post announcement to world MMO chat if rare or above
-                const profile = profileRepo.get(currentUserId);
-                if (profile && ['rare', 'epic', 'legendary', 'mythical'].includes(String(rarity).toLowerCase())) {
-                    const rarityBadge = String(rarity).toUpperCase();
-                    const announcement = `🎣 [${profile.displayName || profile.username}] caught a ${rarityBadge} ${fishName} (${Number(weight).toFixed(1)}kg)!`;
-                    const res = chatService.postMessage({ id: 'system', username: 'System', displayName: 'Zen Fishing', level: 99, title: 'Master Angler' }, announcement, 'global');
-                    if (res.success) {
-                        this.broadcastToAll({
-                            type: 'chat_message',
-                            message: res.message
+                if (!currentUserId || !authenticatedSession) return currentUserId;
+                const session = this.activeFishing.get(currentUserId);
+                const { operationId } = packet;
+                const now = Date.now();
+                let result;
+                try {
+                    result = economy.inventoryAction(currentUserId, operationId, 'fishing_catch', profile => {
+                        if (!session || session.operationId !== operationId || now < session.biteAt - 250 || now > session.expiresAt) {
+                            return { success: false, error: 'fishing_window_closed' };
+                        }
+                        const activeReel = packet.activeReel === true && now < session.biteAt + 2600;
+                        const fish = rollFishCatch(session.biome, activeReel);
+                        const weight = Number((fish.minWeight + Math.random() * (fish.maxWeight - fish.minWeight)).toFixed(1));
+                        const item = economy.addItem(profile, {
+                            id: fish.id, name: fish.name, vi: fish.vi, icon: fish.icon, type: 'raw_fish',
+                            holdable: true, handPose: 'small_can', gripProfile: 'small_can', value: fish.value, weight
                         });
-                    }
+                        if (!item) return { success: false, error: 'inventory_full' };
+                        const previous = profile.fishDex?.[fish.id];
+                        profile.fishDex = { ...profile.fishDex, [fish.id]: {
+                            count: (previous?.count || 0) + 1, maxWeight: Math.max(previous?.maxWeight || 0, weight)
+                        } };
+                        const xp = grantInventoryXp(currentUserId, profile, Math.round(fish.value * 0.8), 'Zen Fishing');
+                        return { success: true, item, fishId: fish.id, fishName: fish.name, rarity: fish.tier, weight, activeReel, xp };
+                    });
+                } catch (error) {
+                    if (error.code !== 'profile_store_unavailable') throw error;
+                    result = { success: false, operationId, error: error.code };
                 }
+                this.sendToClient(ws, { type: 'fish_catch_ack', ...result });
+                if (!result.success || result.replayed) return currentUserId;
+                this.activeFishing.delete(currentUserId);
+                roomManager.updatePlayerCustom(currentUserId, { isFishing: false, fishingState: 'idle', bobberPos: null });
+                const { fishId, fishName, rarity, weight } = result;
+                this.broadcastToAll({ type: 'fish_catch_update', playerId: currentUserId, fishId, fishName, rarity, weight }, currentUserId);
+                if (rarity !== 'common') {
+                    const player = roomManager.getPlayer(currentUserId);
+                    const announcement = '?? [' + player.displayName + '] caught a ' + rarity.toUpperCase() + ' ' + fishName + ' (' + weight.toFixed(1) + 'kg)!';
+                    const res = chatService.postMessage({ id: 'system', username: 'System', displayName: 'Zen Fishing', level: 99, title: 'Master Angler' }, announcement, 'global');
+                    if (res.success) this.broadcastToAll({ type: 'chat_message', message: res.message });
+                }
+                return currentUserId;
+            }
+
+            case 'fish_cancel': {
+                if (this.activeFishing.get(currentUserId)?.operationId !== packet.operationId || !this.activeFishing.delete(currentUserId)) {
+                    return currentUserId;
+                }
+                roomManager.updatePlayerCustom(currentUserId, { isFishing: false, fishingState: 'idle', bobberPos: null });
+                this.broadcastToAll({ type: 'fish_cancel_update', playerId: currentUserId }, currentUserId);
                 return currentUserId;
             }
 
@@ -633,232 +626,87 @@ class RealtimeGateway {
             }
 
             case 'cook_start': {
-                if (!currentUserId) return currentUserId;
-                const profile = profileRepo.get(currentUserId);
-                if (!profile) return currentUserId;
-                const slotIndex = Number(packet.slotIndex);
-                const inv = profile.inventory || [];
-                const item = inv[slotIndex];
-                if (!item || (!item.id.includes('fish') && !item.id.includes('koi') && !item.id.includes('salmon') && !item.id.includes('bass') && !item.id.includes('eel') && !item.id.includes('crab') && !item.id.includes('fry') && !item.id.includes('ayu') && !item.id.includes('trout'))) {
-                    this.sendToClient(ws, {
-                        type: 'cook_start_err',
-                        error: 'no_raw_fish',
-                        message: 'You must select a raw fish to roast over the fire!'
-                    });
+                if (!currentUserId || !authenticatedSession) return currentUserId;
+                const { slotIndex, operationId } = packet;
+                const item = Number.isInteger(slotIndex) ? profileRepo.get(currentUserId)?.inventory?.[slotIndex] : null;
+                if (!isRawFish(item)) {
+                    this.sendToClient(ws, { type: 'cook_start_err', operationId, error: 'no_raw_fish', message: 'Select a raw fish to roast.' });
                     return currentUserId;
                 }
-
-                const startTime = Date.now();
-                this.activeCookings.set(currentUserId, {
-                    startTime,
-                    fishId: item.id,
-                    fishName: item.name || item.id,
-                    slotIndex
-                });
-
+                const now = Date.now();
+                const previous = this.activeCookings.get(currentUserId);
+                const session = previous?.operationId === operationId && previous.expiresAt > now
+                    ? previous : { operationId, startTime: now, expiresAt: now + 90000, slotIndex, item };
+                this.activeCookings.set(currentUserId, session);
                 this.sendToClient(ws, {
-                    type: 'cook_start_ack',
-                    startTime,
-                    fishId: item.id,
-                    slotIndex,
-                    targetMinSec: 4.0,
-                    targetMaxSec: 12.0
+                    type: 'cook_start_ack', operationId, startTime: session.startTime, serverTime: now,
+                    fishId: session.item.id, slotIndex: session.slotIndex, targetMinSec: 4, targetMaxSec: 12
                 });
-
-                // Broadcast campfire sizzle VFX
-                this.broadcastToAll({
-                    type: 'campfire_sizzle_update',
-                    playerId: currentUserId,
-                    isCooking: true
-                }, currentUserId);
-
+                this.broadcastToAll({ type: 'campfire_sizzle_update', playerId: currentUserId, isCooking: true }, currentUserId);
                 return currentUserId;
             }
 
             case 'cook_finish': {
-                if (!currentUserId) return currentUserId;
+                if (!currentUserId || !authenticatedSession) return currentUserId;
                 const session = this.activeCookings.get(currentUserId);
-                if (!session) {
-                    this.sendToClient(ws, {
-                        type: 'cook_finish_err',
-                        error: 'no_active_cooking',
-                        message: 'No active roasting session found.'
+                const now = Date.now();
+                const { operationId } = packet;
+                let result;
+                try {
+                    result = economy.inventoryAction(currentUserId, operationId, 'cook_finish', profile => {
+                        if (!session || session.operationId !== operationId || session.expiresAt <= now) {
+                            return { success: false, error: 'no_active_cooking' };
+                        }
+                        const { slotIndex } = session;
+                        const rawItem = profile.inventory[slotIndex];
+                        if (!isDeepStrictEqual(rawItem, session.item)) return { success: false, error: 'fish_slot_changed' };
+                        const elapsedSec = (now - session.startTime) / 1000;
+                        if (elapsedSec < 4) return { success: true, outcome: 'RAW', item: rawItem, slotIndex, elapsedSec, awardedXp: 0 };
+                        const perfect = elapsedSec <= 12;
+                        const item = {
+                            id: perfect ? 'item_grilled_fish' : 'item_burnt_fish',
+                            name: perfect ? 'Campfire Skewered Fish' : 'Burnt Fish',
+                            vi: perfect ? 'C? N??ng Xi?n L?a Tr?i' : 'C? Ch?y Kh?t',
+                            icon: 'flame', type: 'consumable', holdable: true, handPose: 'small_can',
+                            gripProfile: 'small_can', useAnimation: 'DrinkCan', useSound: 'drink_soft',
+                            model: perfect ? 'grilled_fish' : 'burnt_fish', slotIndex
+                        };
+                        economy.removeItem(profile, slotIndex);
+                        profile.inventory[slotIndex] = item;
+                        const xp = grantInventoryXp(currentUserId, profile, perfect ? 35 : 5, 'Campfire Roasting');
+                        return { success: true, outcome: perfect ? 'PERFECT_ROAST' : 'BURNT', elapsedSec, item, slotIndex, awardedXp: xp.awarded, xp };
                     });
+                } catch (error) {
+                    if (error.code !== 'profile_store_unavailable') throw error;
+                    result = { success: false, operationId, error: error.code };
+                }
+                this.sendToClient(ws, { type: result.success ? 'cook_finish_ack' : 'cook_finish_err', ...result });
+                if (session && session.operationId === operationId && result.error !== 'profile_store_unavailable') {
+                    this.activeCookings.delete(currentUserId);
+                    this.broadcastToAll({
+                        type: 'campfire_sizzle_update', playerId: currentUserId, isCooking: false, outcome: result.outcome
+                    }, currentUserId);
+                }
+                return currentUserId;
+            }
+
+            case 'cook_cancel': {
+                if (this.activeCookings.get(currentUserId)?.operationId !== packet.operationId || !this.activeCookings.delete(currentUserId)) {
                     return currentUserId;
                 }
-
-                this.activeCookings.delete(currentUserId);
-                const now = Date.now();
-                const elapsedSec = Math.max(0, (now - session.startTime) / 1000);
-                const profile = profileRepo.get(currentUserId);
-                if (!profile) return currentUserId;
-
-                if (!Array.isArray(profile.inventory)) {
-                    profile.inventory = Array(36).fill(null);
-                }
-
-                let outcome = 'RAW';
-                let awardedXp = 0;
-                let resultItem = null;
-
-                if (elapsedSec < 4.0) {
-                    outcome = 'RAW';
-                    resultItem = profile.inventory[session.slotIndex] || null;
-                } else if (elapsedSec <= 12.0) {
-                    outcome = 'PERFECT_ROAST';
-                    resultItem = {
-                        id: 'item_grilled_fish',
-                        name: 'Campfire Skewered Fish',
-                        vi: 'Cá Nướng Xiên Lửa Trại',
-                        icon: 'flame',
-                        type: 'consumable',
-                        holdable: true,
-                        handPose: 'small_can',
-                        gripProfile: 'small_can',
-                        useAnimation: 'DrinkCan',
-                        useSound: 'drink_soft',
-                        model: 'grilled_fish',
-                        desc: 'Crispy roasted fish over the embers on a bamboo skewer. Restores 35 Energy.'
-                    };
-                    profile.inventory[session.slotIndex] = resultItem;
-                    awardedXp = 35;
-                    xpService.awardXp(profile, 35, 'Campfire Roasting');
-                } else {
-                    outcome = 'BURNT';
-                    resultItem = {
-                        id: 'item_burnt_fish',
-                        name: 'Burnt Fish',
-                        vi: 'Cá Cháy Khét',
-                        icon: 'flame',
-                        type: 'consumable',
-                        holdable: true,
-                        handPose: 'small_can',
-                        gripProfile: 'small_can',
-                        useAnimation: 'DrinkCan',
-                        useSound: 'drink_soft',
-                        model: 'burnt_fish',
-                        desc: 'Completely charred over the fire. Slightly bitter.'
-                    };
-                    profile.inventory[session.slotIndex] = resultItem;
-                    awardedXp = 5;
-                    xpService.awardXp(profile, 5, 'Overcooked Fish');
-                }
-
-                profileRepo.save(profile);
-
-                this.sendToClient(ws, {
-                    type: 'cook_finish_ack',
-                    outcome,
-                    elapsedSec: Number(elapsedSec.toFixed(2)),
-                    item: resultItem,
-                    slotIndex: session.slotIndex,
-                    awardedXp,
-                    teleCoins: typeof profile.teleCoins === 'number' ? profile.teleCoins : 120,
-                    inventory: profile.inventory
-                });
-
-                this.broadcastToAll({
-                    type: 'campfire_sizzle_update',
-                    playerId: currentUserId,
-                    isCooking: false,
-                    outcome
-                }, currentUserId);
-
+                this.broadcastToAll({ type: 'campfire_sizzle_update', playerId: currentUserId, isCooking: false }, currentUserId);
                 return currentUserId;
             }
 
-            case 'trade_buy': {
-                if (!currentUserId) return currentUserId;
-                if (this.activeTradeLocks.has(currentUserId)) return currentUserId;
-                this.activeTradeLocks.add(currentUserId);
-
-                try {
-                    const profile = profileRepo.get(currentUserId);
-                    if (!profile) return currentUserId;
-
-                    const catalogItem = SHOP_CATALOG[packet.itemId];
-                    if (!catalogItem) {
-                        this.sendToClient(ws, { type: 'trade_buy_ack', success: false, error: 'item_not_found' });
-                        return currentUserId;
-                    }
-
-                    if (typeof profile.teleCoins !== 'number') profile.teleCoins = 120;
-                    if (profile.teleCoins < catalogItem.price) {
-                        this.sendToClient(ws, { type: 'trade_buy_ack', success: false, error: 'insufficient_coins', teleCoins: profile.teleCoins });
-                        return currentUserId;
-                    }
-
-                    if (!Array.isArray(profile.inventory)) profile.inventory = Array(36).fill(null);
-                    while (profile.inventory.length < 36) profile.inventory.push(null);
-
-                    const emptyIdx = profile.inventory.findIndex(s => s === null);
-                    if (emptyIdx === -1) {
-                        this.sendToClient(ws, { type: 'trade_buy_ack', success: false, error: 'inventory_full' });
-                        return currentUserId;
-                    }
-
-                    profile.teleCoins -= catalogItem.price;
-                    const newItem = { ...catalogItem, slotIndex: emptyIdx };
-                    profile.inventory[emptyIdx] = newItem;
-                    profileRepo.save(profile);
-
-                    this.sendToClient(ws, {
-                        type: 'trade_buy_ack',
-                        success: true,
-                        item: newItem,
-                        slotIndex: emptyIdx,
-                        teleCoins: profile.teleCoins,
-                        inventory: profile.inventory
-                    });
-                } finally {
-                    this.activeTradeLocks.delete(currentUserId);
-                }
-                return currentUserId;
-            }
-
+            case 'trade_buy':
             case 'trade_sell': {
                 if (!currentUserId) return currentUserId;
-                if (this.activeTradeLocks.has(currentUserId)) return currentUserId;
-                this.activeTradeLocks.add(currentUserId);
-
+                const trade = packet.type === 'trade_buy' ? economy.buy : packet.allFish === true ? economy.sellAllFish : economy.sell;
                 try {
-                    const profile = profileRepo.get(currentUserId);
-                    if (!profile) return currentUserId;
-
-                    const slotIndex = Number(packet.slotIndex);
-                    if (!Array.isArray(profile.inventory) || slotIndex < 0 || slotIndex >= profile.inventory.length) {
-                        this.sendToClient(ws, { type: 'trade_sell_ack', success: false, error: 'invalid_slot' });
-                        return currentUserId;
-                    }
-
-                    const targetItem = profile.inventory[slotIndex];
-                    if (!targetItem) {
-                        this.sendToClient(ws, { type: 'trade_sell_ack', success: false, error: 'slot_empty' });
-                        return currentUserId;
-                    }
-
-                    const sellPrice = FISH_SELL_PRICES[targetItem.id] || targetItem.value || 25;
-                    if (typeof profile.teleCoins !== 'number') profile.teleCoins = 120;
-                    profile.teleCoins += sellPrice;
-                    profile.inventory[slotIndex] = null;
-
-                    if (profile.equippedItem && profile.equippedItem.id === targetItem.id) {
-                        profile.equippedItem = null;
-                    }
-
-                    profileRepo.save(profile);
-
-                    this.sendToClient(ws, {
-                        type: 'trade_sell_ack',
-                        success: true,
-                        soldItem: targetItem,
-                        slotIndex,
-                        earnedCoins: sellPrice,
-                        teleCoins: profile.teleCoins,
-                        inventory: profile.inventory
-                    });
-                } finally {
-                    this.activeTradeLocks.delete(currentUserId);
+                    this.sendToClient(ws, { type: packet.type + '_ack', ...trade(currentUserId, packet) });
+                } catch (error) {
+                    if (error.code !== 'profile_store_unavailable') throw error;
+                    this.sendToClient(ws, { type: packet.type + '_ack', success: false, error: error.code, operationId: packet.operationId });
                 }
                 return currentUserId;
             }
@@ -951,8 +799,8 @@ class RealtimeGateway {
             }
 
             case 'time_set_req': {
-                if (!currentUserId) return currentUserId;
-                if (typeof packet.gameTime === 'number') {
+                if (!currentUserId || !authenticatedSession?.isOwner || security.getServerMode() === 'game') return currentUserId;
+                if (Number.isFinite(packet.gameTime)) {
                     this.serverGameTime.gameTime = Math.max(0, Math.min(24, packet.gameTime));
                     this.serverGameTime.lastTick = Date.now();
                     this.broadcastToAll({
@@ -986,14 +834,8 @@ class RealtimeGateway {
             case 'pomodoro_start': {
                 if (!currentUserId) return currentUserId;
                 const player = roomManager.getPlayer(currentUserId);
-                if (packet.position && player) {
-                    player.position = {
-                        x: Number(packet.position.x) || player.position.x,
-                        y: Number(packet.position.y) || player.position.y,
-                        z: Number(packet.position.z) || player.position.z
-                    };
-                }
-                const duration = typeof packet.durationSec === 'number' && packet.durationSec > 0 ? packet.durationSec : 1500;
+                if (this.pomodoroSession.state !== 'IDLE' || !this.isNearPomodoro(player)) return currentUserId;
+                const duration = 1500;
                 this.pomodoroSession.state = 'FOCUS_ACTIVE';
                 this.pomodoroSession.durationSec = duration;
                 this.pomodoroSession.startedAt = Date.now();
@@ -1006,13 +848,7 @@ class RealtimeGateway {
             case 'pomodoro_join': {
                 if (!currentUserId) return currentUserId;
                 const player = roomManager.getPlayer(currentUserId);
-                if (packet.position && player) {
-                    player.position = {
-                        x: Number(packet.position.x) || player.position.x,
-                        y: Number(packet.position.y) || player.position.y,
-                        z: Number(packet.position.z) || player.position.z
-                    };
-                }
+                if (this.pomodoroSession.state !== 'FOCUS_ACTIVE' || !this.isNearPomodoro(player)) return currentUserId;
                 this.pomodoroSession.participants.add(currentUserId);
                 this.broadcastPomodoroSync();
                 return currentUserId;
@@ -1041,41 +877,28 @@ class RealtimeGateway {
             case 'pet_interact': {
                 if (!currentUserId) return currentUserId;
                 const { action, petId, position } = packet;
-                const profile = profileRepo.get(currentUserId);
                 let feedOutcome = null;
-
-                if (action === 'feed' && profile) {
-                    if (Array.isArray(profile.inventory)) {
-                        const foodIdx = profile.inventory.findIndex(item => item && (item.id === 'item_grilled_fish' || item.type === 'consumable'));
-                        if (foodIdx !== -1) {
-                            const consumedItem = profile.inventory[foodIdx];
-                            profile.inventory[foodIdx] = null;
-                            if (profile.equippedItem && profile.equippedItem.id === consumedItem.id) {
-                                profile.equippedItem = null;
-                            }
-                            profileRepo.save(profile);
-                            xpService.awardXp(profile, 20, 'Fed Pet Companion');
-                            feedOutcome = {
-                                success: true,
-                                consumedItemName: consumedItem.name || 'Grilled Fish',
-                                awardedXp: 20
+                if (action === 'feed') {
+                    if (!authenticatedSession) return currentUserId;
+                    const { operationId } = packet;
+                    try {
+                        feedOutcome = economy.inventoryAction(currentUserId, operationId, 'pet_feed', profile => {
+                            if (!roomManager.getPlayer(currentUserId)?.petState) return { success: false, error: 'no_active_pet' };
+                            const slotIndex = profile.inventory.findIndex(item => isRawFish(item) || item?.id === 'item_grilled_fish');
+                            if (slotIndex === -1) return { success: false, error: 'no_food' };
+                            const item = economy.removeItem(profile, slotIndex);
+                            const xp = grantInventoryXp(currentUserId, profile, 20, 'Fed Pet Companion');
+                            return {
+                                success: true, slotIndex, consumedItemName: item.name, awardedXp: xp.awarded, xp,
+                                message: 'Fed your pet ' + item.name + '! (+' + xp.awarded + ' XP, +20 Happiness, +30 Stamina)'
                             };
-                            this.sendToClient(ws, {
-                                type: 'pet_feed_ack',
-                                success: true,
-                                slotIndex: foodIdx,
-                                inventory: profile.inventory,
-                                message: `Fed your pet ${consumedItem.name || 'Grilled Fish'}! (+20 XP, +20 Happiness, +30 Stamina)`
-                            });
-                        } else {
-                            this.sendToClient(ws, {
-                                type: 'pet_feed_ack',
-                                success: false,
-                                error: 'no_food',
-                                message: 'No fish or food in inventory to feed pet!'
-                            });
-                        }
+                        });
+                    } catch (error) {
+                        if (error.code !== 'profile_store_unavailable') throw error;
+                        feedOutcome = { success: false, operationId, error: error.code };
                     }
+                    this.sendToClient(ws, { type: 'pet_feed_ack', ...feedOutcome });
+                    if (!feedOutcome.success || feedOutcome.replayed) return currentUserId;
                 }
 
                 // Broadcast pet interaction to all players so hearts float for everyone
@@ -1085,7 +908,7 @@ class RealtimeGateway {
                     petId: petId || 'pet_' + currentUserId.slice(0, 8),
                     action: action || 'pet',
                     position: position || (roomManager.getPlayer(currentUserId)?.position || { x: 0, y: 0, z: 0 }),
-                    feedOutcome,
+                    feedOutcome: feedOutcome ? { success: true, consumedItemName: feedOutcome.consumedItemName } : null,
                     serverTime: Date.now()
                 });
                 return currentUserId;
@@ -1123,6 +946,12 @@ class RealtimeGateway {
         }
     }
 
+    isNearPomodoro(player, tolerance = 0) {
+        if (!player?.position) return false;
+        const { center, radius } = this.pomodoroSession;
+        return Math.hypot(player.position.x - center.x, player.position.z - center.z) <= radius + tolerance;
+    }
+
     updatePomodoroSession() {
         if (!this.pomodoroSession || this.pomodoroSession.state === 'IDLE') return;
 
@@ -1131,14 +960,9 @@ class RealtimeGateway {
             // Check early departure: if a participant leaves the cylinder (r > 15m), remove them
             for (const userId of Array.from(this.pomodoroSession.participants)) {
                 const player = roomManager.getPlayer(userId);
-                if (player && player.position) {
-                    const dx = player.position.x - this.pomodoroSession.center.x;
-                    const dz = player.position.z - this.pomodoroSession.center.z;
-                    const dist = Math.sqrt(dx * dx + dz * dz);
-                    if (dist > this.pomodoroSession.radius + 3.0) { // Buffer tolerance
-                        this.pomodoroSession.participants.delete(userId);
-                        this.broadcastPomodoroSync();
-                    }
+                if (!this.isNearPomodoro(player, 3)) {
+                    this.pomodoroSession.participants.delete(userId);
+                    this.broadcastPomodoroSync();
                 }
             }
 
@@ -1157,7 +981,12 @@ class RealtimeGateway {
                         name: 'Zen Mind Focus (+25% XP)',
                         expiresAt: buffExpiry
                     };
-                    xpService.addBuff(userId, buff);
+                    try {
+                        xpService.addBuff(userId, buff);
+                    } catch (error) {
+                        logger.error('[RealtimeGateway] Cannot persist focus reward:', error.message);
+                        continue;
+                    }
 
                     const clientWs = roomManager.getWs(userId) || roomManager.getPlayer(userId)?.ws;
                     if (clientWs && clientWs.readyState === WebSocket.OPEN) {
@@ -1198,6 +1027,9 @@ class RealtimeGateway {
     }
 
     removePlayer(userId) {
+        this.activeCookings.delete(userId);
+        this.activeFishing.delete(userId);
+        this.playerEmoteCooldowns.delete(userId);
         const player = roomManager.removePlayer(userId);
         if (player) {
             this.broadcastToAll({ type: 'player_leave', id: userId, username: player.username });
@@ -1238,6 +1070,6 @@ class RealtimeGateway {
 }
 
 const gateway = new RealtimeGateway();
-gateway.SHOP_CATALOG = SHOP_CATALOG;
-gateway.FISH_SELL_PRICES = FISH_SELL_PRICES;
+gateway.SHOP_CATALOG = economy.SHOP_CATALOG;
+gateway.FISH_SELL_PRICES = economy.FISH_SELL_PRICES;
 module.exports = gateway;

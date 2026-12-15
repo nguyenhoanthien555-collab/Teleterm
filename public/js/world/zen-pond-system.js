@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { MAPLE_PONDSIDE, ZEN_POND } from './landmark-layout.js';
+
+const CASCADE_X = 40.55;
 
 /**
  * ZEN KOI POND & ROCK WATERFALL CASCADE SYSTEM
@@ -18,9 +21,9 @@ export class ZenPondSystem {
         this.waterSystem = waterSystem;
 
         // Pond Basin Center & Boundaries (Autumn Maple Valley, outside Hub workspace)
-        this.center = new THREE.Vector3(38.0, 0, -26.0);
-        this.radiusX = 5.2;
-        this.radiusZ = 4.0;
+        this.center = new THREE.Vector3(ZEN_POND.x, 0, ZEN_POND.z);
+        this.radiusX = ZEN_POND.radiusX;
+        this.radiusZ = ZEN_POND.radiusZ;
         this.waterElevation = 0; // Derived from terrain
 
         // Meshes
@@ -30,7 +33,6 @@ export class ZenPondSystem {
         this.koiMesh = null;
         this.liliesMesh = null;
         this.waterfallMesh = null;
-        this.mistParticles = null;
         this.lanternLight = null;
 
         // Koi Fish State
@@ -43,8 +45,7 @@ export class ZenPondSystem {
     }
 
     build() {
-        const baseElevation = this.terrain ? this.terrain.getTerrainHeight(this.center.x, this.center.z) : 0.8;
-        this.waterElevation = baseElevation - 0.28;
+        this.waterElevation = this.terrain.zenPondWaterY;
         this.center.y = this.waterElevation;
 
         // 1. Build Stone Embankment & Basin
@@ -85,6 +86,7 @@ export class ZenPondSystem {
         instancedStones.castShadow = true;
         instancedStones.receiveShadow = true;
 
+        let index = 0;
         for (let i = 0; i < stoneCount; i++) {
             const angle = (i / stoneCount) * Math.PI * 2;
             const noise = Math.sin(angle * 3.5) * 0.35;
@@ -93,6 +95,7 @@ export class ZenPondSystem {
 
             const px = this.center.x + Math.cos(angle) * rx;
             const pz = this.center.z + Math.sin(angle) * rz;
+            if (Math.abs(px - CASCADE_X) < 0.65 && pz < -29) continue;
             const py = (this.terrain ? this.terrain.getTerrainHeight(px, pz) : this.waterElevation) + 0.16;
 
             dummy.position.set(px, py, pz);
@@ -103,22 +106,22 @@ export class ZenPondSystem {
             );
             dummy.rotation.set(Math.random() * 0.4, angle + Math.random() * 0.5, Math.random() * 0.4);
             dummy.updateMatrix();
-            instancedStones.setMatrixAt(i, dummy.matrix);
+            instancedStones.setMatrixAt(index++, dummy.matrix);
         }
+        instancedStones.count = index;
         instancedStones.instanceMatrix.needsUpdate = true;
         basinGroup.add(instancedStones);
 
-        // Organic Gravel bottom basin bed (true elliptical geometry, ZERO square corners)
-        const bedGeo = new THREE.CircleGeometry(1.0, 32);
-        bedGeo.scale(this.radiusX * 1.08, this.radiusZ * 1.08, 1.0);
+        // Follow the carved basin without leaving a shelf outside the waterline.
+        const bedGeo = new THREE.RingGeometry(0, 0.99, 48, 6);
+        bedGeo.scale(this.radiusX, this.radiusZ, 1);
         bedGeo.rotateX(-Math.PI / 2);
         const bPos = bedGeo.attributes.position;
         for (let i = 0; i < bPos.count; i++) {
             const x = bPos.getX(i);
             const z = bPos.getZ(i);
-            const distNorm = Math.hypot(x / (this.radiusX * 1.08), z / (this.radiusZ * 1.08));
-            const depth = distNorm < 1.0 ? Math.cos(distNorm * Math.PI * 0.5) * 0.65 : 0.0;
-            bPos.setY(i, -depth);
+            const ground = this.terrain.getTerrainHeight(this.center.x + x, this.center.z + z);
+            bPos.setY(i, ground - this.waterElevation + 0.025);
         }
         bedGeo.computeVertexNormals();
 
@@ -164,102 +167,111 @@ export class ZenPondSystem {
 
     buildWaterfall() {
         const fallGroup = new THREE.Group();
+        fallGroup.name = 'KoiPondCascade';
+        const water = this.waterMesh.position.y;
+        const toe = new THREE.Vector3(40.5, water + 0.018, -28.16);
+        const lip = new THREE.Vector3(CASCADE_X, water + 0.74, -29.83);
+        const course = new THREE.CubicBezierCurve3(lip,
+            new THREE.Vector3(40.56, lip.y - 0.04, -29.36),
+            new THREE.Vector3(40.48, water + 0.02, -29.10), toe);
 
-        // Waterfall coordinates: Cascades from upper stream (x: 40.0, z: -29.8, y: +1.25) into pond (x: 38.6, z: -28.2)
-        const topPos = new THREE.Vector3(40.0, this.waterElevation + 1.25, -29.8);
-        const bottomPos = new THREE.Vector3(38.6, this.waterElevation, -28.2);
-
-        // Stacked granite ledge boulders forming the cascade steps
-        const rockGeo = new THREE.DodecahedronGeometry(0.85, 1);
-        const rockMat = new THREE.MeshStandardMaterial({
-            color: 0x334155,
-            roughness: 0.82,
-            metalness: 0.15
+        const rockGeo = new THREE.DodecahedronGeometry(1, 1);
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x475459, roughness: 0.88 });
+        const boulders = new THREE.InstancedMesh(rockGeo, rockMat, 5);
+        boulders.name = 'KoiCascadeBoulders';
+        boulders.castShadow = true;
+        boulders.receiveShadow = true;
+        const stone = new THREE.Object3D();
+        const ledge = [
+            [40.56, 0.36, -30.06, 0.56, 0.38, 0.49, 0.32],
+            [39.66, 0.22, -29.68, 0.53, 0.53, 0.76, 0.71],
+            [41.34, 0.26, -29.54, 0.51, 0.52, 0.69, -0.65],
+            [39.92, -0.05, -28.95, 0.31, 0.29, 0.43, 1.24],
+            [41.14, -0.09, -28.91, 0.33, 0.31, 0.47, -0.4]
+        ];
+        ledge.forEach(([x, lift, z, sx, sy, sz, yaw], i) => {
+            stone.position.set(x, water + lift, z);
+            stone.scale.set(sx, sy, sz);
+            stone.rotation.set(0, yaw, 0.09);
+            stone.updateMatrix();
+            boulders.setMatrixAt(i, stone.matrix);
         });
+        fallGroup.add(boulders);
 
-        const r1 = new THREE.Mesh(rockGeo, rockMat);
-        r1.position.set(40.4, this.waterElevation + 0.8, -29.4);
-        r1.scale.set(1.4, 0.9, 1.2);
-        fallGroup.add(r1);
+        const ribbon = new THREE.PlaneGeometry(1, 1, 8, 24);
+        const vertex = ribbon.attributes.position;
+        const uv = ribbon.attributes.uv;
+        for (let i = 0; i < vertex.count; i++) {
+            const t = 1 - uv.getY(i);
+            const point = course.getPoint(t);
+            const offset = uv.getX(i) - 0.5;
+            const width = THREE.MathUtils.lerp(0.60, 1.02, t * t);
+            vertex.setXYZ(i, point.x + offset * width, point.y - offset * offset * 0.034, point.z);
+        }
 
-        const r2 = new THREE.Mesh(rockGeo, rockMat);
-        r2.position.set(39.2, this.waterElevation + 0.45, -28.9);
-        r2.scale.set(1.1, 0.7, 1.3);
-        fallGroup.add(r2);
-
-        const r3 = new THREE.Mesh(rockGeo, rockMat);
-        r3.position.set(38.2, this.waterElevation + 0.35, -28.1);
-        r3.scale.set(1.2, 0.8, 1.0);
-        fallGroup.add(r3);
-
-        // Animated Cascading Water Curtain Sheet
-        const curtainGeo = new THREE.PlaneGeometry(1.6, 1.8, 12, 16);
-        curtainGeo.rotateX(-Math.PI * 0.32);
-
-        this.waterfallUniforms = {
-            uTime: { value: 0 },
-            uColor: { value: new THREE.Color(0x38bdf8) },
-            uFoamColor: { value: new THREE.Color(0xf8fafc) }
-        };
-
-        const curtainMat = new THREE.ShaderMaterial({
+        this.waterfallUniforms = { uTime: { value: 0 } };
+        const cascadeMat = new THREE.ShaderMaterial({
             uniforms: this.waterfallUniforms,
             vertexShader: `
-                uniform float uTime;
                 varying vec2 vUv;
-                varying float vElevation;
                 void main() {
                     vUv = uv;
-                    vec3 pos = position;
-                    // Turbulence fluttering
-                    pos.z += sin(pos.y * 8.0 - uTime * 14.0) * 0.05 * (1.0 - uv.y);
-                    vElevation = pos.y;
-                    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
                 }
             `,
             fragmentShader: `
                 uniform float uTime;
-                uniform vec3 uColor;
-                uniform vec3 uFoamColor;
                 varying vec2 vUv;
-                varying float vElevation;
                 void main() {
-                    // Vertical cascading streaks
-                    float streak = sin((vUv.x * 24.0) + sin(vUv.y * 12.0 - uTime * 8.0));
-                    float foam = step(0.15, streak * sin(vUv.y * 30.0 - uTime * 18.0));
-                    
-                    // Foam denser near bottom impact
-                    float bottomFoam = smoothstep(0.4, 0.0, vUv.y);
-                    foam = max(foam * 0.6, bottomFoam * 0.85);
-
-                    vec3 finalColor = mix(uColor, uFoamColor, foam);
-                    float alpha = mix(0.72, 0.95, foam);
-                    gl_FragColor = vec4(finalColor, alpha);
+                    float x = vUv.x;
+                    float t = 1.0 - vUv.y;
+                    float flow = t * 22.0 - uTime * 8.4;
+                    float warp = sin(t * 11.0 - uTime * 1.6 + x * 18.0);
+                    float threads = pow(0.5 + 0.5 * sin(x * 78.0 + warp * 1.05), 4.0);
+                    float pulse = 0.48 + 0.30 * sin(flow + x * 15.0) + 0.16 * sin(flow * 1.83 - x * 34.0);
+                    float foam = 0.12 + threads * pulse * 0.65;
+                    float edge = smoothstep(0.0, 0.11, x) * smoothstep(0.0, 0.11, 1.0 - x);
+                    float ends = smoothstep(0.0, 0.10, t) * smoothstep(0.0, 0.13, 1.0 - t);
+                    vec3 color = mix(vec3(0.14, 0.38, 0.41), vec3(0.74, 0.93, 0.88), foam);
+                    gl_FragColor = vec4(color, (0.67 + foam * 0.22) * edge * ends);
+                    #include <colorspace_fragment>
                 }
             `,
             transparent: true,
             depthWrite: false,
             side: THREE.DoubleSide
         });
-
-        this.waterfallMesh = new THREE.Mesh(curtainGeo, curtainMat);
-        this.waterfallMesh.position.set(39.1, this.waterElevation + 0.68, -28.8);
+        this.waterfallMesh = new THREE.Mesh(ribbon, cascadeMat);
+        this.waterfallMesh.name = 'KoiCascadeRibbon';
         this.waterfallMesh.renderOrder = 5;
         fallGroup.add(this.waterfallMesh);
 
-        // Foam splash pool at plunge zone
-        const plungeGeo = new THREE.RingGeometry(0.2, 1.3, 16);
-        plungeGeo.rotateX(-Math.PI / 2);
-        const plungeMat = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
+        const ripplesGeo = new THREE.PlaneGeometry(1.75, 1.15);
+        ripplesGeo.rotateX(-Math.PI / 2);
+        const ripplesMat = new THREE.ShaderMaterial({
+            uniforms: this.waterfallUniforms,
+            vertexShader: cascadeMat.vertexShader,
+            fragmentShader: `
+                uniform float uTime;
+                varying vec2 vUv;
+                void main() {
+                    vec2 p = vUv - 0.5;
+                    float r = length(p * 2.0);
+                    float wave = pow(0.5 + 0.5 * sin(r * 26.0 - uTime * 6.0), 5.0);
+                    float broken = 0.58 + 0.42 * sin(p.x * 43.0 + p.y * 29.0 + uTime);
+                    float fade = smoothstep(0.02, 0.19, r) * (1.0 - smoothstep(0.42, 1.0, r));
+                    gl_FragColor = vec4(0.43, 0.73, 0.70, wave * fade * broken * 0.30);
+                    #include <colorspace_fragment>
+                }
+            `,
             transparent: true,
-            opacity: 0.55,
             depthWrite: false
         });
-        const plungeMesh = new THREE.Mesh(plungeGeo, plungeMat);
-        plungeMesh.position.set(bottomPos.x, this.waterElevation + 0.03, bottomPos.z);
-        plungeMesh.renderOrder = 5;
-        fallGroup.add(plungeMesh);
+        const ripples = new THREE.Mesh(ripplesGeo, ripplesMat);
+        ripples.name = 'KoiCascadeRipples';
+        ripples.position.set(toe.x, water + 0.009, toe.z + 0.27);
+        ripples.renderOrder = 6;
+        fallGroup.add(ripples);
 
         this.group.add(fallGroup);
     }
@@ -468,9 +480,8 @@ export class ZenPondSystem {
     buildStoneLantern() {
         // Traditional Japanese Kasuga Stone Lantern (Tōrō) on pond shore
         const lanternGroup = new THREE.Group();
-        const lx = this.center.x - this.radiusX * 0.85;
-        const lz = this.center.z + this.radiusZ * 0.75;
-        const ly = (this.terrain ? this.terrain.getTerrainHeight(lx, lz) : this.waterElevation) + 0.1;
+        const { x: lx, z: lz } = MAPLE_PONDSIDE.lantern;
+        const ly = this.terrain.getTerrainHeight(lx, lz);
         lanternGroup.position.set(lx, ly, lz);
 
         const stoneMat = new THREE.MeshStandardMaterial({

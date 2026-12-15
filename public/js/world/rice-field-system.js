@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { RICE_BERMS, RICE_BRIDGE, RICE_CANAL, RICE_PADDIES, getRiceBridgeFloor } from './landmark-layout.js';
 
 /**
  * RICE FIELD SYSTEM (RUỘNG BẬC THANG & MƯƠNG TIÊU NƯỚC NÔNG THÔN NHẬT BẢN)
@@ -13,31 +14,13 @@ export class RiceFieldSystem {
         this.waterSystem = waterSystem;
         this.terrainSystem = terrainSystem;
         this.seedlingInstancedMeshes = [];
-        this.paddies = [];
+        this.paddies = RICE_PADDIES;
         this.canalSegments = [];
         this.bridgeMesh = null;
-        this.foliageProfile = 'pc';
     }
 
     build() {
-        const startIdx = this.scene ? this.scene.children.length : 0;
-        // 1. Nine Continuous Stepped Flooded Rice Terraces in Southwest Agricultural Plain (3x3 Grid)
-        this.paddies = [
-            // Tier 1 (Canal-side terraces - Lower Terrace in Southwest)
-            { id: 'paddy_t1_north',   x: -16.175, z: -3.325,  w: 7.55, d: 8.65, density: 9, tint: 0x84cc16 },
-            { id: 'paddy_t1_central', x: -16.175, z:  5.0,    w: 7.55, d: 8.65, density: 9, tint: 0x65a30d },
-            { id: 'paddy_t1_south',   x: -16.175, z: 13.325,  w: 7.55, d: 8.65, density: 8, tint: 0x84cc16 },
-
-            // Tier 2 (Mid-slope terraces - Middle Terrace in Southwest)
-            { id: 'paddy_t2_north',   x: -23.975, z: -3.325,  w: 8.45, d: 8.65, density: 8, tint: 0xa3e635 },
-            { id: 'paddy_t2_central', x: -23.975, z:  5.0,    w: 8.45, d: 8.65, density: 9, tint: 0x84cc16 },
-            { id: 'paddy_t2_south',   x: -23.975, z: 13.325,  w: 8.45, d: 8.65, density: 9, tint: 0x65a30d },
-
-            // Tier 3 (Upper hillside terraces - Top Terrace in Southwest)
-            { id: 'paddy_t3_north',   x: -32.30,  z: -3.325,  w: 8.60, d: 8.65, density: 8, tint: 0x84cc16 },
-            { id: 'paddy_t3_central', x: -32.30,  z:  5.0,    w: 8.60, d: 8.65, density: 8, tint: 0x65a30d },
-            { id: 'paddy_t3_south',   x: -32.30,  z: 13.325,  w: 8.60, d: 8.65, density: 8, tint: 0xa3e635 }
-        ];
+        const startIdx = this.scene.children.length;
 
         // Shared fertile flooded mud material with procedural alluvial silt texture and wet sheen
         const mudCanvas = document.createElement('canvas');
@@ -75,13 +58,8 @@ export class RiceFieldSystem {
         });
 
         this.paddies.forEach(p => {
-            const th = this.terrainSystem.getTerrainHeight(p.x, p.z);
-            // Stepped water plane sits comfortably above the flat terrace basin (+0.08m)
-            p.yWater = th + 0.08;
-
-            // Water sheet and alluvial soil bed extend under the earthen bunds, sealing completely without black gaps
-            const waterW = p.w + 0.12;
-            const waterD = p.d + 0.12;
+            const waterW = p.w;
+            const waterD = p.d;
 
             // Sunken alluvial soil bed resting directly under the water sheet
             const mudGeo = new THREE.PlaneGeometry(waterW, waterD);
@@ -160,53 +138,16 @@ export class RiceFieldSystem {
             roughness: 0.85
         });
 
-        const bermH = 0.18; // Sits above water surface
-        const crestW = 0.52; // Authentic walking ridge width (Aze-michi)
-
-        // North-South longitudinal continuous ridges (Span from z = -7.6 to z = 17.6, total 25.2m, centered at z = 5.0)
-        const longitudinalRidges = [
-            // East canal retaining ridge (Tier 1 east boundary)
-            { x: -12.50, z: 5.0, w: crestW, d: 25.2, h: 0.28, y: -0.04 },
-            // Tier 1-2 dividing retaining dike (Spans step from Tier 1 -0.08m to Tier 2 +0.16m)
-            { x: -19.85, z: 5.0, w: 0.58,   d: 25.2, h: 0.52, y:  0.08 },
-            // Tier 2-3 dividing retaining dike (Spans step from Tier 2 +0.16m to Tier 3 +0.42m)
-            { x: -28.10, z: 5.0, w: 0.58,   d: 25.2, h: 0.54, y:  0.32 },
-            // Western perimeter retaining ridge (Tier 3 west boundary)
-            { x: -36.50, z: 5.0, w: crestW, d: 25.2, h: 0.28, y:  0.48 }
-        ];
-
-        longitudinalRidges.forEach(r => {
-            const geo = new THREE.BoxGeometry(r.w, r.h, r.d);
-            const mesh = new THREE.Mesh(geo, bermMat);
-            mesh.position.set(r.x, r.y, r.z);
-            mesh.receiveShadow = true;
-            this.scene.add(mesh);
+        const ridges = new THREE.InstancedMesh(new THREE.BoxGeometry(), bermMat, RICE_BERMS.length);
+        ridges.name = 'RiceTerraceBerms';
+        ridges.receiveShadow = true;
+        const transform = new THREE.Matrix4();
+        RICE_BERMS.forEach(({ x, z, w, d, top }, index) => {
+            const height = 0.68;
+            transform.makeScale(w, height, d).setPosition(x, top - height / 2, z);
+            ridges.setMatrixAt(index, transform);
         });
-
-        // East-West latitudinal cross ridges segmented per tier to match stepped shelf elevations
-        const zLines = [-7.4, 0.75, 9.25, 17.4];
-        zLines.forEach(z => {
-            // Tier 1 cross ridge segment (Lower terrace)
-            const geoT1 = new THREE.BoxGeometry(7.55, 0.26, crestW);
-            const meshT1 = new THREE.Mesh(geoT1, bermMat);
-            meshT1.position.set(-16.175, -0.04, z);
-            meshT1.receiveShadow = true;
-            this.scene.add(meshT1);
-
-            // Tier 2 cross ridge segment (Middle terrace)
-            const geoT2 = new THREE.BoxGeometry(8.45, 0.26, crestW);
-            const meshT2 = new THREE.Mesh(geoT2, bermMat);
-            meshT2.position.set(-23.975, 0.20, z);
-            meshT2.receiveShadow = true;
-            this.scene.add(meshT2);
-
-            // Tier 3 cross ridge segment (Upper terrace)
-            const geoT3 = new THREE.BoxGeometry(8.60, 0.26, crestW);
-            const meshT3 = new THREE.Mesh(geoT3, bermMat);
-            meshT3.position.set(-32.30, 0.46, z);
-            meshT3.receiveShadow = true;
-            this.scene.add(meshT3);
-        });
+        this.scene.add(ridges);
 
         // Wooden irrigation sluice gates (Tonbo) connecting terrace tiers
         const sluiceLocations = [
@@ -219,7 +160,7 @@ export class RiceFieldSystem {
 
         sluiceLocations.forEach(loc => {
             const gateGroup = new THREE.Group();
-            gateGroup.position.set(loc.x, loc.y + 0.08, loc.z);
+            gateGroup.position.set(loc.x, loc.y + 0.24, loc.z);
 
             // Side timber guide posts
             [-0.22, 0.22].forEach(gz => {
@@ -281,14 +222,14 @@ export class RiceFieldSystem {
 
         // Dimensions (per spec)
         const wallThick = 0.20;
-        const chWidth = 0.86;
+        const chWidth = RICE_CANAL.width;
         const chDepth = 0.22;
         const totalW = chWidth + wallThick * 2;
-        const flumeX = -11.80;
+        const flumeX = RICE_CANAL.x;
 
         for (let i = 0; i < segCount; i++) {
             const z = zStart - (i + 0.5) * segLen;
-            const yTerrain = this.terrainSystem.getTerrainHeight(flumeX, z);
+            const yTerrain = RICE_CANAL.waterY + 0.13;
 
             const segGroup = new THREE.Group();
             segGroup.position.set(flumeX, yTerrain, z);
@@ -322,7 +263,7 @@ export class RiceFieldSystem {
         this.scene.add(flumeGroup);
 
         // Stream water flowing inside the channel trough
-        this.waterSystem.createStreamWater(chWidth * 0.92, 25.2, flumeX, -0.06, 5.0, 0);
+        this.waterSystem.createStreamWater(chWidth, RICE_CANAL.length, flumeX, RICE_CANAL.waterY, RICE_CANAL.z);
     }
 
     /**
@@ -332,11 +273,10 @@ export class RiceFieldSystem {
         const bridgeGroup = new THREE.Group();
 
         // Location: crossings at z = 5.0 (connecting farm path at x = -10.8 to central terrace ridge at x = -12.5)
-        const bz = 5.0;
-        const bx = -11.80; // Center of canal at z = 5.0
-        const by = this.terrainSystem.getTerrainHeight(bx, bz);
+        const { x: bx, z: bz, span, width: bridgeW } = RICE_BRIDGE;
 
-        bridgeGroup.position.set(bx, by + 0.02, bz);
+        bridgeGroup.name = 'RiceCanalFootbridge';
+        bridgeGroup.position.set(bx, getRiceBridgeFloor(this.terrainSystem) - 0.055, bz);
 
         const woodMat = new THREE.MeshStandardMaterial({
             color: 0x63452c, // Weathered Japanese cedar
@@ -344,8 +284,6 @@ export class RiceFieldSystem {
             metalness: 0.02
         });
 
-        const span = 2.0; // Spans across the 1.26m flume onto both banks (x: -12.8 to -10.8)
-        const bridgeW = 1.40; // Along Z (z: 4.3 to 5.7)
         const plankCount = 10;
 
         // Planks laid across the span in X direction

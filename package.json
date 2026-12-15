@@ -9,7 +9,8 @@
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "generate-icons": "node scripts/generate-icons.js",
-    "test": "node test/test-desktop-platform.js"
+    "test": "node test/test-desktop-platform.js",
+    "test:release": "node --test test/release-*.test.cjs test/public-game-access.test.js test/game-state-integrity.test.js test/security-hardening.js"
   },
   "build": {
     "appId": "com.teleterm.desktop",

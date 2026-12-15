@@ -67,15 +67,19 @@ export class PcMaxMaterialEnhancer {
         this.enabled = false;
     }
 
-    setEnabled(enabled) {
-        this.enabled = !!enabled;
-        if (!this.enabled) {
+    setEnabled(enabled, enhanceSurfaces = enabled) {
+        if (this.enabled === enabled && this.enhanceSurfaces === enhanceSurfaces) return;
+        this.enabled = enabled;
+        this.enhanceSurfaces = enhanceSurfaces;
+        if (!enhanceSurfaces) {
             for (const [object, originalMaterial] of this.originalMaterials) {
                 object.material = originalMaterial;
             }
             this.originalMaterials.clear();
             for (const material of this.enhancedMaterials.values()) material.dispose();
             this.enhancedMaterials.clear();
+        }
+        if (!enabled) {
             if (this.scene.environment === this.environmentMap) {
                 this.scene.environment = this.previousEnvironment;
                 this.scene.environmentIntensity = this.previousEnvironmentIntensity ?? 1;
@@ -85,6 +89,7 @@ export class PcMaxMaterialEnhancer {
 
         this.scene.environment = this.environmentMap;
         this.scene.environmentIntensity = 0.42;
+        if (!enhanceSurfaces) return;
 
         this.scene.traverse((object) => {
             if (!object.isMesh || this.isCharacterOrUi(object)) return;
@@ -106,24 +111,13 @@ export class PcMaxMaterialEnhancer {
 
     enhanceMaterial(material) {
         if (!material) return material;
-        if (!material.isMeshStandardMaterial || material.isMeshPhysicalMaterial || material.transparent || material.alphaTest > 0 || (material.roughness ?? 1) < 0.12) return material;
+        if (!material.isMeshStandardMaterial || material.isMeshPhysicalMaterial || material.transparent ||
+            material.alphaTest > 0 || material.map || material.vertexColors || material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return material;
         if (this.enhancedMaterials.has(material)) return this.enhancedMaterials.get(material);
 
-        let physical;
-        try {
-            physical = new THREE.MeshPhysicalMaterial().copy(material);
-        } catch (_) {
-            // Fallback safe property copying if Three.js .copy() encounters missing properties (e.g. normalScale)
-            physical = new THREE.MeshPhysicalMaterial();
-            if (material.color) physical.color.copy(material.color);
-            physical.map = material.map || null;
-            physical.metalness = material.metalness ?? 0;
-            if (material.normalMap) {
-                physical.normalMap = material.normalMap;
-                if (material.normalScale) physical.normalScale.copy(material.normalScale);
-            }
-        }
-        physical.userData = { ...material.userData, pcMaxOriginal: material };
+        const physical = new THREE.MeshPhysicalMaterial();
+        THREE.MeshStandardMaterial.prototype.copy.call(physical, material);
+        physical.defines.PHYSICAL = '';
         physical.roughness = Math.max(0.32, Math.min(0.94, material.roughness ?? 0.72));
         physical.clearcoat = material.metalness > 0.35 ? 0.18 : 0.08;
         physical.clearcoatRoughness = 0.72;

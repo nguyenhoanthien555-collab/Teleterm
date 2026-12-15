@@ -14,6 +14,7 @@
  */
 
 import * as THREE from '/vendor/three/build/three.module.js';
+import { ONSEN_POOL, RIVER_WATER_Y, riverCenterZ } from './landmark-layout.js';
 
 // 3D Heart Geometry Factory for Petting / Feeding Reactions
 function createHeartGeometry() {
@@ -61,6 +62,8 @@ export class PetEntity {
         this.yaw = 0;
         this.targetYaw = 0;
         this.speed = 0;
+        this.followTarget = new THREE.Vector3();
+        this.followVelocity = new THREE.Vector3();
 
         // Procedural Animation Phases
         this.trotPhase = 0;
@@ -111,7 +114,7 @@ export class PetEntity {
 
         // Root Body Anchor (at height 0.32m above ground)
         this.bodyGroup = new THREE.Group();
-        this.bodyGroup.position.set(0, 0.32, 0);
+        this.bodyGroup.position.set(0, 0.37, 0);
 
         // 1. Torso
         const torsoLength = isShiba ? 0.52 : 0.46;
@@ -211,11 +214,12 @@ export class PetEntity {
         const legRadius = isShiba ? 0.045 : 0.038;
         const legLength = 0.26;
 
-        const legGeo = new THREE.CylinderGeometry(legRadius, legRadius * 0.85, legLength, 8);
-        legGeo.translate(0, -legLength * 0.5, 0);
+        const link = legLength * 0.5;
+        const legGeo = new THREE.CylinderGeometry(legRadius, legRadius * 0.85, link, 8);
+        legGeo.translate(0, -link * 0.5, 0);
 
         const pawGeo = new THREE.BoxGeometry(legRadius * 2.2, 0.04, legRadius * 2.5);
-        pawGeo.translate(0, -legLength - 0.01, -0.02);
+        pawGeo.translate(0, -link - 0.01, -0.02);
 
         const legOffsets = [
             { id: 'FL', x: -torsoRadius * 0.75, z: -torsoLength * 0.35 },
@@ -234,10 +238,15 @@ export class PetEntity {
 
             const pawMesh = new THREE.Mesh(pawGeo, matCream);
             pawMesh.castShadow = true;
-            legPivot.add(pawMesh);
+            const knee = new THREE.Group();
+            knee.position.y = -link;
+            const shin = new THREE.Mesh(legGeo, matPrimary);
+            shin.castShadow = true;
+            knee.add(shin, pawMesh);
+            legPivot.add(knee);
 
             this.bodyGroup.add(legPivot);
-            this.legs.push({ id: cfg.id, pivot: legPivot });
+            this.legs.push({ id: cfg.id, pivot: legPivot, knee });
         });
 
         // 5. Tail
@@ -359,7 +368,7 @@ export class PetEntity {
     /**
      * Updates kinematics, steering behaviors, and quadruped skeletal animations
      */
-    update(delta, playerPos = null, playerMesh = null, terrain = null) {
+    update(delta, playerPos = null, playerMesh = null, terrain = null, ownerSeated = false) {
         this.trotPhase += delta * this.speed * 8.5;
         this.tailPhase += delta * (this.state === 'INTERACT' ? 14.0 : (this.state === 'FOLLOW' ? 8.0 : 3.0));
         this.pantPhase += delta * 4.0;
@@ -374,26 +383,26 @@ export class PetEntity {
         // --- 1. LOCAL STEERING BEHAVIORS (Arrival & Offset Following) ---
         if (!this.isRemote && playerPos) {
             // Target offset: 1.5m behind, 1.0m to the right of player orientation
-            let forward = new THREE.Vector3(0, 0, 1);
-            let right = new THREE.Vector3(1, 0, 0);
-
-            if (playerMesh) {
-                forward.set(0, 0, 1).applyEuler(playerMesh.rotation).normalize();
-                right.set(1, 0, 0).applyEuler(playerMesh.rotation).normalize();
+            const ownerYaw = playerMesh?.rotation.y ?? 0;
+            const sin = Math.sin(ownerYaw);
+            const cos = Math.cos(ownerYaw);
+            const target = this.followTarget.copy(playerPos);
+            const sideOffset = ownerSeated ? 1.55 : 0.85;
+            const forwardOffset = ownerSeated ? 0.48 : -1.35;
+            target.x += cos * sideOffset + sin * forwardOffset;
+            target.z += cos * forwardOffset - sin * sideOffset;
+            if (Math.hypot((target.x - ONSEN_POOL.x) / ONSEN_POOL.radiusX, (target.z - ONSEN_POOL.z) / ONSEN_POOL.radiusZ) < 1.03) {
+                target.set(ONSEN_POOL.x + 0.75, target.y, ONSEN_POOL.exitZ + 0.45);
             }
-
-            const target = new THREE.Vector3()
-                .copy(playerPos)
-                .addScaledVector(forward, -1.5)
-                .addScaledVector(right, 1.0);
-
-            const diff = new THREE.Vector3().subVectors(target, this.position);
+            const diff = this.followVelocity.subVectors(target, this.position);
+            diff.y = 0;
             const dist = diff.length();
 
             // Teleport leash protection if distance > 35m
             if (dist > 35.0) {
                 this.position.copy(target);
                 this.velocity.set(0, 0, 0);
+                this.speed = 0;
             } else if (dist > 0.65) {
                 // FOLLOW STATE with Arrival Deceleration
                 this.state = 'FOLLOW';
@@ -401,39 +410,40 @@ export class PetEntity {
                 const slowingRadius = 2.2;
                 const desiredSpeed = dist < slowingRadius ? maxSpeed * (dist / slowingRadius) : maxSpeed;
 
-                const desiredVel = diff.clone().normalize().multiplyScalar(desiredSpeed);
+                const desiredVel = diff.multiplyScalar(desiredSpeed / dist);
                 // Steering force = desired - current
                 this.velocity.lerp(desiredVel, Math.min(1.0, delta * 6.0));
                 this.speed = this.velocity.length();
 
                 // Rotate towards movement vector
                 if (this.speed > 0.15) {
-                    this.targetYaw = Math.atan2(this.velocity.x, this.velocity.z);
+                    this.targetYaw = Math.atan2(-this.velocity.x, -this.velocity.z);
                 }
             } else {
                 // IDLE STATE (Arrived at resting target offset)
                 if (this.state !== 'INTERACT') this.state = 'IDLE';
-                this.velocity.multiplyScalar(0.8);
+                this.velocity.multiplyScalar(Math.exp(-12 * delta));
                 this.speed = this.velocity.length();
                 if (this.speed < 0.05) this.speed = 0;
 
                 // Face same general direction as owner
                 if (playerMesh) {
-                    this.targetYaw = playerMesh.rotation.y;
+                    this.targetYaw = ownerYaw + Math.PI;
                 }
             }
 
             // Apply movement displacement
-            this.position.addScaledVector(this.velocity, delta);
-
-            // Grounding on terrain / floor
-            let groundY = 0.0;
-            if (terrain && typeof terrain.getHeightAt === 'function') {
-                groundY = terrain.getHeightAt(this.position.x, this.position.z) || 0;
-            } else if (playerPos) {
-                groundY = playerPos.y;
-            }
-            this.position.y = THREE.MathUtils.lerp(this.position.y, groundY, 0.2);
+            const x = this.position.x + this.velocity.x * delta;
+            const z = this.position.z + this.velocity.z * delta;
+            const resolved = terrain?.resolveCollision?.(this.position.x, this.position.z, x, z, 0.18);
+            this.position.x = resolved?.x ?? x;
+            this.position.z = resolved?.z ?? z;
+            const groundY = terrain?.getTerrainHeight?.(this.position.x, this.position.z) ??
+                terrain?.getHeightAt?.(this.position.x, this.position.z) ?? playerPos.y;
+            this.isSwimming = groundY < RIVER_WATER_Y - 0.22 && Math.abs(this.position.z - riverCenterZ(this.position.x)) < 6.5;
+            const surface = this.isSwimming ? RIVER_WATER_Y - 0.25 : groundY;
+            this.position.y = Math.abs(this.position.y - surface) > 0.30
+                ? surface : THREE.MathUtils.lerp(this.position.y, surface, 1 - Math.exp(-24 * delta));
 
             // Smooth Yaw Lerp
             let yawDiff = this.targetYaw - this.yaw;
@@ -454,20 +464,23 @@ export class PetEntity {
         this.group.rotation.y = this.yaw;
 
         // --- 3. QUADRUPED PROCEDURAL ANIMATIONS ---
-        const isMoving = this.speed > 0.15 && (this.state === 'FOLLOW' || this.state === 'AVOIDANCE');
+        const isMoving = this.isSwimming || (this.speed > 0.15 && (this.state === 'FOLLOW' || this.state === 'AVOIDANCE'));
+        const poseEase = 1 - Math.exp(-17 * delta);
 
         if (isMoving) {
             // Trot Cycle: Diagonal limb pair alternation
-            const swingFL_BR = Math.sin(this.trotPhase) * 0.48;
+            const swingFL_BR = Math.sin(this.trotPhase) * (this.isSwimming ? 0.62 : 0.42);
             const swingFR_BL = -Math.sin(this.trotPhase) * 0.48;
 
             this.legs.forEach(leg => {
-                if (leg.id === 'FL' || leg.id === 'BR') leg.pivot.rotation.x = swingFL_BR;
-                else leg.pivot.rotation.x = swingFR_BL;
+                const swing = leg.id === 'FL' || leg.id === 'BR' ? swingFL_BR : swingFR_BL;
+                leg.pivot.rotation.x += (swing - leg.pivot.rotation.x) * poseEase;
+                leg.knee.rotation.x += (Math.max(0, -swing) * 1.5 - leg.knee.rotation.x) * poseEase;
             });
 
             // Torso vertical bounce and roll
-            this.bodyGroup.position.y = 0.32 + Math.abs(Math.sin(this.trotPhase * 2.0)) * 0.035;
+            const height = 0.37 + Math.abs(Math.sin(this.trotPhase * 2.0)) * (this.isSwimming ? 0.012 : 0.015);
+            this.bodyGroup.position.y += (height - this.bodyGroup.position.y) * poseEase;
             this.bodyGroup.rotation.z = Math.sin(this.trotPhase) * 0.04;
             this.bodyGroup.rotation.x = 0;
 
@@ -475,7 +488,8 @@ export class PetEntity {
             this.tailGroup.rotation.y = Math.sin(this.tailPhase * 1.5) * 0.35;
         } else if (this.state === 'INTERACT') {
             // Happy Excitement Bounce
-            this.bodyGroup.position.y = 0.32 + Math.abs(Math.sin(this.pantPhase * 2.5)) * 0.06;
+            this.bodyGroup.position.y = 0.37 + Math.abs(Math.sin(this.pantPhase * 2.5)) * 0.04;
+            this.bodyGroup.rotation.x *= 1 - poseEase;
             this.headGroup.rotation.z = Math.sin(this.pantPhase) * 0.15; // Inquisitive head tilt
             this.tailGroup.rotation.y = Math.sin(this.tailPhase * 3.0) * 0.65; // Hyper tail wag
 
@@ -484,18 +498,21 @@ export class PetEntity {
                 if (leg.id === 'FL') leg.pivot.rotation.x = Math.sin(this.pantPhase * 2.0) * 0.2;
                 else if (leg.id === 'FR') leg.pivot.rotation.x = -Math.sin(this.pantPhase * 2.0) * 0.2;
                 else leg.pivot.rotation.x = 0;
+                leg.knee.rotation.x *= 1 - poseEase;
             });
         } else {
             // IDLE: Sits down comfortably
-            this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, 0.24, 0.1);
-            this.bodyGroup.rotation.x = THREE.MathUtils.lerp(this.bodyGroup.rotation.x, -0.15, 0.1);
+            this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, 0.33, poseEase);
+            this.bodyGroup.rotation.x = THREE.MathUtils.lerp(this.bodyGroup.rotation.x, -0.21, poseEase);
 
             // Front legs remain straight, rear legs fold underneath
             this.legs.forEach(leg => {
                 if (leg.id === 'BL' || leg.id === 'BR') {
-                    leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, -1.05, 0.15);
+                    leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, -1.03, poseEase);
+                    leg.knee.rotation.x = THREE.MathUtils.lerp(leg.knee.rotation.x, 1.53, poseEase);
                 } else {
-                    leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, 0.15, 0.15);
+                    leg.pivot.rotation.x = THREE.MathUtils.lerp(leg.pivot.rotation.x, 0.22, poseEase);
+                    leg.knee.rotation.x *= 1 - poseEase;
                 }
             });
 
@@ -628,18 +645,11 @@ export class PetCompanionSystem {
             this.switchSpecies(next);
         });
 
-        // Global Keybind [E] when near pet
+        // Keep the petting shortcut within the companion panel.
         window.addEventListener('keydown', (e) => {
-            if (e.key === 'e' || e.key === 'E') {
-                if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
-                const playerPos = window.openWorld3D?.player?.position;
-                if (playerPos && this.localPet) {
-                    const dist = playerPos.distanceTo(this.localPet.position);
-                    if (dist < 3.2) {
-                        this.triggerPetting();
-                    }
-                }
-            }
+            if (e.code !== 'KeyE' || e.repeat || e.defaultPrevented || modal.classList.contains('hidden')) return;
+            e.preventDefault();
+            this.triggerPetting();
         });
     }
 
@@ -762,9 +772,9 @@ export class PetCompanionSystem {
     /**
      * Updates local pet steering and all remote peer dummy pets
      */
-    update(delta, playerPos = null, playerMesh = null) {
+    update(delta, playerPos = null, playerMesh = null, ownerSeated = false) {
         if (this.localPet) {
-            this.localPet.update(delta, playerPos, playerMesh, this.terrain);
+            this.localPet.update(delta, playerPos, playerMesh, this.terrain, ownerSeated);
         }
 
         // 10Hz WebSocket Sync Broadcast

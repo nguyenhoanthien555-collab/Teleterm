@@ -25,6 +25,9 @@ export function initStandaloneLauncher() {
         accountRank: document.getElementById('launcher-account-rank'),
         loginModal: document.getElementById('modal-launcher-login'),
         btnCloseLogin: document.getElementById('btn-close-login-modal'),
+        inputGuestUsername: document.getElementById('input-guest-username'),
+        btnLoginGuest: document.getElementById('btn-login-guest'),
+        loginAuthError: document.getElementById('login-auth-error'),
         btnLoginGoogle: document.getElementById('btn-login-google'),
         btnLoginGithub: document.getElementById('btn-login-github'),
         btnLogoutAccount: document.getElementById('btn-logout-account'),
@@ -91,6 +94,44 @@ export function initStandaloneLauncher() {
     }
 
     // Login actions
+    async function handleGuestLogin() {
+        if (!dom.btnLoginGuest || dom.btnLoginGuest.disabled) return;
+        const username = (dom.inputGuestUsername?.value || '').trim() || 'Traveler';
+        dom.btnLoginGuest.disabled = true;
+        if (dom.loginAuthError) dom.loginAuthError.textContent = '';
+        try {
+            const res = await fetch('/api/auth/desktop/guest', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || 'Không thể đăng nhập Guest.');
+            }
+            if (data.profile) updateProfile(data.profile);
+            if (dom.btnDeleteAccount) dom.btnDeleteAccount.hidden = false;
+            if (dom.btnLogoutAccount) dom.btnLogoutAccount.hidden = false;
+            if (dom.loginModal) dom.loginModal.classList.add('hidden');
+            startVibing();
+        } catch (err) {
+            if (dom.loginAuthError) dom.loginAuthError.textContent = err.message || 'Lỗi kết nối máy chủ.';
+        } finally {
+            dom.btnLoginGuest.disabled = false;
+        }
+    }
+    if (dom.btnLoginGuest) {
+        dom.btnLoginGuest.addEventListener('click', handleGuestLogin);
+    }
+    if (dom.inputGuestUsername) {
+        dom.inputGuestUsername.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleGuestLogin();
+            }
+        });
+    }
     if (dom.btnLoginGoogle) {
         dom.btnLoginGoogle.addEventListener('click', () => handleOAuthLogin('google'));
     }
@@ -130,7 +171,7 @@ export function initStandaloneLauncher() {
 
         dom.launchLoader.classList.remove('hidden');
         dom.loaderTitle.textContent = 'WAKING THE VALLEY';
-        dom.loaderSub.textContent = 'Connecting to ConPTY Gateway...';
+        dom.loaderSub.textContent = 'Connecting to the world…';
         dom.progressBar.style.width = '25%';
 
         await delay(350);
@@ -183,8 +224,14 @@ export function initStandaloneLauncher() {
     // Helper Functions
     async function checkServerHealth() {
         try {
-            const res = await fetch('/api/version', { timeout: 3000 });
+            const res = await fetch('/api/status', { signal: AbortSignal.timeout(3000) });
             if (res.ok) {
+                const status = await res.json();
+                if (Array.isArray(status.oauthProviders)) {
+                    for (const [provider, button] of [['google', dom.btnLoginGoogle], ['github', dom.btnLoginGithub]]) {
+                        if (button) button.classList.toggle('hidden', !status.oauthProviders.includes(provider));
+                    }
+                }
                 dom.serverStatus.className = 'launcher-server-status';
                 dom.serverText.textContent = 'Online';
             } else {

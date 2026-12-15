@@ -17,9 +17,9 @@ export class QuestManager {
         this.unlockedEmotes = ['wave'];
         this.unlockedLofiTracks = [];
 
-        this.lastPlayerPos = { x: 0, y: 0, z: 0 };
         this.posCheckInterval = null;
         this.isInitialized = false;
+        this.pendingEvents = Promise.resolve();
 
         this.init();
     }
@@ -35,9 +35,20 @@ export class QuestManager {
     /**
      * Fetch full quest state from server
      */
-    async fetchState() {
+    fetchState() {
+        const result = this.pendingEvents.then(() => this.fetchQuestState());
+        this.pendingEvents = result;
+        return result;
+    }
+
+    getWorldPhase() {
+        return window.dayNightCycleSystem?.getCurrentPhase().id || '';
+    }
+
+    async fetchQuestState() {
         try {
-            const res = await fetch(`${this.apiBase}/state`);
+            const phase = this.getWorldPhase();
+            const res = await fetch(`${this.apiBase}/state?phase=${encodeURIComponent(phase)}`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             
@@ -57,15 +68,21 @@ export class QuestManager {
     /**
      * Record an event on the server
      */
-    async recordEvent(type, data = {}) {
+    recordEvent(type, data = {}) {
+        const event = this.pendingEvents.then(() => this.sendEvent(type, data));
+        this.pendingEvents = event;
+        return event;
+    }
+
+    async sendEvent(type, data) {
         try {
             const res = await fetch(`${this.apiBase}/event`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ eventType: type, type, data })
+                body: JSON.stringify({ eventType: type, data, phase: this.getWorldPhase() })
             });
-            if (!res.ok) return null;
             const resData = await res.json();
+            if (!res.ok || !resData.success) return resData;
 
             if (resData.completedSteps?.length > 0) {
                 // Play subtle objective complete sound if available
@@ -75,6 +92,7 @@ export class QuestManager {
             if (resData.autoCompletedQuests?.length > 0) {
                 // Fanfare & celebratory toast for auto-completed quests
                 resData.autoCompletedQuests.forEach(ac => {
+                    this.applyXpReward(ac.xpResult);
                     this.playQuestClaimFanfare();
                     const lang = this.getLang();
                     const titleStr = ac.title ? (ac.title[lang] || ac.title.en) : ac.id;
@@ -108,7 +126,7 @@ export class QuestManager {
 
             // If quest state changed, update local cache
             const state = resData.state || resData.clientState;
-            if (state) {
+            if (state && (resData.anyProgress || this.quests.length === 0)) {
                 this.activeQuest = state.activeQuest;
                 this.quests = state.quests || [];
                 this.unlockedEmotes = state.unlockedEmotes || this.unlockedEmotes;
@@ -131,7 +149,7 @@ export class QuestManager {
             const res = await fetch(`${this.apiBase}/accept`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ questId })
+                body: JSON.stringify({ questId, phase: this.getWorldPhase() })
             });
             const data = await res.json();
             const state = data.state || data.clientState;
@@ -161,7 +179,7 @@ export class QuestManager {
             const res = await fetch(`${this.apiBase}/set-active`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ questId })
+                body: JSON.stringify({ questId, phase: this.getWorldPhase() })
             });
             const data = await res.json();
             const state = data.state || data.clientState;
@@ -184,10 +202,11 @@ export class QuestManager {
             const res = await fetch(`${this.apiBase}/claim`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ questId })
+                body: JSON.stringify({ questId, phase: this.getWorldPhase() })
             });
             const data = await res.json();
             if (data.success) {
+                this.applyXpReward(data.xpResult);
                 // Update local state
                 const state = data.state || data.clientState;
                 if (state) {
@@ -248,13 +267,34 @@ export class QuestManager {
      * Calculate live distance to active quest objective target
      */
     getDistanceToActiveTarget(playerPos) {
-        if (!playerPos || !this.activeQuest || !this.activeQuest.currentStep) return null;
-        const targetPos = this.activeQuest.currentStep.targetPos;
+        if (!playerPos) return null;
+        const targetPos = this.getActiveTargetPosition();
         if (!targetPos) return null;
 
         const dx = playerPos.x - targetPos.x;
         const dz = playerPos.z - targetPos.z;
         return Math.hypot(dx, dz);
+    }
+
+    getActiveTargetPosition() {
+        const step = this.activeQuest?.currentStep;
+        const world = window.openWorld3D;
+        if (!step) return null;
+        if (step.type === 'talk_npc' || step.type === 'dance_near_npc') {
+            const npc = world?.npcs.find(candidate => candidate.userData.id === step.target.toLowerCase());
+            if (npc) return npc.position;
+        }
+        return world?.interactionManager?.getAnchor(step.targetAnchorId)?.position || step.targetPos || null;
+    }
+
+    applyXpReward(result) {
+        if (!result || result.totalXp < (window.xpHud?.totalXp || 0)) return;
+        const profile = window.multiplayerClient?.myProfile;
+        if (profile) {
+            const { level, title, totalXp, currentLevelXp, nextLevelReq } = result;
+            Object.assign(profile, { level, title, totalXp, currentLevelXp, nextLevelReq });
+        }
+        window.xpHud?.updateProgression(result);
     }
 
     /**
@@ -265,7 +305,9 @@ export class QuestManager {
         window.addEventListener('teleterm:command-executed', (e) => {
             const cmd = e.detail?.command || '';
             if (cmd) {
-                this.recordEvent('terminal_command', { command: cmd });
+                this.recordEvent('terminal_command', {
+                    isTest: /npm\s+(?:run\s+)?test|jest|mocha|vitest|pytest/i.test(cmd)
+                });
             }
         });
 
@@ -297,7 +339,7 @@ export class QuestManager {
 
         // 6. NPC Interaction
         window.addEventListener('teleterm:npc-talk', (e) => {
-            this.recordEvent('talk_npc', { target: e.detail?.npcName || e.detail?.npcId });
+            this.recordEvent('talk_npc', { target: e.detail?.npcId || e.detail?.npcName });
         });
 
         // 7. Object interaction (Bicycle, Vending)
@@ -316,9 +358,8 @@ export class QuestManager {
         // 9. AI Copilot Prompt sent (Codex, Antigravity)
         window.addEventListener('teleterm:ai-prompt', (e) => {
             const tool = e.detail?.tool;
-            const prompt = e.detail?.prompt;
             if (tool) {
-                this.recordEvent('ai_prompt', { tool, prompt });
+                this.recordEvent('ai_prompt', { tool });
             }
         });
 
@@ -334,15 +375,17 @@ export class QuestManager {
     startPositionTracker() {
         if (this.posCheckInterval) clearInterval(this.posCheckInterval);
         this.posCheckInterval = setInterval(() => {
-            if (window.openWorld3D?.player?.position) {
-                const pos = window.openWorld3D.player.position;
-                this.lastPlayerPos = { x: pos.x, y: pos.y, z: pos.z };
+            const pos = window.openWorld3D?.player?.position;
+            if (!pos || this.checkingRegion) return;
+            const nearby = this.quests.some(quest => {
+                const step = quest.currentStep;
+                return quest.isActive && step?.type === 'reach_region' &&
+                    Math.hypot(pos.x - step.targetPos.x, pos.z - step.targetPos.z) <= step.radius;
+            });
+            if (!nearby) return;
 
-                // Only emit if active quest has a reach_region requirement
-                if (this.activeQuest?.currentStep?.type === 'reach_region') {
-                    this.recordEvent('reach_region', this.lastPlayerPos);
-                }
-            }
+            this.checkingRegion = true;
+            this.recordEvent('reach_region').finally(() => { this.checkingRegion = false; });
         }, 1200);
     }
 

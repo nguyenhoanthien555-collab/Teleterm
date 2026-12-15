@@ -1,5 +1,6 @@
 import * as THREE from '/vendor/three/build/three.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { isInKoiClearing, obstructsOverlook } from './landmark-layout.js';
 
 /**
  * TREE SYSTEM (RỪNG HOA ANH ĐÀO THÔN QUÊ - SAKURA GROVE)
@@ -12,7 +13,7 @@ export class TreeSystem {
         this.trees = [];
     }
 
-    build() {
+    build(path) {
         // 1. Procedural Lush Watercolor Sakura Blossom Petal Texture
         const bCanvas = document.createElement('canvas');
         bCanvas.width = 512;
@@ -20,7 +21,7 @@ export class TreeSystem {
         const bctx = bCanvas.getContext('2d');
 
         // Soft pastel blush pink base
-        bctx.fillStyle = '#fce7f3';
+        bctx.fillStyle = '#d6a3ae';
         bctx.fillRect(0, 0, 512, 512);
 
         const drawPetalCluster = (cx, cy, r, petalColor, centerColor) => {
@@ -39,29 +40,29 @@ export class TreeSystem {
             bctx.fill();
         };
 
-        for (let i = 0; i < 180; i++) {
-            const bx = Math.random() * 512;
-            const by = Math.random() * 512;
-            const br = 20 + Math.random() * 32;
-            const pColors = [
-                'rgba(255, 255, 255, 0.95)',  // Crisp white petal highlight
-                'rgba(254, 215, 230, 0.92)',  // Soft blush pink
-                'rgba(251, 182, 206, 0.88)',  // Rose quartz
-                'rgba(244, 114, 182, 0.78)'   // Blossom core pink
-            ];
-            drawPetalCluster(bx, by, br, pColors[i % pColors.length], '#f43f5e');
+        const petalColors = ['#e8c0c9', '#e3aebd', '#d797ab', '#f2d4d8', '#c88399'];
+        for (let i = 0; i < 760; i++) {
+            const bx = (i * 99.71) % 512;
+            const by = (i * 219.83) % 512;
+            const br = 3.5 + (i * 3.91) % 8;
+            bctx.globalAlpha = .42 + (i * .21) % .42;
+            drawPetalCluster(bx, by, br, petalColors[i % petalColors.length], '#b97b8a');
         }
+        bctx.globalAlpha = 1;
 
         const blossomTex = new THREE.CanvasTexture(bCanvas);
         blossomTex.wrapS = THREE.RepeatWrapping;
         blossomTex.wrapT = THREE.RepeatWrapping;
         blossomTex.repeat.set(2, 2);
+        blossomTex.colorSpace = THREE.SRGBColorSpace;
+        blossomTex.anisotropy = 4;
 
         const blossomMat = new THREE.MeshStandardMaterial({
             map: blossomTex,
             emissive: 0xfbcfe8,
-            emissiveIntensity: 0.18,
-            roughness: 0.65,
+            emissiveIntensity: 0.027,
+            vertexColors: true,
+            roughness: 0.84,
             metalness: 0.02,
             shadowSide: THREE.DoubleSide
         });
@@ -75,11 +76,12 @@ export class TreeSystem {
 
         // Rich Japanese Mountain Evergreen / Cedar Material (Sugi & Hinoki)
         const cedarMat = new THREE.MeshStandardMaterial({
-            color: 0x1b4332, // Deep alpine cypress/pine green
+            color: 0x3d6451,
             roughness: 0.78,
             metalness: 0.02,
             emissive: 0x0f291e,
-            emissiveIntensity: 0.06,
+            emissiveIntensity: 0.04,
+            vertexColors: true,
             shadowSide: THREE.DoubleSide
         });
 
@@ -87,7 +89,7 @@ export class TreeSystem {
         // Layered across Eastern Hillside Grove, Alpine Foothills, River Valley, and Village Outskirts
         const treePlacements = [
             // --- Wayside Hero Sakura & Hub Environs ---
-            { x: 9.2,   z: -8.0,  s: 1.25, rot: -0.35, mat: blossomMat },
+            { x: 10.4,  z: -5.5,  s: 0.88, rot: -0.35, mat: blossomMat },
             { x: 5.5,   z: -9.5,  s: 1.15, rot: 0.45,  mat: blossomMat },
             { x: 12.0,  z: -2.0,  s: 1.10, rot: -0.20, mat: blossomMat },
             { x: 6.8,   z: 8.5,   s: 1.15, rot: 0.30,  mat: blossomMat }, // Shifted clear of main road
@@ -148,163 +150,62 @@ export class TreeSystem {
             { x: 24.0,  z: 60.0,  s: 1.05, rot: 0.70,  mat: cedarMat }
         ];
 
-        if (typeof mergeGeometries === 'function') {
-            const trunkGeos = [];
-            const blossomGeos = [];
-            const cedarGeos = [];
+        const template = this.buildOrganicTree(1, 0, trunkMat, blossomMat);
+        const trunks = [];
+        const canopies = [];
+        for (const mesh of template.children) {
+            mesh.updateMatrix();
+            mesh.geometry.applyMatrix4(mesh.matrix);
+            (mesh.material === trunkMat ? trunks : canopies).push(mesh.geometry);
+        }
+        const trunkGeometry = mergeGeometries(trunks);
+        const foliageGeometry = mergeGeometries(canopies);
+        for (const mesh of template.children) mesh.geometry.dispose();
 
-            // Shared branch and cluster archetypes
-            const branchDefs = [
-                { angle: 0.3,   h: 4.2, len: 1.8, pitch: 0.38 },
-                { angle: 2.2,   h: 4.5, len: 1.7, pitch: 0.35 },
-                { angle: -1.8,  h: 4.7, len: 1.8, pitch: 0.36 },
-                { angle: 1.2,   h: 4.8, len: 1.6, pitch: 0.32 }
-            ];
+        // Spatial batches share one model. Offscreen trees drop out in groups with tight bounds.
+        const cells = new Map();
+        const cellSize = 24;
+        for (const tree of treePlacements) {
+            const { x, z, s: scale, rot, mat } = tree;
+            if (path?.distanceToEdge(x, z) < 0.62 * scale || obstructsOverlook(x, z, 2.9 * scale) || isInKoiClearing(x, z)) continue;
+            const y = this.terrainSystem.getTerrainHeight(x, z);
+            const position = new THREE.Vector3(x, y, z);
+            this.trees.push({ position, scale, rotation: rot, type: mat === cedarMat ? 'cedar' : 'sakura' });
+            const key = `${Math.floor(x / cellSize)}:${Math.floor(z / cellSize)}`;
+            if (!cells.has(key)) cells.set(key, []);
+            cells.get(key).push({ position, scale, rot, mat });
+        }
 
-            const clusterDefs = [
-                { x: 0.0,  y: 5.8, z: 0.0,  r: 2.90 },
-                { x: 0.1,  y: 6.7, z: 0.1,  r: 2.20 },
-                { x: -1.8, y: 5.6, z: 0.6,  r: 2.35 },
-                { x: 1.9,  y: 5.5, z: -0.5, r: 2.40 },
-                { x: 0.3,  y: 5.7, z: -1.8, r: 2.30 },
-                { x: -0.4, y: 5.5, z: 1.7,  r: 2.25 },
-                { x: 2.2,  y: 4.8, z: 1.0,  r: 1.85 },
-                { x: -2.1, y: 4.9, z: -1.1, r: 1.80 }
-            ];
-
-            treePlacements.forEach(t => {
-                const ty = this.terrainSystem.getTerrainHeight(t.x, t.z);
-                const scale = t.s;
-                const baseRot = t.rot;
-
-                const treeM4 = new THREE.Matrix4().compose(
-                    new THREE.Vector3(t.x, ty, t.z),
-                    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), baseRot),
-                    new THREE.Vector3(1, 1, 1)
-                );
-
-                // 1. Trunk
-                const trunkH = 5.6 * scale;
-                const trunkGeo = new THREE.CylinderGeometry(0.18 * scale, 0.36 * scale, trunkH, 8);
-                const trunkLocalM4 = new THREE.Matrix4().compose(
-                    new THREE.Vector3(0.12 * scale, trunkH / 2, 0),
-                    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.06),
-                    new THREE.Vector3(1, 1, 1)
-                );
-                trunkGeo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(treeM4, trunkLocalM4));
-                trunkGeos.push(trunkGeo);
-
-                // 2. Root Flare
-                const flareH = 0.7 * scale;
-                const flareGeo = new THREE.CylinderGeometry(0.36 * scale, 0.62 * scale, flareH, 8);
-                const flareLocalM4 = new THREE.Matrix4().makeTranslation(0.12 * scale, flareH / 2 - 0.04, 0);
-                flareGeo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(treeM4, flareLocalM4));
-                trunkGeos.push(flareGeo);
-
-                // 3. Surface Roots
-                for (let r = 0; r < 3; r++) {
-                    const rAng = (r * Math.PI * 2) / 3 + 0.35;
-                    const rootGeo = new THREE.ConeGeometry(0.15 * scale, 0.72 * scale, 5);
-                    const rootEuler = new THREE.Euler(Math.PI / 2, 0, rAng, 'ZXY');
-                    const rootLocalM4 = new THREE.Matrix4().compose(
-                        new THREE.Vector3(0.12 * scale + Math.cos(rAng) * 0.40 * scale, 0.06 * scale, Math.sin(rAng) * 0.40 * scale),
-                        new THREE.Quaternion().setFromEuler(rootEuler),
-                        new THREE.Vector3(1, 1, 1)
-                    );
-                    rootGeo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(treeM4, rootLocalM4));
-                    trunkGeos.push(rootGeo);
-                }
-
-                // 4. Scaffold Branches
-                branchDefs.forEach(b => {
-                    const branchGeo = new THREE.CylinderGeometry(0.09 * scale, 0.16 * scale, b.len * scale, 6);
-                    const bx = Math.cos(b.angle) * (0.8 * scale);
-                    const bz = Math.sin(b.angle) * (0.8 * scale);
-                    const bEuler = new THREE.Euler(0, b.angle, b.pitch, 'YXZ');
-                    const branchLocalM4 = new THREE.Matrix4().compose(
-                        new THREE.Vector3(bx, b.h * scale, bz),
-                        new THREE.Quaternion().setFromEuler(bEuler),
-                        new THREE.Vector3(1, 1, 1)
-                    );
-                    branchGeo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(treeM4, branchLocalM4));
-                    trunkGeos.push(branchGeo);
-                });
-
-                // 5. Canopy Clusters
-                const targetCanopyList = (t.mat === cedarMat) ? cedarGeos : blossomGeos;
-                clusterDefs.forEach((c, idx) => {
-                    const cGeo = new THREE.DodecahedronGeometry(c.r * scale, 2);
-                    cGeo.scale(1.22, 0.72, 1.18);
-                    const pos = cGeo.attributes.position;
-                    for (let p = 0; p < pos.count; p++) {
-                        const vx = pos.getX(p);
-                        const vy = pos.getY(p);
-                        const vz = pos.getZ(p);
-                        const n = 1.0 + Math.sin(vx * 2.8 + vy * 3.2) * 0.08 + Math.cos(vz * 2.5) * 0.06;
-                        pos.setXYZ(p, vx * n, vy * (0.94 + Math.sin(vx * 4.0) * 0.06), vz * n);
-                    }
-                    cGeo.computeVertexNormals();
-
-                    const cEuler = new THREE.Euler(idx * 0.4, idx * 0.8, 0);
-                    const cLocalM4 = new THREE.Matrix4().compose(
-                        new THREE.Vector3(c.x * scale, c.y * scale, c.z * scale),
-                        new THREE.Quaternion().setFromEuler(cEuler),
-                        new THREE.Vector3(1, 1, 1)
-                    );
-                    cGeo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(treeM4, cLocalM4));
-                    targetCanopyList.push(cGeo);
-                });
-
-                this.trees.push({
-                    position: new THREE.Vector3(t.x, ty, t.z),
-                    scale: t.s,
-                    rotation: t.rot,
-                    type: (t.mat === cedarMat) ? 'cedar' : 'sakura'
-                });
-            });
-
-            // Merge into unified single draw call meshes
-            if (trunkGeos.length > 0) {
-                const mergedTrunkGeo = mergeGeometries(trunkGeos, false);
-                this.trunkMesh = new THREE.Mesh(mergedTrunkGeo, trunkMat);
-                this.trunkMesh.name = 'MergedTreeTrunks';
-                this.trunkMesh.castShadow = true;
-                this.trunkMesh.receiveShadow = true;
-                this.scene.add(this.trunkMesh);
-                trunkGeos.forEach(g => g.dispose());
+        const dummy = new THREE.Object3D();
+        const tint = new THREE.Color();
+        const addInstances = (name, geometry, material, trees) => {
+            if (!trees.length) return;
+            const mesh = new THREE.InstancedMesh(geometry, material, trees.length);
+            mesh.name = name;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.userData.mustCastShadow = true;
+            for (const [i, tree] of trees.entries()) {
+                dummy.position.copy(tree.position);
+                dummy.rotation.y = tree.rot;
+                dummy.scale.setScalar(tree.scale);
+                dummy.updateMatrix();
+                mesh.setMatrixAt(i, dummy.matrix);
+                const variation = Math.sin(tree.position.x * 7.31 + tree.position.z * 2.41);
+                tint.setScalar(0.93 + variation * 0.07);
+                mesh.setColorAt(i, tint);
             }
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.computeBoundingSphere();
+            this.scene.add(mesh);
+        };
 
-            if (blossomGeos.length > 0) {
-                const mergedBlossomGeo = mergeGeometries(blossomGeos, false);
-                this.blossomMesh = new THREE.Mesh(mergedBlossomGeo, blossomMat);
-                this.blossomMesh.name = 'MergedSakuraCanopies';
-                this.blossomMesh.castShadow = true;
-                this.blossomMesh.receiveShadow = true;
-                this.scene.add(this.blossomMesh);
-                blossomGeos.forEach(g => g.dispose());
-            }
-
-            if (cedarGeos.length > 0) {
-                const mergedCedarGeo = mergeGeometries(cedarGeos, false);
-                this.cedarMesh = new THREE.Mesh(mergedCedarGeo, cedarMat);
-                this.cedarMesh.name = 'MergedCedarCanopies';
-                this.cedarMesh.castShadow = true;
-                this.cedarMesh.receiveShadow = true;
-                this.scene.add(this.cedarMesh);
-                cedarGeos.forEach(g => g.dispose());
-            }
-        } else {
-            // Graceful fallback for non-bundled test runners
-            treePlacements.forEach(t => {
-                const tree = this.buildOrganicTree(t.s, t.rot, trunkMat, t.mat || blossomMat);
-                const ty = this.terrainSystem.getTerrainHeight(t.x, t.z);
-                tree.position.set(t.x, ty, t.z);
-                this.scene.add(tree);
-                this.trees.push(tree);
-            });
+        for (const trees of cells.values()) {
+            addInstances('TreeTrunks', trunkGeometry, trunkMat, trees);
+            addInstances('SakuraCanopies', foliageGeometry, blossomMat, trees.filter(tree => tree.mat === blossomMat));
+            addInstances('CedarCanopies', foliageGeometry, cedarMat, trees.filter(tree => tree.mat === cedarMat));
         }
     }
-
 
     buildOrganicTree(scale, baseRotation, trunkMat, blossomMat) {
         const group = new THREE.Group();
@@ -391,17 +292,27 @@ export class TreeSystem {
         ];
 
         clusters.forEach((c, idx) => {
-            const cGeo = new THREE.DodecahedronGeometry(c.r * scale, 2);
+            const cGeo = new THREE.IcosahedronGeometry(c.r * scale, 2);
             cGeo.scale(1.22, 0.72, 1.18);
             const pos = cGeo.attributes.position;
+            const normals = cGeo.attributes.normal;
+            const colors = new Float32Array(pos.count * 3);
             for (let p = 0; p < pos.count; p++) {
                 const vx = pos.getX(p);
                 const vy = pos.getY(p);
                 const vz = pos.getZ(p);
-                const n = 1.0 + Math.sin(vx * 2.8 + vy * 3.2) * 0.08 + Math.cos(vz * 2.5) * 0.06;
-                pos.setXYZ(p, vx * n, vy * (0.94 + Math.sin(vx * 4.0) * 0.06), vz * n);
+                const n = 1.0 + Math.sin(vx * 2.4 + vy * 3.2) * 0.064 + Math.cos(vz * 2.1) * 0.055;
+                pos.setXYZ(p, vx * n, vy * (0.94 + Math.sin(vx * 3.1) * 0.045), vz * n);
+                const x = vx / (1.22 * 1.22);
+                const y = vy / (0.72 * 0.72);
+                const z = vz / (1.18 * 1.18);
+                const length = Math.hypot(x, y, z);
+                normals.setXYZ(p, x / length, y / length, z / length);
+                const crown = THREE.MathUtils.clamp(0.5 + vy / (1.44 * c.r * scale), 0, 1);
+                const light = 0.63 + crown * 0.37 + Math.sin(idx * 1.17) * 0.054;
+                colors.set([light, light * (0.91 + 0.09 * crown), light * (1.04 - 0.04 * crown)], p * 3);
             }
-            cGeo.computeVertexNormals();
+            cGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
             const cMesh = new THREE.Mesh(cGeo, blossomMat);
             cMesh.position.set(c.x * scale, c.y * scale, c.z * scale);

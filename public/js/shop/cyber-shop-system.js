@@ -334,8 +334,8 @@ export class CyberShopSystem {
         const sellableEntries = [];
 
         slots.forEach((item, idx) => {
-            if (item && (item.type === 'raw_fish' || item.id.startsWith('fish_') || item.id.includes('koi') || item.id.includes('salmon') || item.id.includes('bass') || item.id.includes('eel') || item.id.includes('crab') || item.id.includes('fry') || item.id === 'item_grilled_fish' || item.id === 'item_burnt_fish')) {
-                const price = FISH_PRICE_TABLE[item.id] || item.value || 25;
+            if (item && Object.hasOwn(FISH_PRICE_TABLE, item.id)) {
+                const price = FISH_PRICE_TABLE[item.id];
                 sellableEntries.push({ item, slotIndex: idx, price });
             }
         });
@@ -385,49 +385,40 @@ export class CyberShopSystem {
         });
     }
 
-    buyItem(itemId) {
-        if (window.multiplayerClient && typeof window.multiplayerClient.sendTradeBuy === 'function') {
-            window.multiplayerClient.sendTradeBuy(itemId);
-        } else {
-            // Local HTTP fallback
-            fetch('/api/dev/shop/buy', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ itemId })
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (data.success) this.handleBuyAck(data);
-            })
-            .catch(() => {});
-        }
+    async buyItem(itemId) {
+        const client = window.multiplayerClient;
+        if (!client?.sendTradeBuy(itemId)) await this.submitTrade("buy", { itemId });
     }
 
-    sellItem(slotIndex) {
-        if (window.multiplayerClient && typeof window.multiplayerClient.sendTradeSell === 'function') {
-            window.multiplayerClient.sendTradeSell(slotIndex);
-        } else {
-            // Local HTTP fallback
-            fetch('/api/dev/shop/sell', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ slotIndex })
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (data.success) this.handleSellAck(data);
-            })
-            .catch(() => {});
+    async sellItem(slotIndex, allFish = false) {
+        const client = window.multiplayerClient;
+        if (!await client?.sendTradeSell(slotIndex, allFish)) {
+            await window.playerInventory?.inventoryWriteQueue;
+            await this.submitTrade("sell", { slotIndex, allFish, inventoryRevision: window.playerInventory?.inventoryRevision });
         }
     }
 
     sellAllFish() {
-        const slots = window.playerInventory?.slots || [];
-        slots.forEach((item, idx) => {
-            if (item && (item.type === 'raw_fish' || item.id.startsWith('fish_') || item.id.includes('koi') || item.id.includes('salmon') || item.id.includes('bass') || item.id.includes('eel') || item.id.includes('crab') || item.id.includes('fry') || item.id === 'item_grilled_fish' || item.id === 'item_burnt_fish')) {
-                this.sellItem(idx);
-            }
-        });
+        this.sellItem(undefined, true);
+    }
+
+    async submitTrade(action, fields) {
+        const operationId = window.multiplayerClient?.createInventoryOperationId() || globalThis.crypto?.randomUUID?.()
+            || [Date.now(), Math.random().toString(36).slice(2)].join("-");
+        let packet;
+        try {
+            const response = await fetch("/api/dev/shop/" + action, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...fields, operationId })
+            });
+            packet = await response.json();
+        } catch (error) {
+            packet = { success: false, error: "connection_unavailable" };
+        }
+        window.playerInventory?.applyServerInventory(packet);
+        if (action === "buy") this.handleBuyAck(packet);
+        else this.handleSellAck(packet);
     }
 
     handleBuyAck(packet) {
@@ -453,11 +444,14 @@ export class CyberShopSystem {
             this.renderSellInventory();
             const i18n = window.TeleTermI18n;
             const isVi = i18n && i18n.getLanguage() === 'vi';
-            const itemName = packet.soldItem?.name || 'Item';
-            const msg = isVi
-                ? `Đã bán ${itemName}: +${packet.earnedCoins} TeleCoins!`
-                : `Sold ${itemName}: +${packet.earnedCoins} TeleCoins!`;
+            const itemName = packet.soldItem?.[isVi ? 'vi' : 'name'] || packet.soldItem?.name || 'Item';
+            const sold = packet.soldCount ? (isVi ? packet.soldCount + ' m?n c?' : packet.soldCount + ' fish items') : itemName;
+            const msg = (isVi ? '?? b?n ' : 'Sold ') + sold + ': +' + packet.earnedCoins + ' TeleCoins!';
             if (window.openWorld3D?.onToast) window.openWorld3D.onToast(msg, 'success');
+        } else {
+            this.renderSellInventory();
+            const message = packet.error === 'inventory_conflict' ? 'Inventory changed. Select the fish again.' : 'Cannot sell this item.';
+            window.openWorld3D?.onToast?.(message, 'warning');
         }
     }
 }

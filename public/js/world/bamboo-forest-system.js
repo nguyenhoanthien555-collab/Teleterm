@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { ONSEN_POOL, TEA_PAVILION } from './landmark-layout.js';
 
 /**
  * BAMBOO MEDITATION FOREST SYSTEM (RỪNG TRÚC THIỀN ĐỊNH TÂY BẮC)
@@ -20,7 +21,30 @@ export class BambooForestSystem {
         this.count = 140;
     }
 
-    build() {
+    // Sweep a narrow cylinder around the sightline. A single ray can miss
+    // a slim stalk while it still covers most of the player's face.
+    cameraClearance(focus, direction, limit) {
+        const data = this.stalkMesh.instanceMatrix.array;
+        for (let i = 0; i < this.stalkMesh.count * 16; i += 16) {
+            const leanX = data[i + 4] / data[i + 5], leanZ = data[i + 6] / data[i + 5];
+            const height = focus.y - data[i + 13];
+            const x = focus.x - data[i + 12] - height * leanX;
+            const z = focus.z - data[i + 14] - height * leanZ;
+            const dx = direction.x - direction.y * leanX;
+            const dz = direction.z - direction.y * leanZ;
+            const a = dx * dx + dz * dz;
+            const b = x * dx + z * dz;
+            if (a < 1e-6 || b >= 0) continue;
+            const disc = b * b - a * (x * x + z * z - 0.29 ** 2);
+            if (disc < 0) continue;
+            const hit = (-b - Math.sqrt(disc)) / a;
+            const y = height + hit * direction.y;
+            if (hit > 0 && y >= 0 && y < 8.5 * data[i + 5]) limit = Math.min(limit, hit - 0.17);
+        }
+        return limit;
+    }
+
+    build(path) {
         const forestGroup = new THREE.Group();
         forestGroup.name = 'BambooForestSystem';
 
@@ -79,7 +103,7 @@ export class BambooForestSystem {
         });
 
         const shootMat = new THREE.MeshStandardMaterial({
-            color: 0x65a30d, // Fresh young spring bamboo green
+            color: 0x77834e, // Fresh young spring bamboo green
             roughness: 0.68,
             metalness: 0.04,
             side: THREE.DoubleSide
@@ -204,28 +228,17 @@ export class BambooForestSystem {
         const dummy = new THREE.Object3D();
 
         // Path clearance helper for Bamboo Meditation trail
-        const isNearBambooTrail = (x, z) => {
-            const waypoints = [
-                { x: 1.2, z: -22.0 },
-                { x: -6.0, z: -24.0 },
-                { x: -15.0, z: -27.0 },
-                { x: -24.0, z: -29.5 }
-            ];
-            for (let p = 0; p < waypoints.length - 1; p++) {
-                const p1 = waypoints[p];
-                const p2 = waypoints[p + 1];
-                const l2 = (p2.x - p1.x) ** 2 + (p2.z - p1.z) ** 2;
-                const t = Math.max(0, Math.min(1, ((x - p1.x) * (p2.x - p1.x) + (z - p1.z) * (p2.z - p1.z)) / l2));
-                const px = p1.x + t * (p2.x - p1.x);
-                const pz = p1.z + t * (p2.z - p1.z);
-                if (Math.hypot(x - px, z - pz) < 2.5) return true;
-            }
-            return false;
+        const roofHalfWidth = TEA_PAVILION.roofRadius * Math.SQRT1_2;
+        const isProtected = (x, z, clearance) => {
+            if (Math.abs(x - TEA_PAVILION.x) < roofHalfWidth + clearance &&
+                Math.abs(z - TEA_PAVILION.z) < roofHalfWidth + clearance) return true;
+            if (Math.hypot((x - ONSEN_POOL.x) / (ONSEN_POOL.radiusX + clearance),
+                (z - ONSEN_POOL.z) / (ONSEN_POOL.radiusZ + clearance)) < 1) return true;
+            return path?.distanceToEdge(x, z) < 0.2 + clearance;
         };
 
         // 5. Generate Organic Clustered Distribution across Northwest Plateau
         // Bounds: x in [-36, -16], z in [-42, -16]
-        // Avoid the Zen Tea Pavilion clearing at (-26, -30)
         let placedStalks = 0;
         let shootIdx = 0;
 
@@ -236,7 +249,7 @@ export class BambooForestSystem {
             return seed / 233280;
         };
 
-        for (let i = 0; i < this.count; i++) {
+        for (let i = 0; i < this.count * 2 && placedStalks < this.count; i++) {
             // Cluster centers around grove groves
             const cluster = rnd();
             let bx, bz;
@@ -254,19 +267,7 @@ export class BambooForestSystem {
                 bz = -18.0 - rnd() * 14.0;
             }
 
-            // Exclude Zen Pavilion clearing radius
-            const distToPavilion = Math.hypot(bx - -26.0, bz - -30.0);
-            if (distToPavilion < 4.2) {
-                // Push outward from pavilion clearing
-                const pushAngle = Math.atan2(bz - -30.0, bx - -26.0);
-                bx = -26.0 + Math.cos(pushAngle) * (4.5 + rnd() * 3.0);
-                bz = -30.0 + Math.sin(pushAngle) * (4.5 + rnd() * 3.0);
-            }
-
-            // Exclude Bamboo Meditation Trail corridor (2.5m clearance)
-            if (isNearBambooTrail(bx, bz)) {
-                continue;
-            }
+            if (isProtected(bx, bz, 1.25)) continue;
 
             const by = this.terrain.getTerrainHeight(bx, bz);
             const scaleY = 0.85 + rnd() * 0.40;
@@ -304,23 +305,24 @@ export class BambooForestSystem {
             if (shootIdx < shootCount && rnd() < 0.28) {
                 const sx = bx + (rnd() - 0.5) * 1.2;
                 const sz = bz + (rnd() - 0.5) * 1.2;
-                const sy = this.terrain.getTerrainHeight(sx, sz);
-                dummy.position.set(sx, sy, sz);
-                dummy.scale.set(0.8 + rnd() * 0.4, 0.8 + rnd() * 0.4, 0.8 + rnd() * 0.4);
-                dummy.rotation.set((rnd() - 0.5) * 0.15, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.15);
-                dummy.updateMatrix();
-                this.shootMesh.setMatrixAt(shootIdx++, dummy.matrix);
+                if (!isProtected(sx, sz, 0.5)) {
+                    dummy.position.set(sx, this.terrain.getTerrainHeight(sx, sz), sz);
+                    dummy.scale.set(0.8 + rnd() * 0.4, 0.8 + rnd() * 0.4, 0.8 + rnd() * 0.4);
+                    dummy.rotation.set((rnd() - 0.5) * 0.15, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.15);
+                    dummy.updateMatrix();
+                    this.shootMesh.setMatrixAt(shootIdx++, dummy.matrix);
+                }
             }
 
             // Per-instance maturity color tint (fresh vs mature vs sunlit bamboo)
             const stalkColor = new THREE.Color();
             const colChoice = rnd();
             if (colChoice < 0.40) {
-                stalkColor.setHex(0x4ade80); // Fresh vibrant bamboo
+                stalkColor.setHex(0x87af85); // Fresh vibrant bamboo
             } else if (colChoice < 0.75) {
-                stalkColor.setHex(0x65a30d); // Mature deep bamboo
+                stalkColor.setHex(0x77834e); // Mature deep bamboo
             } else {
-                stalkColor.setHex(0x84cc16); // Sunlit golden-green bamboo
+                stalkColor.setHex(0xb0bd69); // Sunlit golden-green bamboo
             }
             this.stalkMesh.setColorAt(placedStalks, stalkColor);
 
@@ -332,6 +334,9 @@ export class BambooForestSystem {
             placedStalks++;
         }
 
+        this.stalkMesh.count = placedStalks;
+        this.leafMesh.count = placedStalks * 2;
+        this.shootMesh.count = shootIdx;
         this.stalkMesh.instanceMatrix.needsUpdate = true;
         if (this.stalkMesh.instanceColor) this.stalkMesh.instanceColor.needsUpdate = true;
         this.leafMesh.instanceMatrix.needsUpdate = true;

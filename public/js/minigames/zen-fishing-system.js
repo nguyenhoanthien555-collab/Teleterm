@@ -13,188 +13,8 @@ import * as THREE from '/vendor/three/build/three.module.js';
  * - Fish Dex integration with catch log, record weight, and Dev Coin payouts
  */
 
-export const FISH_SPECIES = [
-    {
-        id: 'nullpointer_koi',
-        name: 'NullPointer Koi',
-        vi: 'Cá Koi NullPointer',
-        tier: 'common',
-        tierVi: 'Thường',
-        minWeight: 0.8,
-        maxWeight: 2.6,
-        value: 15,
-        icon: 'fish',
-        color: '#94a3b8',
-        preferredBiome: 'zen_pond',
-        desc: 'Appears unexpectedly the exact moment you forget to check for null.',
-        descVi: 'Xuất hiện bất thình lình vào đúng khoảnh khắc bạn quên kiểm tra giá trị null.'
-    },
-    {
-        id: 'async_salmon',
-        name: 'Async Salmon',
-        vi: 'Cá Hồi Bất Đồng Bộ',
-        tier: 'common',
-        tierVi: 'Thường',
-        minWeight: 1.2,
-        maxWeight: 3.8,
-        value: 20,
-        icon: 'fish',
-        color: '#38bdf8',
-        preferredBiome: 'onsen',
-        desc: 'Always swims upstream against the current and resolves with a Promise.',
-        descVi: 'Luôn bơi ngược dòng chảy và đảm bảo trả về một Promise thành công.'
-    },
-    {
-        id: 'memory_leak_eel',
-        name: 'Memory Leak Eel',
-        vi: 'Lươn Rò Rỉ Bộ Nhớ',
-        tier: 'rare',
-        tierVi: 'Hiếm',
-        minWeight: 1.5,
-        maxWeight: 4.8,
-        value: 45,
-        icon: 'fish',
-        color: '#a855f7',
-        preferredBiome: 'onsen',
-        desc: 'Extremely slippery. The longer you hold it, the more your RAM usage rises.',
-        descVi: 'Cực kỳ trơn tuột. Bạn càng giữ nó trên tay lâu thì lượng RAM tiêu thụ càng tăng cao.'
-    },
-    {
-        id: 'deadlock_crab',
-        name: 'Deadlock Crab',
-        vi: 'Cua Khóa Chết',
-        tier: 'rare',
-        tierVi: 'Hiếm',
-        minWeight: 0.6,
-        maxWeight: 1.9,
-        value: 40,
-        icon: 'fish',
-        color: '#f97316',
-        preferredBiome: 'river',
-        desc: 'Clutches two mutex resources in its claws and stubbornly refuses to release either.',
-        descVi: 'Hai càng kẹp chặt hai tài nguyên mutex và kiên quyết không chịu nhả tài nguyên nào ra.'
-    },
-    {
-        id: 'stackoverflow_bass',
-        name: 'Stack Overflow Bass',
-        vi: 'Cá Vược Tràn Ngăn Xếp',
-        tier: 'rare',
-        tierVi: 'Hiếm',
-        minWeight: 2.0,
-        maxWeight: 5.6,
-        value: 50,
-        icon: 'fish',
-        color: '#eab308',
-        preferredBiome: 'zen_pond',
-        desc: 'Voracious eater with infinite recursive appetite that exceeds maximum call stack size.',
-        descVi: 'Tham ăn vô độ với các đợt đệ quy vô tận vượt quá kích thước call stack tối đa.'
-    },
-    {
-        id: 'docker_whale_fry',
-        name: 'Docker Whale Fry',
-        vi: 'Cá Voi Con Docker',
-        tier: 'epic',
-        tierVi: 'Sử Thi',
-        minWeight: 4.2,
-        maxWeight: 12.5,
-        value: 120,
-        icon: 'fish',
-        color: '#06b6d4',
-        preferredBiome: 'south_pier',
-        desc: 'A gentle juvenile whale calmly carrying isolated container cargo on its dorsal fin.',
-        descVi: 'Một chú cá voi con hiền hòa mang theo các container ứng dụng biệt lập trên vây lưng.'
-    },
-    {
-        id: 'regex_pufferfish',
-        name: 'Regex Pufferfish',
-        vi: 'Cá Nóc Biểu Thức Chính Quy',
-        tier: 'epic',
-        tierVi: 'Sử Thi',
-        minWeight: 1.0,
-        maxWeight: 3.4,
-        value: 110,
-        icon: 'fish',
-        color: '#ec4899',
-        preferredBiome: 'river',
-        desc: 'Puffs into razor-sharp spines whenever someone attempts to parse HTML using Regex.',
-        descVi: 'Phồng to đầy gai nhọn hoắt mỗi khi có ai đó cả gan dùng Regex để parse HTML.'
-    },
-    {
-        id: 'git_kraken_mini',
-        name: 'Git Kraken Mini',
-        vi: 'Bạch Tuộc Nhánh Git',
-        tier: 'epic',
-        tierVi: 'Sử Thi',
-        minWeight: 3.5,
-        maxWeight: 9.8,
-        value: 140,
-        icon: 'fish',
-        color: '#8b5cf6',
-        preferredBiome: 'south_pier',
-        desc: '8 tentacles tangled in perpetual merge conflicts and detached HEAD states.',
-        descVi: '8 xúc tua rối rắm đại diện cho 8 nhánh git merge conflict và trạng thái detached HEAD.'
-    },
-    {
-        id: 'kernel_catfish',
-        name: 'Kernel Catfish',
-        vi: 'Cá Trê Nhân Hệ Điều Hành',
-        tier: 'legendary',
-        tierVi: 'Huyền Thoại',
-        minWeight: 8.5,
-        maxWeight: 25.0,
-        value: 300,
-        icon: 'fish',
-        color: '#ef4444',
-        preferredBiome: 'river',
-        desc: 'Lurks exclusively at Ring-0 privilege level in the deep midnight abyss.',
-        descVi: 'Chỉ bơi lặn ở tầng đặc quyền Ring-0 sâu thẳm lúc nửa đêm tĩnh mịch.'
-    },
-    {
-        id: 'zero_day_sturgeon',
-        name: 'Zero-Day Sturgeon',
-        vi: 'Cá Tầm Lỗ Hổng Zero-Day',
-        tier: 'legendary',
-        tierVi: 'Huyền Thoại',
-        minWeight: 12.0,
-        maxWeight: 36.0,
-        value: 450,
-        icon: 'fish',
-        color: '#10b981',
-        preferredBiome: 'south_pier',
-        desc: 'Ancient unpatched specimen that slips undetected through all security firewalls.',
-        descVi: 'Loài cá cổ xưa chưa có bản vá, bơi lọt qua mọi tường lửa an ninh bảo mật.'
-    },
-    {
-        id: 'quantum_qubit_trout',
-        name: 'Quantum Qubit Trout',
-        vi: 'Cá Hồi Lượng Tử Qubit',
-        tier: 'legendary',
-        tierVi: 'Huyền Thoại',
-        minWeight: 2.2,
-        maxWeight: 7.5,
-        value: 500,
-        icon: 'fish',
-        color: '#6366f1',
-        preferredBiome: 'zen_pond',
-        desc: 'Exists in a superposition of both biting and not biting until observed by the angler.',
-        descVi: 'Tồn tại ở trạng thái chồng chập vừa cắn câu vừa không cắn câu cho đến khi có người quan sát.'
-    },
-    {
-        id: 'argon_dragonfish',
-        name: 'Argon Dragonfish',
-        vi: 'Thần Long Ngư Argon',
-        tier: 'mythical',
-        tierVi: 'Thần Thoại',
-        minWeight: 28.0,
-        maxWeight: 72.0,
-        value: 1200,
-        icon: 'sparkles',
-        color: '#00f0ff',
-        preferredBiome: 'south_pier',
-        desc: 'Radiant mythical dragon of glowing terracotta flame representing Gemini 4 Argon reasoning.',
-        descVi: 'Thần long rực rỡ với ánh lửa terracotta đại diện cho trí tuệ suy luận siêu việt của Gemini 4 Argon.'
-    }
-];
+import { detectWaterTarget, FISH_SPECIES, rollFishCatch } from './fishing-rules.mjs?v=release-integrity-1';
+export { FISH_SPECIES };
 
 export class ZenFishingSystem {
     constructor(scene, terrainSystem, options = {}) {
@@ -348,33 +168,6 @@ export class ZenFishingSystem {
     /**
      * Detects water surface elevation and biome type at coordinates
      */
-    detectWaterTarget(targetX, targetZ) {
-        // 1. Arashiyama Onsen (Northwest Glade)
-        const onsenDist = Math.hypot(targetX - -28.0, targetZ - -30.0);
-        if (onsenDist <= 5.2) {
-            return { waterY: 0.45, biome: 'onsen', valid: true };
-        }
-
-        // 2. Zen Koi Pond (Maple Valley)
-        const zenPondDist = Math.hypot(targetX - 38.0, targetZ - -26.0);
-        if (zenPondDist <= 6.0) {
-            return { waterY: 0.52, biome: 'zen_pond', valid: true };
-        }
-
-        // 3. South Beach & Ocean Pier
-        if (targetZ >= 50.0) {
-            return { waterY: 0.08, biome: 'south_pier', valid: true };
-        }
-
-        // 4. Meandering River
-        if (targetX >= -6.0 && targetX <= 18.0 && targetZ >= -35.0 && targetZ <= 45.0) {
-            return { waterY: 0.15, biome: 'river', valid: true };
-        }
-
-        // Default open surface (if player casts near any brook)
-        return { waterY: 0.2, biome: 'river', valid: true };
-    }
-
     /**
      * Start Cast Action (Initiated by Left Click or Spacebar while holding bamboo_rod)
      */
@@ -390,16 +183,40 @@ export class ZenFishingSystem {
             return;
         }
 
-        // Cast forward 4.5m - 7.5m in front of player
-        const castDist = 5.2;
-        const targetX = playerPos.x + Math.sin(playerHeading) * castDist;
-        const targetZ = playerPos.z + Math.cos(playerHeading) * castDist;
+        const i18n = window.TeleTermI18n;
+        const isVi = i18n?.getLanguage() === 'vi';
+        const directionX = Math.sin(playerHeading);
+        const directionZ = Math.cos(playerHeading);
+        let targetX, targetZ, waterInfo;
+        for (const distance of [5.2, 4, 6.4, 3]) {
+            targetX = playerPos.x + directionX * distance;
+            targetZ = playerPos.z + directionZ * distance;
+            waterInfo = detectWaterTarget(targetX, targetZ);
+            if (waterInfo) break;
+        }
+        if (!waterInfo) {
+            this.onToast?.(isVi ? 'Hãy quay mặt về phía mặt nước để câu cá.' : 'Face the water to cast your line.', 'info');
+            return;
+        }
 
-        const waterInfo = this.detectWaterTarget(targetX, targetZ);
-        this.targetWaterY = waterInfo.waterY;
+        const composition = window.openWorld3D?.worldComposition;
+        this.targetWaterY = waterInfo.biome === 'onsen' ? composition?.bambooOnsen?.waterY ?? waterInfo.waterY
+            : waterInfo.biome === 'zen_pond' ? composition?.zenPond?.waterElevation ?? waterInfo.waterY
+                : waterInfo.waterY;
         this.currentWaterBiome = waterInfo.biome;
 
         this.bobberPos.set(targetX, this.targetWaterY, targetZ);
+        const client = window.multiplayerClient;
+        const bag = window.playerInventory;
+        if (Number.isInteger(bag?.inventoryRevision)) {
+            const operationId = client?.createInventoryOperationId();
+            if (!client?.isConnected || !client.sendFishCast(this.bobberPos, operationId, bag.slots[bag.equippedSlot]?.id)) {
+                this.onToast?.(isVi ? 'Đang kết nối lại. Hãy quăng cần sau.' : 'Reconnecting. Try casting again when connected.', 'info');
+                return;
+            }
+            this.serverCast = { operationId, sentAt: Date.now(), biteAt: null };
+        }
+
         this.bobberMesh.position.copy(this.bobberPos);
         this.bobberMesh.visible = true;
 
@@ -412,26 +229,18 @@ export class ZenFishingSystem {
 
         this.playWhooshSound();
 
-        if (window.multiplayerClient && typeof window.multiplayerClient.sendFishCast === 'function') {
-            window.multiplayerClient.sendFishCast(this.bobberPos);
-        }
-
-        const i18n = window.TeleTermI18n;
-        const isVi = i18n && i18n.getLanguage() === 'vi';
         if (this.onToast) {
             this.onToast(isVi ? 'Đang quăng cần câu... 🎣' : 'Casting fishing line... 🎣', 'info');
         }
     }
 
     cancelFishing() {
+        if (this.serverCast) window.multiplayerClient?.sendFishCancel(this.serverCast.operationId);
+        this.serverCast = null;
         this.state = 'IDLE';
         this.lineMesh.visible = false;
         this.bobberMesh.visible = false;
         this.rippleMesh.visible = false;
-
-        if (window.multiplayerClient && typeof window.multiplayerClient.sendFishCancel === 'function') {
-            window.multiplayerClient.sendFishCancel();
-        }
     }
 
     /**
@@ -446,61 +255,53 @@ export class ZenFishingSystem {
         this.triggerSplash(this.bobberPos.x, this.bobberPos.y, this.bobberPos.z);
         this.playSplashSound();
 
+        if (this.serverCast) {
+            if (!window.multiplayerClient?.sendFishCatch(this.serverCast.operationId, isActiveClick)) {
+                this.onToast?.('Connection lost. Cast again after reconnecting.', 'warning');
+                this.cancelFishing();
+            }
+            return;
+        }
+
         // Calculate Loot Table
-        const caughtFish = this.rollFishCatch(this.currentWaterBiome, isActiveClick);
+        const caughtFish = rollFishCatch(this.currentWaterBiome, isActiveClick);
         const weight = (caughtFish.minWeight + Math.random() * (caughtFish.maxWeight - caughtFish.minWeight)).toFixed(1);
 
         this.recordCatch(caughtFish, parseFloat(weight));
 
-        if (window.multiplayerClient && typeof window.multiplayerClient.sendFishCatch === 'function') {
-            window.multiplayerClient.sendFishCatch(caughtFish, weight);
-        }
-
         setTimeout(() => {
+            if (this.state !== 'REELING') return;
             this.celebrateCatch(caughtFish, weight, isActiveClick);
             this.cancelFishing();
         }, 600);
     }
 
-    /**
-     * Loot Table Calculation (Following Argon's Regional Probabilities)
-     */
-    rollFishCatch(biome, isActive) {
-        // Filter species by preferred biome
-        const biomePool = FISH_SPECIES.filter(f => f.preferredBiome === biome);
-        const generalPool = FISH_SPECIES;
-
-        const roll = Math.random();
-        let targetTier = 'common';
-
-        // Probabilities based on Active vs AFK (Argon formula)
-        if (isActive) {
-            // Active click: +30% boost to rare, epic, and legendary
-            if (roll < 0.02) targetTier = 'mythical';
-            else if (roll < 0.12) targetTier = 'legendary';
-            else if (roll < 0.32) targetTier = 'epic';
-            else if (roll < 0.65) targetTier = 'rare';
-            else targetTier = 'common';
-        } else {
-            // AFK auto-reel: standard common/rare
-            if (roll < 0.03) targetTier = 'epic';
-            else if (roll < 0.35) targetTier = 'rare';
-            else targetTier = 'common';
+    handleServerCast(packet) {
+        if (this.serverCast?.operationId !== packet.operationId) return;
+        if (!packet.success) {
+            this.onToast?.(packet.error === 'fishing_rod_required'
+                ? 'Equip a fishing rod before casting.' : 'Move closer to the water before casting.', 'warning');
+            this.cancelFishing();
+            return;
         }
-
-        // Pick matching fish
-        let candidates = biomePool.filter(f => f.tier === targetTier);
-        if (candidates.length === 0) {
-            candidates = generalPool.filter(f => f.tier === targetTier);
-        }
-        if (candidates.length === 0) {
-            candidates = generalPool.filter(f => f.tier === 'common');
-        }
-
-        return candidates[Math.floor(Math.random() * candidates.length)];
+        this.serverCast.biteAt = Date.now() + Math.max(0, packet.biteAt - packet.serverTime);
     }
 
-    recordCatch(fish, weight) {
+    handleServerCatch(packet) {
+        if (this.serverCast?.operationId !== packet.operationId) return;
+        this.cancelFishing();
+        if (!packet.success) {
+            this.onToast?.(packet.error === 'inventory_full'
+                ? 'Inventory is full. Free a slot before fishing.' : 'The catch could not be saved. Try another cast.', 'warning');
+            return;
+        }
+        const fish = FISH_SPECIES.find(species => species.id === packet.fishId);
+        if (!fish) return;
+        this.recordCatch(fish, packet.weight, true);
+        this.celebrateCatch(fish, packet.weight.toFixed(1), packet.activeReel);
+    }
+
+    recordCatch(fish, weight, authoritative = false) {
         if (!this.catchLog[fish.id]) {
             this.catchLog[fish.id] = { count: 0, maxWeight: 0 };
         }
@@ -511,12 +312,12 @@ export class ZenFishingSystem {
         this.saveCatchLog();
 
         // Award Dev Coins & XP
-        if (window.openWorld3D?.addXp) {
+        if (!authoritative && window.openWorld3D?.addXp) {
             window.openWorld3D.addXp(Math.round(fish.value * 0.8), `Caught ${fish.name}`);
         }
 
         // Add caught fish to player's bag
-        if (window.playerInventory && typeof window.playerInventory.addItem === 'function') {
+        if (!authoritative && window.playerInventory?.addItem) {
             window.playerInventory.addItem({
                 id: fish.id,
                 name: fish.name,
@@ -549,7 +350,7 @@ export class ZenFishingSystem {
                 🎉 ${isVi ? 'ĐÃ CÂU ĐƯỢC' : 'CAUGHT'}: ${name}!
             </div>
             <div style="font-size: 12px; color: #cbd5e1;">
-                [${tier}] • ${weight} kg • +${fish.value} Dev Coins
+                [${tier}] • ${weight} kg
             </div>
             <div style="font-size: 11px; color: #94a3b8; font-style: italic; margin-top: 4px;">
                 "${isVi ? fish.descVi : fish.desc}"
@@ -645,7 +446,13 @@ export class ZenFishingSystem {
             }
         } else if (this.state === 'FLOATING') {
             this.stateTimer -= delta;
-            if (this.stateTimer <= 0) {
+            const now = Date.now();
+            if (this.serverCast && !this.serverCast.biteAt && now - this.serverCast.sentAt > 4000) {
+                this.onToast?.('The cast timed out. Try again.', 'warning');
+                this.cancelFishing();
+                return;
+            }
+            if (this.serverCast ? this.serverCast.biteAt && now + 1000 >= this.serverCast.biteAt : this.stateTimer <= 0) {
                 this.state = 'NIBBLE';
                 this.stateTimer = 1.0;
             }
@@ -653,7 +460,7 @@ export class ZenFishingSystem {
             this.stateTimer -= delta;
             // Bobber twitches down
             this.bobberMesh.position.y = this.targetWaterY - 0.04;
-            if (this.stateTimer <= 0) {
+            if (this.serverCast ? Date.now() >= this.serverCast.biteAt : this.stateTimer <= 0) {
                 this.state = 'BITE';
                 this.stateTimer = 2.4; // 2.4s bite window
                 this.biteWindowTimer = 1.8;
@@ -678,7 +485,7 @@ export class ZenFishingSystem {
             this.bobberMesh.position.y = this.targetWaterY - 0.08 + Math.sin(this.stateTimer * 20.0) * 0.03;
 
             // AFK auto-reel fallback if bite window expires
-            if (this.stateTimer <= 0) {
+            if (this.serverCast ? Date.now() >= this.serverCast.biteAt + 2400 : this.stateTimer <= 0) {
                 this.reelFish(false); // AFK catch!
             }
         } else if (this.state === 'REELING') {

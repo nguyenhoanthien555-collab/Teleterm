@@ -1,3 +1,6 @@
+import { HUB_DESKS, HUB_DESK, HUB_STOOLS, HUB_BAR, HUB_KIOSK, HUB_LOUNGE, CHERRY_GROVE_BENCH, hubPosition } from '../world/hub-layout.js';
+import { ALPINE_OVERLOOK, MAPLE_PONDSIDE } from '../world/landmark-layout.js';
+
 /**
  * INTERACTION FRAMEWORK & ANCHOR REGISTRY
  * Implements Section 31, 32, and 37 of TeleTerm Living Open World Master Spec v3.
@@ -15,158 +18,77 @@ export class InteractionManager {
     }
 
     initDefaultWorldAnchors() {
-        // 1. DEVELOPER HUB & CAFE SEATING & CODING DESKS
-        // Hub timber platform deck surface is calibrated at y = 0.387
+        for (const [index, desk] of HUB_DESKS.entries()) {
+            this.registerAnchor({
+                id: desk.id,
+                type: 'seat',
+                category: 'coding_desk',
+                labelKey: `anchor_hub_desk_${index + 1}`,
+                label: `Code at Hub Coding Desk #${index + 1}`,
+                position: hubPosition(desk.x, desk.z + HUB_DESK.chairZ),
+                rotationY: Math.PI,
+                interactionRadius: 1.8,
+                sitHeightOffset: HUB_DESK.seatY,
+                defaultAnim: 'SitTyping',
+                allowedAnims: ['SitTyping', 'SitThinking', 'SitCoffee', 'SitIdle'],
+                exitOffset: { x: 0, z: 0.65 }
+            });
+        }
+        for (const [index, stool] of HUB_STOOLS.entries()) {
+            this.registerAnchor({
+                id: stool.id,
+                type: 'seat',
+                category: 'cafe_stool',
+                labelKey: `anchor_hub_cafe_bar_${index + 1}`,
+                label: `Have a coffee at the caf? bar #${index + 1}`,
+                position: hubPosition(stool.x, stool.z),
+                rotationY: Math.PI / 2,
+                interactionRadius: 1.1,
+                sitHeightOffset: HUB_BAR.seatY,
+                isBarStool: true,
+                defaultAnim: 'SitCoffee',
+                allowedAnims: ['SitCoffee', 'SitRelaxed', 'SitIdle', 'SitReading'],
+                exitOffset: { x: -0.65, z: 0 }
+            });
+        }
+
         this.registerAnchor({
-            id: 'hub_desk_chair_1',
+            id: HUB_LOUNGE.id,
             type: 'seat',
-            category: 'coding_desk',
-            labelKey: 'anchor_hub_desk_1',
-            label: 'Code at Hub Coding Desk #1',
-            position: { x: 20.6, y: 1.04, z: -11.05 },
+            category: 'bench',
+            labelKey: 'anchor_hub_terrace_bench',
+            label: 'Sit at the Sakura terrace',
+            position: hubPosition(HUB_LOUNGE.x, HUB_LOUNGE.z),
             rotationY: Math.PI,
-            interactionRadius: 1.8,
-            sitHeightOffset: 0.44,
-            defaultAnim: 'SitTyping',
-            allowedAnims: ['SitTyping', 'SitThinking', 'SitCoffee', 'SitIdle'],
-            exitOffset: { x: 0, z: 0.65 }
+            interactionRadius: 1.25,
+            sitHeightOffset: HUB_LOUNGE.seatY,
+            capacity: 2,
+            seatHalfSpacing: HUB_LOUNGE.seatHalfSpacing,
+            defaultAnim: 'SitRelaxed',
+            allowedAnims: ['SitRelaxed', 'SitCoffee', 'SitReading', 'SitIdle']
         });
 
-        this.registerAnchor({
-            id: 'hub_desk_chair_2',
-            type: 'seat',
-            category: 'coding_desk',
-            labelKey: 'anchor_hub_desk_2',
-            label: 'Code at Hub Coding Desk #2',
-            position: { x: 23.2, y: 1.04, z: -11.05 },
-            rotationY: Math.PI,
-            interactionRadius: 1.8,
-            sitHeightOffset: 0.44,
-            defaultAnim: 'SitTyping',
-            allowedAnims: ['SitTyping', 'SitThinking', 'SitCoffee', 'SitIdle'],
-            exitOffset: { x: 0, z: 0.65 }
-        });
-
-        this.registerAnchor({
-            id: 'hub_desk_chair_3',
-            type: 'seat',
-            category: 'coding_desk',
-            labelKey: 'anchor_hub_desk_3',
-            label: 'Code at Hub Developer Desk #3',
-            position: { x: 18.2, y: 1.04, z: -12.25 },
-            rotationY: Math.PI + 0.2,
-            interactionRadius: 1.8,
-            sitHeightOffset: 0.44,
-            defaultAnim: 'SitTyping',
-            allowedAnims: ['SitTyping', 'SitThinking', 'SitCoffee', 'SitIdle'],
-            exitOffset: { x: 0.2, z: 0.65 }
-        });
-
-        this.registerAnchor({
-            id: 'hub_desk_chair_4',
-            type: 'seat',
-            category: 'coding_desk',
-            labelKey: 'anchor_hub_desk_4',
-            label: 'Code at Hub Coding Desk #4',
-            position: { x: 23.2, y: 1.04, z: -13.4 },
-            rotationY: Math.PI,
-            interactionRadius: 1.8,
-            sitHeightOffset: 0.44,
-            defaultAnim: 'SitTyping',
-            allowedAnims: ['SitTyping', 'SitThinking', 'SitCoffee', 'SitIdle'],
-            exitOffset: { x: 0, z: 0.65 }
-        });
-
-        // Elevated Bar Stools in front of the Cafe Counter
-        this.registerAnchor({
-            id: 'hub_cafe_lounge_chair',
-            type: 'seat',
-            category: 'cafe_stool',
-            labelKey: 'anchor_hub_cafe_bar_1',
-            label: 'Relax with coffee at the cafe bar #1',
-            position: { x: 24.4, y: 1.04, z: -10.6 },
-            rotationY: Math.PI * 0.5,
-            interactionRadius: 1.1,
-            sitHeightOffset: 0.62,
-            isBarStool: true,
-            defaultAnim: 'SitCoffee',
-            allowedAnims: ['SitCoffee', 'SitRelaxed', 'SitIdle', 'SitReading'],
-            exitOffset: { x: -0.65, z: 0 }
-        });
-
-        this.registerAnchor({
-            id: 'hub_cafe_lounge_chair_2',
-            type: 'seat',
-            category: 'cafe_stool',
-            labelKey: 'anchor_hub_cafe_bar_2',
-            label: 'Enjoy espresso at bar stool #2',
-            position: { x: 24.4, y: 1.04, z: -9.6 },
-            rotationY: Math.PI * 0.5,
-            interactionRadius: 1.1,
-            sitHeightOffset: 0.62,
-            isBarStool: true,
-            defaultAnim: 'SitCoffee',
-            allowedAnims: ['SitCoffee', 'SitRelaxed', 'SitIdle', 'SitReading'],
-            exitOffset: { x: -0.65, z: 0 }
-        });
-
-        this.registerAnchor({
-            id: 'hub_cafe_lounge_chair_3',
-            type: 'seat',
-            category: 'cafe_stool',
-            labelKey: 'anchor_hub_cafe_bar_3',
-            label: 'Enjoy specialty drink at bar stool #3',
-            position: { x: 24.4, y: 1.04, z: -8.6 },
-            rotationY: Math.PI * 0.5,
-            interactionRadius: 1.1,
-            sitHeightOffset: 0.62,
-            isBarStool: true,
-            defaultAnim: 'SitCoffee',
-            allowedAnims: ['SitCoffee', 'SitRelaxed', 'SitIdle', 'SitReading'],
-            exitOffset: { x: -0.65, z: 0 }
-        });
-
-        this.registerAnchor({
-            id: 'hub_cafe_lounge_chair_4',
-            type: 'seat',
-            category: 'cafe_stool',
-            labelKey: 'anchor_hub_cafe_bar_4',
-            label: 'Enjoy specialty drink at bar stool #4',
-            position: { x: 24.4, y: 1.04, z: -7.6 },
-            rotationY: Math.PI * 0.5,
-            interactionRadius: 1.1,
-            sitHeightOffset: 0.62,
-            isBarStool: true,
-            defaultAnim: 'SitCoffee',
-            allowedAnims: ['SitCoffee', 'SitRelaxed', 'SitIdle', 'SitReading'],
-            exitOffset: { x: -0.65, z: 0 }
-        });
-
-        // Dedicated Barista Workstation behind the Cafe Counter
         this.registerAnchor({
             id: 'hub_barista_spot',
             type: 'barista_station',
             category: 'standing',
             labelKey: 'anchor_hub_barista',
             label: 'Artisan Cafe Barista Station',
-            position: { x: 26.6, y: 1.04, z: -9.6 },
-            rotationY: -Math.PI * 0.5, // Faces West towards customers and counter
+            position: hubPosition(4.61, HUB_BAR.z),
+            rotationY: -Math.PI / 2,
             interactionRadius: 1.8,
             defaultAnim: 'Coffee',
             allowedAnims: ['Coffee', 'Thinking', 'Idle', 'Wave'],
             exitOffset: { x: 0, z: 0.5 }
         });
 
-        // Terminal Console Anchor: Positioned ergonomically IN FRONT OF the console pedestal
-        // at world (17.8, 1.04, -9.0), facing +Z towards the console at (17.8, -8.2).
-        // User stands firmly on the timber platform deck, hands reaching the angled console head.
         this.registerAnchor({
             id: 'hub_kiosk_terminal',
             type: 'terminal_kiosk',
             category: 'terminal',
             labelKey: 'anchor_hub_kiosk',
             label: 'Interact with Hologram Terminal Console',
-            position: { x: 17.8, y: 1.04, z: -9.0 },
+            position: hubPosition(HUB_KIOSK.x, HUB_KIOSK.z + HUB_KIOSK.approachZ),
             rotationY: 0,
             interactionRadius: 1.8,
             defaultAnim: 'Typing',
@@ -200,7 +122,7 @@ export class InteractionManager {
             labelKey: 'anchor_river_bench',
             label: 'Watch the gentle river flow',
             position: { x: 8.5, y: 0.240, z: 19.2 },
-            rotationY: -Math.PI * 0.65,
+            rotationY: -Math.PI * 0.22,
             interactionRadius: 2.0,
             sitHeightOffset: 0.44,
             defaultAnim: 'SitLookingAtView',
@@ -216,8 +138,8 @@ export class InteractionManager {
             capacity: 2,
             labelKey: 'anchor_cherry_bench',
             label: 'Rest on cherry grove hillside',
-            position: { x: 25.0, y: 1.15, z: -15.5 },
-            rotationY: -Math.PI * 0.45,
+            position: { x: CHERRY_GROVE_BENCH.x, y: 1.15, z: CHERRY_GROVE_BENCH.z },
+            rotationY: CHERRY_GROVE_BENCH.rotationY,
             interactionRadius: 2.2,
             sitHeightOffset: 0.44,
             defaultAnim: 'SitReading',
@@ -232,9 +154,9 @@ export class InteractionManager {
             category: 'bench',
             capacity: 2,
             labelKey: 'anchor_hilltop_bench',
-            label: 'Panoramic view of snowy mountains',
+            label: 'Watch the koi pond from the overlook',
             position: { x: 34.0, y: 4.58, z: -48.0 },
-            rotationY: -Math.PI * 0.85,
+            rotationY: ALPINE_OVERLOOK.benchYaw,
             interactionRadius: 2.2,
             sitHeightOffset: 0.44,
             defaultAnim: 'SitLookingAtView',
@@ -397,13 +319,13 @@ export class InteractionManager {
             capacity: 2,
             labelKey: 'anchor_maple_bench',
             label: 'Watch the bubbling stream in Maple Valley',
-            position: { x: 37.0, y: 1.35, z: -23.5 },
-            rotationY: -Math.PI * 0.65,
+            position: { x: MAPLE_PONDSIDE.bench.x, y: 0, z: MAPLE_PONDSIDE.bench.z },
+            rotationY: MAPLE_PONDSIDE.bench.rotationY,
             interactionRadius: 2.2,
             sitHeightOffset: 0.44,
             defaultAnim: 'SitLookingAtView',
             allowedAnims: ['SitLookingAtView', 'SitReading', 'SitRelaxed'],
-            exitOffset: { x: -0.6, z: 0.6 }
+            exitOffset: MAPLE_PONDSIDE.bench.exitOffset
         });
 
         // 11. ALPINE MOUNTAIN OVERLOOK OBSERVATION TELESCOPE
@@ -412,9 +334,9 @@ export class InteractionManager {
             type: 'telescope',
             category: 'telescope',
             labelKey: 'anchor_alpine_telescope',
-            label: 'Look through telescope at snowy alpine mountains',
-            position: { x: 32.4, y: 4.58, z: -47.8 },
-            rotationY: -Math.PI * 0.85,
+            label: 'Look through the telescope at the koi pond',
+            position: { x: ALPINE_OVERLOOK.telescope.x, y: 0, z: ALPINE_OVERLOOK.telescope.z },
+            rotationY: ALPINE_OVERLOOK.telescope.rotationY,
             interactionRadius: 2.0,
             defaultAnim: 'LookingAtView',
             allowedAnims: ['LookingAtView', 'Thinking', 'Idle'],
@@ -526,10 +448,8 @@ export class InteractionManager {
             };
         }
 
-        // Two distinct slots on long benches (1.4m span):
-        // Left slot: -0.35m lateral offset
-        // Right slot: +0.35m lateral offset
-        const lateralOffset = (slotIndex === 0) ? -0.35 : 0.35;
+        const halfSpacing = anchor.seatHalfSpacing ?? 0.35;
+        const lateralOffset = slotIndex === 0 ? -halfSpacing : halfSpacing;
         // Benches have backrest at local z = -0.22, with seat planks spanning z = -0.12 to +0.16.
         // Forward depth offset of +0.06m seats the sitter squarely on the planks with natural backrest clearance.
         const depthOffset = (anchor.category === 'bench') ? 0.06 : 0.0;

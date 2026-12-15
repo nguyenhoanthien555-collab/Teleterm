@@ -53,9 +53,11 @@ export class WeatherSystem {
         this.sunLight.shadow.camera.right = d;
         this.sunLight.shadow.camera.top = d;
         this.sunLight.shadow.camera.bottom = -d;
-        this.sunLight.shadow.bias = -0.00012; // Tuned for PCFSoftShadowMap
+        this.sunLight.shadow.bias = -0.00012;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
         this.sunLight.shadow.normalBias = 0.030; // Eliminates shadow acne on character and trees
         this.scene.add(this.sunLight);
+        this.sunLight.target.userData.isDynamic = true;
         this.scene.add(this.sunLight.target);
     }
 

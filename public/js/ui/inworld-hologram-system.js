@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HOLOGRAM_KEYBOARD } from './hologram-layout.js';
 
 /**
  * IN-WORLD 3D MINI HOLOGRAPHIC WINDOWS & CYBERNETIC PROJECTION SYSTEM
@@ -122,6 +123,8 @@ export class HoloWindow3D {
         });
 
         this.screenMesh = new THREE.Mesh(screenGeo, screenMat);
+        this.screenMesh.position.set(0, 1.42, -0.61);
+        this.screenMesh.rotation.x = -0.10;
         this.group.add(this.screenMesh);
 
         // 2. Cyber Emissive Wireframe Border Frame
@@ -133,11 +136,14 @@ export class HoloWindow3D {
             opacity: 0.85
         });
         this.frameMesh = new THREE.LineSegments(frameGeo, frameMat);
+        this.frameMesh.position.copy(this.screenMesh.position);
+        this.frameMesh.rotation.copy(this.screenMesh.rotation);
         this.group.add(this.frameMesh);
 
         // 3. Laser Projection Virtual Keyboard Plane
-        const kbGeo = new THREE.PlaneGeometry(0.52, 0.26, 8, 4);
-        kbGeo.rotateX(-Math.PI * 0.42); // Angled flat beneath hands
+        const keyboard = HOLOGRAM_KEYBOARD;
+        const kbGeo = new THREE.PlaneGeometry(keyboard.width, keyboard.depth);
+        kbGeo.rotateX(-Math.PI / 2);
 
         // Procedural Keyboard Canvas
         const kbCanvas = document.createElement('canvas');
@@ -146,7 +152,7 @@ export class HoloWindow3D {
         const kbCtx = kbCanvas.getContext('2d');
         kbCtx.fillStyle = 'rgba(0,0,0,0.4)';
         kbCtx.fillRect(0, 0, 256, 128);
-        kbCtx.strokeStyle = this.theme.primary;
+        kbCtx.strokeStyle = '#8ae9d8';
         kbCtx.lineWidth = 1.5;
 
         // Key grid outline
@@ -165,12 +171,13 @@ export class HoloWindow3D {
         });
 
         this.keyboardMesh = new THREE.Mesh(kbGeo, kbMat);
-        this.keyboardMesh.position.set(0, -0.30, 0.14);
+        this.keyboardMesh.position.set(0, keyboard.y, -keyboard.z);
         this.group.add(this.keyboardMesh);
 
         // 4. Subtle Cyber Neon Glow Light
         this.glowLight = new THREE.PointLight(this.theme.hexColor, 0.65, 2.2);
-        this.glowLight.position.set(0, 0, 0.1);
+        this.glowLight.position.copy(this.screenMesh.position);
+        this.glowLight.position.z += 0.10;
         this.group.add(this.glowLight);
 
         this.renderCanvas();
@@ -326,27 +333,14 @@ export class HoloWindow3D {
         this.dirty = false;
     }
 
-    update(delta, time) {
-        if (!this.visible || !this.avatar) return;
+    update(delta, enabled) {
+        this.group.visible = this.visible && enabled && Boolean(this.avatar);
+        if (!this.group.visible) return;
 
-        // 1. Position hologram in front of avatar chest
-        // Avatar Forward Vector: derived from avatar rotation
-        const forward = new THREE.Vector3(0, 0, 1);
-        forward.applyQuaternion(this.avatar.quaternion);
-        forward.y = 0;
-        forward.normalize();
-
-        // Chest elevation + gentle floating bobbing
-        const bob = Math.sin(time * 2.4) * 0.015;
-        const targetPos = new THREE.Vector3()
-            .copy(this.avatar.position)
-            .addScaledVector(forward, 0.68);
-        targetPos.y += 1.32 + bob;
-
-        this.group.position.copy(targetPos);
-        // Face same direction as avatar with slight 12-deg backward tilt
-        this.group.quaternion.copy(this.avatar.quaternion);
-        this.group.rotateX(0.18);
+        this.avatar.getWorldPosition(this.group.position);
+        this.avatar.getWorldQuaternion(this.group.quaternion);
+        this.group.rotateY(Math.PI);
+        this.keyboardMesh.visible = (this.retargeter?.hologramTypingWeight ?? 0) > 0.35;
 
         // 2. Handle Cursor Blink & Glitch Timers
         this.cursorBlinkTimer += delta;
@@ -394,6 +388,7 @@ export class InWorldHologramSystem {
         this.remoteHolos = new Map(); // playerId -> HoloWindow3D
         this.currentTool = 'NONE';
         this.avatarModel = null;
+        this.enabled = true;
 
         this.initEventListeners();
     }
@@ -404,6 +399,10 @@ export class InWorldHologramSystem {
             this.localHolo = new HoloWindow3D(this.avatarModel, { isLocal: true });
             this.scene.add(this.localHolo.group);
         }
+    }
+
+    setEnabled(enabled) {
+        this.enabled = enabled;
     }
 
     initEventListeners() {
@@ -475,15 +474,14 @@ export class InWorldHologramSystem {
         }
     }
 
-    update(delta) {
-        const time = performance.now() * 0.001;
-
+    update(delta, localRetargeter) {
         if (this.localHolo) {
-            this.localHolo.update(delta, time);
+            this.localHolo.retargeter = localRetargeter;
+            this.localHolo.update(delta, this.enabled);
         }
 
         this.remoteHolos.forEach((holo) => {
-            holo.update(delta, time);
+            holo.update(delta, this.enabled);
         });
     }
 }

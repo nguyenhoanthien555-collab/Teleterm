@@ -1,26 +1,48 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { isOnHubDeck, isOnHubStairs } from './hub-layout.js';
+import { isInVillageCourt, isOnRiverBridge, riverCenterZ, RIVER_HALF_WIDTH, TEA_PAVILION, ZEN_POND, ONSEN_POOL, mapleStreamX } from './landmark-layout.js';
 
 /**
  * VEGETATION SYSTEM (CỎ & HOA ĐỒNG NỘI NHẬT BẢN)
  * Delicate Nanohana Wildflowers, White Daisies & Organic Grass Clusters (No cone spikes!)
  */
 export class VegetationSystem {
-    constructor(scene, terrainSystem, pathCurve) {
+    constructor(scene, terrainSystem, path) {
         this.scene = scene;
         this.terrainSystem = terrainSystem;
-        this.pathCurve = pathCurve;
+        this.path = path;
         this.grassMesh = null;
         this.yellowFlowerMesh = null;
         this.whiteFlowerMesh = null;
         this.time = 0;
     }
 
+    verge() {
+        const curve = this.routes[Math.floor(Math.random() * this.routes.length)];
+        const t = Math.random();
+        const p = curve.getPointAt(t);
+        const normal = curve.getTangentAt(t);
+        const offset = (Math.random() > 0.5 ? 1 : -1) * (1.15 + Math.random() ** 2 * 1.95);
+        return { x: p.x - normal.z * offset, z: p.z + normal.x * offset };
+    }
+
+    clear(x, z) {
+        if (z > 48 || Math.abs(z - riverCenterZ(x)) < RIVER_HALF_WIDTH + 0.3 ||
+            (z > -8 && z < 18 && x < -11) || (z < -14 && z > -50 && Math.abs(x - mapleStreamX(z)) < 1.4) ||
+            isOnHubDeck(x, z, 0.25) || isOnHubStairs(x, z) || isInVillageCourt(x, z) ||
+            isOnRiverBridge(x, z) || this.path.distanceToEdge(x, z) < 0.1) return false;
+        if (Math.abs(x - TEA_PAVILION.x) < 3 && Math.abs(z - TEA_PAVILION.z) < 3) return false;
+        return [ZEN_POND, ONSEN_POOL].every(p =>
+            ((x - p.x) / (p.radiusX + 0.7)) ** 2 + ((z - p.z) / (p.radiusZ + 0.7)) ** 2 > 1);
+    }
+
     build() {
-        if (!this.pathCurve) return;
+        if (!this.path?.pathCurve) return;
+        this.routes = [this.path.pathCurve, this.path.pathCurve, ...this.path.branchCurves];
 
         // 1. DELICATE WILDFLOWERS (Nanohana & Daisies)
         // Scaled realistically: tiny, subtle floral accents (Radius 0.018m)
-        const flowerGeo = new THREE.SphereGeometry(0.018, 4, 4);
+        const flowerGeo = new THREE.SphereGeometry(0.032, 5, 3);
 
         // Standard materials so flowers receive soft sunlight & ambient bounce (No neon LED glow!)
         const yellowMat = new THREE.MeshStandardMaterial({
@@ -34,7 +56,7 @@ export class VegetationSystem {
             metalness: 0.02
         });
 
-        const fCount = 260;
+        const fCount = 1200;
         this.yellowFlowerMesh = new THREE.InstancedMesh(flowerGeo, yellowMat, fCount);
         this.whiteFlowerMesh = new THREE.InstancedMesh(flowerGeo, whiteMat, Math.floor(fCount * 0.45));
 
@@ -43,20 +65,8 @@ export class VegetationSystem {
         let wIdx = 0;
 
         for (let i = 0; i < fCount; i++) {
-            const t = Math.random();
-            const pt = this.pathCurve.getPoint(t);
-            const side = Math.random() > 0.5 ? 1 : -1;
-            // Distribute strictly along road shoulders and canal banks (outside path width)
-            const offset = side * (1.45 + Math.random() * 1.6);
-
-            let fx = pt.x + offset;
-            let fz = pt.z + (Math.random() - 0.5) * 1.2;
-
-            // Strict Agricultural Protection: Never spawn wild meadow flowers inside flooded rice country
-            if (fx < 0.25 && fz > -36.0 && fz < 16.0) {
-                fx = Math.abs(fx) + 1.85; // Shift to East road shoulder
-            }
-
+            const { x: fx, z: fz } = this.verge();
+            if (!this.clear(fx, fz)) continue;
             const ty = this.terrainSystem.getTerrainHeight(fx, fz);
             const fy = ty + 0.03 + Math.random() * 0.05;
             const scale = 0.65 + Math.random() * 0.5;
@@ -75,6 +85,8 @@ export class VegetationSystem {
             }
         }
 
+        this.yellowFlowerMesh.count = yIdx;
+        this.whiteFlowerMesh.count = wIdx;
         this.yellowFlowerMesh.instanceMatrix.needsUpdate = true;
         this.whiteFlowerMesh.instanceMatrix.needsUpdate = true;
         this.yellowFlowerMesh.receiveShadow = true;
@@ -96,48 +108,37 @@ export class VegetationSystem {
             // Blade 1 (tapered to fine tip)
             -bladeW, 0, 0,
              bladeW, 0, 0,
-             0, bladeH, 0.02,
+             -0.055, bladeH, 0.02,
             // Blade 2 (angled ~70 degrees, tapered to tip)
              0, 0, -bladeW,
              0, 0,  bladeW,
-             0.02, bladeH, 0
+             0.04, bladeH * 0.86, 0.043
         ]);
 
         bladeGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
         bladeGeo.computeVertexNormals();
 
         const grassMat = new THREE.MeshStandardMaterial({
-            color: 0x6ea72d, // Vibrant spring pasture green harmonious with watercolor meadow
+            color: 0x83ab59, // Vibrant spring pasture green harmonious with watercolor meadow
             roughness: 0.72,
             metalness: 0.02,
             side: THREE.DoubleSide
         });
 
-        const gCount = 1200;
+        const gCount = 7800;
         this.grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, gCount);
         const dummy = new THREE.Object3D();
 
         let gIdx = 0;
         for (let i = 0; i < gCount; i++) {
             let gx, gz;
-            if (i < 700) {
-                // Along path shoulders and road margins
-                const t = Math.random();
-                const pt = this.pathCurve.getPoint(t);
-                const side = Math.random() > 0.5 ? 1 : -1;
-                const offset = side * (1.3 + Math.random() * 2.5);
-                gx = pt.x + offset;
-                gz = pt.z + (Math.random() - 0.5) * 1.8;
-
-                // Strict Agricultural Protection: Never spawn wild lawn grass tufts in flooded paddies
-                if (gx < 0.25 && gz > -36.0 && gz < 16.0) {
-                    gx = Math.abs(gx) + 1.85; // Shift to East road verge
-                }
+            if (i < 6200) {
+                ({ x: gx, z: gz } = this.verge());
             } else {
-                // Naturally scattered on rolling Eastern Cherry Hills (x: 12 to 34, z: -10 to -45)
-                gx = 12.0 + Math.random() * 22.0;
-                gz = -10.0 - Math.random() * 35.0;
+                gx = 12 + Math.random() * 22;
+                gz = -10 - Math.random() * 35;
             }
+            if (!this.clear(gx, gz)) continue;
             const gy = this.terrainSystem.getTerrainHeight(gx, gz);
             const scale = 0.75 + Math.random() * 0.55;
 
@@ -149,6 +150,7 @@ export class VegetationSystem {
             this.grassMesh.setMatrixAt(gIdx++, dummy.matrix);
         }
 
+        this.grassMesh.count = gIdx;
         this.grassMesh.instanceMatrix.needsUpdate = true;
         this.grassMesh.receiveShadow = true;
         this.scene.add(this.grassMesh);

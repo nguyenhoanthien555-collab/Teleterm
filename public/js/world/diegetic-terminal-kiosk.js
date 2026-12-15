@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { spatialAudioZoneManager } from './spatial-audio-zone-manager.js';
+import { HUB_KIOSK, hubPosition } from './hub-layout.js';
 
 /**
  * TELETERM 3D — DIEGETIC TERMINAL KIOSK SYSTEM
- * Physical in-world interactive cybernetic terminal screen located at Developer Hub (21, 1.25, -11).
+ * Physical terminal screen and guest-accessible checks at the Developer Hub.
  * Features:
  * - 3D physical console kiosk with glowing neon trims
  * - Dynamic CanvasTexture rendering 1024x640 terminal screen
@@ -13,15 +15,15 @@ import { spatialAudioZoneManager } from './spatial-audio-zone-manager.js';
  * - Integrated terminal shell (help, status, time, clear, neofetch, matrix, echo)
  */
 export class DiegeticTerminalKiosk {
-    constructor(scene, camera) {
+    constructor(scene, camera, liveTexture = null) {
         this.scene = scene;
         this.camera = camera;
-        // Positioned at dedicated Hub Kiosk pedestal (17.8, 1.04, -8.2)
-        this.kioskPos = new THREE.Vector3(17.8, 1.04, -8.2);
-        this.screenPos = new THREE.Vector3(17.8, 1.04 + 1.25, -8.2);
+        const { x, y, z } = hubPosition(HUB_KIOSK.x, HUB_KIOSK.z);
+        this.kioskPos = new THREE.Vector3(x, y, z);
+        this.screenPos = new THREE.Vector3(x, y + 1.37, z - 0.08);
+        this.liveTexture = liveTexture;
 
         this.isFocused = false;
-        this.isNear = false;
         this.cursorBlink = 0;
         this.isCursorVisible = true;
         this.isDirty = true;
@@ -34,14 +36,14 @@ export class DiegeticTerminalKiosk {
             '   TELETERM // DIEGETIC WORKSTATION KIOSK v2.5      ',
             '====================================================',
             ' [SYSTEM] All sub-systems operational: WebGL2, Audio3D',
-            ' [SYSTEM] Spatial PannerNode linked to Kiosk (17.8, -8.2)',
+            ' [SYSTEM] Spatial audio linked to the Hub Kiosk',
             ' Gõ "help" để xem danh sách lệnh, phím [Esc] để thoát.',
             '----------------------------------------------------'
         ];
 
         this.group = new THREE.Group();
+        this.group.name = 'HubTerminalKiosk';
         this.group.position.copy(this.kioskPos);
-        this.group.rotation.y = Math.PI; // Face user standing at Z = -9.0
 
         this.initCanvasTexture();
         this.buildPhysicalKiosk();
@@ -57,6 +59,7 @@ export class DiegeticTerminalKiosk {
         this.ctx = this.canvas.getContext('2d');
 
         this.screenTexture = new THREE.CanvasTexture(this.canvas);
+        this.screenTexture.colorSpace = THREE.SRGBColorSpace;
         this.screenTexture.minFilter = THREE.LinearFilter;
         this.screenTexture.magFilter = THREE.LinearFilter;
         this.screenTexture.generateMipmaps = false;
@@ -65,103 +68,37 @@ export class DiegeticTerminalKiosk {
     }
 
     buildPhysicalKiosk() {
-        // 1. Pedestal Base - Warm Charcoal / Bronze Metal
-        const baseGeo = new THREE.CylinderGeometry(0.55, 0.7, 0.15, 8);
-        const baseMat = new THREE.MeshStandardMaterial({
-            color: 0x21201d,
-            roughness: 0.6,
-            metalness: 0.5
-        });
-        const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-        baseMesh.position.y = 0.075;
-        this.group.add(baseMesh);
-
-        // 2. Central Stand - Warm Obsidian
-        const standGeo = new THREE.BoxGeometry(0.35, 1.05, 0.25);
-        const standMat = new THREE.MeshStandardMaterial({
-            color: 0x18181a,
-            roughness: 0.5,
-            metalness: 0.4
-        });
-        const standMesh = new THREE.Mesh(standGeo, standMat);
-        standMesh.position.y = 0.65;
-        this.group.add(standMesh);
-
-        // Stand glowing warm terracotta ribs (Claude.ai accent)
-        const ribGeo = new THREE.BoxGeometry(0.37, 0.04, 0.27);
-        const ribMat = new THREE.MeshStandardMaterial({
-            color: 0xda7756,
-            emissive: 0xda7756,
-            emissiveIntensity: 0.5,
-            roughness: 0.3
-        });
-        for (let i = 0; i < 3; i++) {
-            const rib = new THREE.Mesh(ribGeo, ribMat);
-            rib.position.y = 0.35 + i * 0.3;
-            this.group.add(rib);
-        }
-
-        // 3. Console Screen Backing Frame
-        const frameGeo = new THREE.BoxGeometry(1.48, 0.98, 0.06);
-        const frameMat = new THREE.MeshStandardMaterial({
-            color: 0x141312,
-            roughness: 0.4,
-            metalness: 0.6
-        });
-        this.frameMesh = new THREE.Mesh(frameGeo, frameMat);
-        this.frameMesh.position.set(0, 1.25, 0.05);
-        this.frameMesh.rotation.x = -0.22; // subtle backward tilt
-        this.group.add(this.frameMesh);
-
-        // 4. Interactive Display Screen (Front Plane)
-        const screenGeo = new THREE.PlaneGeometry(1.4, 0.9);
-        this.screenMat = new THREE.MeshBasicMaterial({
-            map: this.screenTexture,
-            transparent: true,
-            opacity: 0.98
-        });
-        this.screenMesh = new THREE.Mesh(screenGeo, this.screenMat);
-        this.screenMesh.position.set(0, 1.25, 0.082);
-        this.screenMesh.rotation.x = -0.22;
-        this.screenMesh.userData = { isDiegeticTerminal: true };
+        const enamel = new THREE.MeshStandardMaterial({ color: 0x355d55, roughness: 0.6 });
+        const metal = new THREE.MeshStandardMaterial({ color: 0x303b3f, roughness: 0.54, metalness: 0.36 });
+        const brass = new THREE.MeshStandardMaterial({ color: 0xc5a067, roughness: 0.46, metalness: 0.35 });
+        const box = (width, height, depth, y, z, material, x = 0) => {
+            const mesh = new THREE.Mesh(new RoundedBoxGeometry(width, height, depth, 1, 0.022), material);
+            mesh.position.set(x, y, z);
+            mesh.receiveShadow = true;
+            this.group.add(mesh);
+            return mesh;
+        };
+        box(HUB_KIOSK.width, 0.115, HUB_KIOSK.depth, 0.0575, 0, metal);
+        box(0.45, 1.12, 0.34, 0.66, 0.045, enamel).castShadow = true;
+        box(0.27, 0.63, 0.038, 0.48, -0.13, metal);
+        for (const x of [-0.145, 0.145]) box(0.022, 0.63, 0.02, 0.48, -0.155, brass, x);
+        box(1.00, 0.64, 0.105, 1.37, 0.012, metal).rotation.x = 0.20;
+        this.screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.91, 0.55), new THREE.MeshBasicMaterial({ map: this.screenTexture }));
+        this.screenMesh.position.set(0, 1.37, -0.046);
+        this.screenMesh.rotation.set(0.20, Math.PI, 0, 'XYZ');
+        this.screenMesh.userData.isDiegeticTerminal = true;
         this.group.add(this.screenMesh);
 
-        // 5. Laser Projection Keyboard Plate - Warm Terracotta Amber
-        const kbGeo = new THREE.PlaneGeometry(0.75, 0.35);
-        const kbMat = new THREE.MeshBasicMaterial({
-            color: 0xda7756,
-            transparent: true,
-            opacity: 0.28,
-            side: THREE.DoubleSide
-        });
-        const kbMesh = new THREE.Mesh(kbGeo, kbMat);
-        kbMesh.position.set(0, 0.88, 0.42);
-        kbMesh.rotation.x = Math.PI * 0.45;
-        this.group.add(kbMesh);
+        box(0.71, 0.08, 0.38, 0.89, -0.178, metal);
+        box(0.615, 0.02, 0.24, 0.937, -0.227, brass);
+        if (this.liveTexture) {
+            const readout = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.19), new THREE.MeshBasicMaterial({ map: this.liveTexture }));
+            readout.name = 'hub_kiosk_holoscreen';
+            readout.position.set(0, 1.021, -0.15);
+            readout.rotation.set(-0.15, Math.PI, 0, 'XYZ');
+            this.group.add(readout);
+        }
 
-        // 6. Proximity Prompt Floating Banner - Claude Warm Card
-        const bannerCanvas = document.createElement('canvas');
-        bannerCanvas.width = 512;
-        bannerCanvas.height = 128;
-        const bCtx = bannerCanvas.getContext('2d');
-        bCtx.fillStyle = 'rgba(24, 24, 26, 0.94)';
-        bCtx.roundRect(16, 16, 480, 96, 16);
-        bCtx.fill();
-        bCtx.lineWidth = 3;
-        bCtx.strokeStyle = 'rgba(0, 240, 255, 0.85)';
-        bCtx.stroke();
-
-        bCtx.fillStyle = '#00f0ff';
-        bCtx.font = 'bold 36px "Segoe UI", system-ui, sans-serif';
-        bCtx.textAlign = 'center';
-        bCtx.fillText('⌨️ [E] MỞ TERMINAL KIOSK', 256, 75);
-
-        const bannerTex = new THREE.CanvasTexture(bannerCanvas);
-        const bannerMat = new THREE.SpriteMaterial({ map: bannerTex, transparent: true, opacity: 0 });
-        this.promptSprite = new THREE.Sprite(bannerMat);
-        this.promptSprite.position.set(0, 2.0, 0);
-        this.promptSprite.scale.set(1.5, 0.4, 1.0);
-        this.group.add(this.promptSprite);
     }
 
     renderCanvas() {
@@ -231,28 +168,21 @@ export class DiegeticTerminalKiosk {
 
     initInteractionHandlers() {
         this.boundKeydown = (e) => this.handleKeydown(e);
-        window.addEventListener('keydown', this.boundKeydown);
+        window.addEventListener('keydown', this.boundKeydown, true);
     }
 
     handleKeydown(e) {
-        // [E] Toggle interaction when standing near
-        if (e.key === 'e' || e.key === 'E') {
-            if (this.isNear && !this.isFocused) {
-                e.preventDefault();
-                this.setFocus(true);
-                return;
-            }
-        }
-
         if (!this.isFocused) return;
-
-        // Prevent movement / hotkeys from firing while typing in Kiosk
-        e.stopPropagation();
+        e.stopImmediatePropagation();
 
         if (e.key === 'Escape') {
+            e.preventDefault();
             this.setFocus(false);
             return;
         }
+        if (e.key === 'Tab' || (e.target.closest?.('button') && ['Enter', ' '].includes(e.key))) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
 
         // Trigger 3D Spatial Keystroke Audio
         spatialAudioZoneManager.playPositionalKeystroke(this.screenPos);
@@ -314,6 +244,8 @@ export class DiegeticTerminalKiosk {
                 this.lines.push('   help       - Hiển thị bảng trợ giúp này');
                 this.lines.push('   status     - Kiểm tra trạng thái hệ thống và 3D Audio');
                 this.lines.push('   time       - Hiển thị thời gian và chu kỳ ngày đêm');
+                this.lines.push('   version    - Kiểm tra phiên bản game');
+                this.lines.push('   diagnostics - Kiểm tra thế giới');
                 this.lines.push('   clear      - Xóa sạch màn hình');
                 this.lines.push('   neofetch   - Hiển thị thông số cấu hình TeleTerm 3D');
                 this.lines.push('   matrix     - Kích hoạt hiệu ứng ma trận ký tự xanh');
@@ -321,23 +253,32 @@ export class DiegeticTerminalKiosk {
                 this.lines.push('   exit       - Thoát chế độ Kiosk');
                 break;
 
-            case 'status':
-                this.lines.push(' [OK] WebGL2 Pipeline: 60 FPS Stable');
-                this.lines.push(' [OK] Spatial Audio 3D: PannerNode Active at (21, 1.25, -11)');
+            case 'version':
+                void this.runCheck('version');
+                break;
+
+            case 'diagnostics':
+                void this.runCheck('diagnostics');
+                break;
+
+            case 'status': {
+                const fps = window.openWorld3D?.performanceManager?.avgFps;
+                this.lines.push(Number.isFinite(fps) ? ` [OK] WebGL2: ${Math.round(fps)} FPS trung bình` : ' [OK] WebGL2 Pipeline');
+                this.lines.push(' [OK] Spatial Audio 3D: Hub Kiosk');
                 this.lines.push(` [OK] Zone Biome: ${spatialAudioZoneManager.getActiveZone()}`);
                 this.lines.push(' [OK] IndexedDB Persistence: TeleTerm3D_DB Connected');
                 break;
+            }
 
-            case 'time':
-                if (window.dayNightCycle) {
-                    const h = Math.floor(window.dayNightCycle.timeOfDay);
-                    const m = Math.floor((window.dayNightCycle.timeOfDay % 1) * 60);
-                    const phase = window.dayNightCycle.getCurrentPhase();
-                    this.lines.push(` [TIME] ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} - Pha: ${phase.name}`);
+            case 'time': {
+                const cycle = window.dayNightCycleSystem;
+                if (cycle) {
+                    this.lines.push(` [TIME] ${cycle.getTimeString()} - Pha: ${cycle.getCurrentPhase().name}`);
                 } else {
                     this.lines.push(` [TIME] ${new Date().toLocaleTimeString()}`);
                 }
                 break;
+            }
 
             case 'clear':
                 this.lines = [];
@@ -371,29 +312,126 @@ export class DiegeticTerminalKiosk {
     }
 
     setFocus(focused) {
+        if (this.isFocused === focused) return;
         this.isFocused = focused;
         this.isDirty = true;
         this.renderCanvas();
 
-        if (window.openWorld3D) {
-            window.openWorld3D.isTypingInDiegeticKiosk = focused;
+        const world = window.openWorld3D;
+        if (world) {
+            world.isTypingInDiegeticKiosk = focused;
+            world.clearPlayerInput();
+            world.checkInteractions(focused);
+        }
+        if (focused) {
+            const panel = this.panel || this.createPanel();
+            this.updatePanelLanguage();
+            this.panelResult.textContent = '';
+            panel.showModal();
+            this.panelHeading.focus();
+        } else {
+            this.panel?.close();
+            world?.canvas.focus({ preventScroll: true });
         }
     }
 
-    update(delta, playerPos) {
-        if (!playerPos) return;
+    createPanel() {
+        const panel = document.createElement('dialog');
+        panel.className = 'hub-kiosk-panel';
+        panel.setAttribute('aria-labelledby', 'hub-kiosk-heading');
+        panel.innerHTML = `
+            <header class="hub-kiosk-header">
+                <h2 id="hub-kiosk-heading" tabindex="-1"></h2>
+                <button type="button" data-action="close"></button>
+            </header>
+            <div class="hub-kiosk-actions">
+                <button type="button" data-action="version"></button>
+                <button type="button" data-action="diagnostics"></button>
+            </div>
+            <p class="hub-kiosk-result" role="status"></p>`;
+        this.panelHeading = panel.querySelector('h2');
+        this.panelResult = panel.querySelector('[role="status"]');
+        this.panelActions = panel.querySelector('.hub-kiosk-actions');
+        panel.addEventListener('click', event => {
+            const action = event.target.closest('button')?.dataset.action;
+            if (action === 'close') this.setFocus(false);
+            if (action === 'version' || action === 'diagnostics') void this.runCheck(action);
+        });
+        panel.addEventListener('cancel', event => {
+            event.preventDefault();
+            this.setFocus(false);
+        });
+        document.body.append(panel);
+        this.panel = panel;
+        return panel;
+    }
 
-        // Proximity check (3.0m radius)
-        const dx = playerPos.x - this.screenPos.x;
-        const dz = playerPos.z - this.screenPos.z;
-        const dist = Math.hypot(dx, dz);
+    get isVietnamese() {
+        return window.questManager?.getLang() === 'vi';
+    }
 
-        this.isNear = (dist < 3.2);
+    updatePanelLanguage() {
+        const vi = this.isVietnamese;
+        this.panelHeading.textContent = vi ? 'Trạm thông tin Developer Hub' : 'Developer Hub Kiosk';
+        this.panel.querySelector('[data-action="close"]').textContent = vi ? 'Đóng' : 'Close';
+        this.panel.querySelector('[data-action="version"]').textContent = vi ? 'Kiểm tra phiên bản' : 'Check version';
+        this.panel.querySelector('[data-action="diagnostics"]').textContent = vi ? 'Kiểm tra thế giới' : 'Run world check';
+    }
 
-        // Smoothly fade prompt sprite
-        const targetOpacity = (this.isNear && !this.isFocused) ? 0.95 : 0.0;
-        this.promptSprite.material.opacity += (targetOpacity - this.promptSprite.material.opacity) * (1 - Math.exp(-delta * 8));
+    async runCheck(action) {
+        if (this.checkInProgress) return;
+        this.checkInProgress = true;
+        this.panelActions.setAttribute('aria-busy', 'true');
+        const vi = this.isVietnamese;
+        const showResult = message => {
+            this.panelResult.textContent = message;
+            this.lines.push(' ' + message);
+            this.isDirty = true;
+        };
+        this.panelResult.textContent = vi ? 'Đang kiểm tra…' : 'Checking…';
 
+        try {
+            const world = window.openWorld3D;
+            const response = await fetch('/api/version', { signal: AbortSignal.timeout(6000) });
+            if (!response.ok) throw new Error('version_unavailable');
+            const release = await response.json();
+            if (typeof release.version !== 'string') throw new Error('version_unavailable');
+
+            const isVersion = action === 'version';
+            if (!isVersion) {
+                const position = world?.player?.position;
+                const gl = world?.renderer?.getContext();
+                if (!position || !gl || gl.isContextLost() || !world.collisionSystem ||
+                    !Number.isFinite(world.getTerrainHeight(position.x, position.z))) {
+                    showResult(vi ? 'Không đọc được đồ họa hoặc địa hình. Hãy thử lại.' : 'Rendering or terrain check failed. Try again.');
+                    return;
+                }
+            }
+
+            const objectiveType = isVersion ? 'inspect_hub_kiosk' : 'run_world_diagnostics';
+            const quests = world?.questManager;
+            const wasObjective = quests?.quests.some(quest => quest.isActive && quest.currentStep?.type === objectiveType);
+            const event = await quests?.recordEvent(objectiveType);
+            const completed = event?.completedSteps?.length > 0;
+            let message = isVersion
+                ? `TeleTerm ${release.version}`
+                : (vi ? 'Kết nối, đồ họa và địa hình hoạt động.' : 'Connection, rendering and terrain passed.');
+            if (completed) {
+                message += vi ? ' Đã ghi nhận nhiệm vụ.' : ' Objective completed.';
+            } else if (wasObjective || !event?.success) {
+                message += vi ? ' Chưa ghi nhận tiến độ. Hãy thử lại khi đứng cạnh trạm.' :
+                    ' Progress could not be saved. Try again beside the kiosk.';
+            }
+            showResult(message);
+        } catch (error) {
+            showResult(vi ? 'Không kết nối được máy chủ game. Hãy thử lại.' : 'The game server did not respond. Try again.');
+        } finally {
+            this.checkInProgress = false;
+            this.panelActions.removeAttribute('aria-busy');
+        }
+    }
+
+    update(delta) {
         // Blink cursor when focused
         if (this.isFocused) {
             this.cursorBlink += delta;
@@ -410,8 +448,10 @@ export class DiegeticTerminalKiosk {
     }
 
     dispose() {
+        this.setFocus(false);
+        this.panel?.remove();
         if (this.boundKeydown) {
-            window.removeEventListener('keydown', this.boundKeydown);
+            window.removeEventListener('keydown', this.boundKeydown, true);
         }
         if (this.screenTexture) this.screenTexture.dispose();
         if (this.group) this.scene.remove(this.group);

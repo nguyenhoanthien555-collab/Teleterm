@@ -1,3 +1,55 @@
+import { HUB_DECK, isOnHubDeck } from '../world/hub-layout.js';
+import { ZEN_POND } from '../world/landmark-layout.js';
+
+const pondEdge = 1.14;
+const pondWaypoints = Array.from({ length: 10 }, (_, i) => {
+    const angle = i * Math.PI / 5;
+    return { x: ZEN_POND.x + Math.cos(angle) * ZEN_POND.radiusX * 1.30,
+        z: ZEN_POND.z + Math.sin(angle) * ZEN_POND.radiusZ * 1.30 };
+});
+
+function pondDistance(x, z) {
+    return Math.hypot((x - ZEN_POND.x) / ZEN_POND.radiusX, (z - ZEN_POND.z) / ZEN_POND.radiusZ);
+}
+
+function crossesPond(start, end) {
+    const x = (start.x - ZEN_POND.x) / ZEN_POND.radiusX;
+    const z = (start.z - ZEN_POND.z) / ZEN_POND.radiusZ;
+    const dx = (end.x - start.x) / ZEN_POND.radiusX;
+    const dz = (end.z - start.z) / ZEN_POND.radiusZ;
+    const lengthSquared = dx * dx + dz * dz;
+    const t = lengthSquared ? Math.max(0, Math.min(1, -(x * dx + z * dz) / lengthSquared)) : 0;
+    const clearance = Math.min(pondEdge, pondDistance(start.x, start.z), pondDistance(end.x, end.z));
+    return Math.hypot(x + dx * t, z + dz * t) + 1e-6 < clearance;
+}
+
+function routeAroundPond(start, end) {
+    if (!crossesPond(start, end)) return [end];
+    const points = [start, end, ...pondWaypoints];
+    const costs = points.map((_, i) => i === 0 ? 0 : Infinity);
+    const previous = Array(points.length).fill(-1);
+    const visited = new Set();
+    while (visited.size < points.length) {
+        let best = -1;
+        for (let i = 0; i < points.length; i++) {
+            if (!visited.has(i) && costs[i] < (best < 0 ? Infinity : costs[best])) best = i;
+        }
+        if (best < 0 || best === 1) break;
+        visited.add(best);
+        for (let i = 1; i < points.length; i++) {
+            if (visited.has(i) || crossesPond(points[best], points[i])) continue;
+            const nextCost = costs[best] + Math.hypot(points[i].x - points[best].x, points[i].z - points[best].z);
+            if (nextCost < costs[i]) {
+                costs[i] = nextCost;
+                previous[i] = best;
+            }
+        }
+    }
+    const route = [];
+    for (let i = 1; i > 0; i = previous[i]) route.unshift(points[i]);
+    return route;
+}
+
 /**
  * TELETERM 3D — NPC NAVIGATION SYSTEM & WORLD WALKABILITY
  * Implements Feature Group D (Sections 35, 36, 37, 38, 39, 40, 55, 57, 58, 84).
@@ -49,6 +101,10 @@ export class NpcNavigationSystem {
      * Check if a 2D position (x, z) is in non-walkable water (river or deep ocean)
      */
     isWater(x, z) {
+        return pondDistance(x, z) < 1 || this.isRiverOrOcean(x, z);
+    }
+
+    isRiverOrOcean(x, z) {
         // Deep ocean boundary
         if (z >= 115.0) return true;
 
@@ -82,7 +138,7 @@ export class NpcNavigationSystem {
         const dx = x2 - x1;
         const dz = z2 - z1;
         const length = Math.hypot(dx, dz);
-        if (length < 0.1) return this.isWater(x1, z1);
+        if (length < 0.1) return this.isRiverOrOcean(x1, z1);
 
         // Step by 0.35m along segment
         const step = 0.35;
@@ -91,7 +147,7 @@ export class NpcNavigationSystem {
             const t = i / count;
             const px = x1 + dx * t;
             const pz = z1 + dz * t;
-            if (this.isWater(px, pz)) {
+            if (this.isRiverOrOcean(px, pz)) {
                 return true;
             }
         }
@@ -104,6 +160,27 @@ export class NpcNavigationSystem {
      * Returns Array of { x, z } waypoints.
      */
     planPath(startPos, targetPos) {
+        const startOnDeck = isOnHubDeck(startPos.x, startPos.z);
+        const targetOnDeck = isOnHubDeck(targetPos.x, targetPos.z);
+        if (!startOnDeck && !targetOnDeck) return this.planOpenPath(startPos, targetPos);
+
+        const { minX, maxX, minZ, maxZ } = HUB_DECK.stairs;
+        const aisleZ = (minZ + maxZ) / 2 - 0.18;
+        const trail = { x: minX - 0.8, z: aisleZ };
+        const landing = { x: maxX + 0.65, z: aisleZ };
+        const startAisle = { x: startPos.x, z: aisleZ };
+        const targetAisle = { x: targetPos.x, z: aisleZ };
+        if (startOnDeck && targetOnDeck) return [startAisle, targetAisle, targetPos];
+        if (startOnDeck) return [startAisle, landing, trail, ...this.planOpenPath(trail, targetPos)];
+        return [...this.planOpenPath(startPos, trail), landing, targetAisle, targetPos];
+    }
+
+    planOpenPath(startPos, targetPos) {
+        const route = [startPos, ...this.planRiverPath(startPos, targetPos)];
+        return route.slice(1).flatMap((point, i) => routeAroundPond(route[i], point));
+    }
+
+    planRiverPath(startPos, targetPos) {
         const sx = startPos.x;
         const sz = startPos.z;
         const tx = targetPos.x;

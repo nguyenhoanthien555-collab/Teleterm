@@ -165,11 +165,18 @@ export class NoticeBoardModal {
                 statusText = isVi ? 'Chờ nhận thưởng' : 'Ready to Claim';
                 statusClass = 'badge-ready';
             } else if (q.status === 'ACTIVE') {
-                statusText = isVi ? 'Đang theo dõi' : 'Active Tracking';
+                statusText = isVi ? 'Đang thực hiện' : 'In progress';
                 statusClass = 'badge-active';
             } else if (q.status === 'AVAILABLE') {
                 statusText = isVi ? 'Có thể nhận' : 'Available';
                 statusClass = 'badge-available';
+            } else if (q.status === 'HOST_REQUIRED') {
+                statusText = isVi ? 'Cần máy riêng' : 'Private host required';
+            } else if (q.status === 'PHASE_LOCKED') {
+                const phases = isVi
+                    ? { dawn: 'Bình minh', midday: 'Giữa trưa', twilight: 'Hoàng hôn', night: 'Ban đêm' }
+                    : { dawn: 'Dawn', midday: 'Midday', twilight: 'Twilight', night: 'Night' };
+                statusText = phases[q.phase];
             }
 
             const title = q.title[lang] || q.title.en;
@@ -197,7 +204,9 @@ export class NoticeBoardModal {
                 q.steps.forEach((st, idx) => {
                     const isDone = q.status === 'COMPLETED' || q.status === 'READY_TO_CLAIM' || (q.currentStepIndex > idx);
                     const isCurrent = q.status === 'ACTIVE' && q.currentStepIndex === idx;
-                    const stepText = st.text[lang] || st.text.en;
+                    const count = isCurrent && st.targetCount ? (q.stepProgress?.count || 0) : null;
+                    const description = st.text[lang] || st.text.en;
+                    const stepText = count === null ? description : description.replace('(0/', `(${count}/`);
                     const icon = isDone
                         ? '<span class="tt-icon tt-icon-14 tt-icon-accent" data-icon="check"></span>'
                         : (isCurrent ? '<span class="tt-icon tt-icon-14" data-icon="target"></span>' : '<span class="nb-step-bullet">○</span>');
@@ -218,7 +227,11 @@ export class NoticeBoardModal {
             } else if (q.status === 'READY_TO_CLAIM') {
                 actionBtnHtml = `<button class="nb-btn-action btn-claim" data-quest-id="${q.id}"><span class="tt-icon tt-icon-14" data-icon="sparkles"></span> ${isVi ? 'Nhận Thưởng' : 'Claim Rewards'}</button>`;
             } else if (q.status === 'ACTIVE') {
-                actionBtnHtml = `<span class="nb-active-tag">${isVi ? 'Đang thực hiện' : 'Tracking'}</span>`;
+                actionBtnHtml = this.questManager.activeQuest?.id === q.id
+                    ? `<span class="nb-active-tag">${isVi ? 'Đang theo dõi' : 'Tracking'}</span>`
+                    : `<button class="nb-btn-action btn-track" data-quest-id="${q.id}">${isVi ? 'Theo dõi' : 'Track quest'}</button>`;
+            } else if (q.status === 'HOST_REQUIRED') {
+                actionBtnHtml = `<span class="nb-active-tag">${isVi ? 'Mở phiên làm việc trên máy riêng để nhận nhiệm vụ.' : 'Open the private host app to unlock this mission.'}</span>`;
             } else if (q.status === 'COMPLETED') {
                 actionBtnHtml = `<span class="nb-completed-tag"><span class="tt-icon tt-icon-14" data-icon="check"></span> ${isVi ? 'Hoàn tất' : 'Done'}</span>`;
             }
@@ -226,7 +239,7 @@ export class NoticeBoardModal {
             card.innerHTML = `
                 <div class="nb-card-header">
                     <div class="nb-card-type-row">
-                        <span class="nb-card-category ${q.category}">${q.category === 'story' ? (isVi ? 'Cốt Truyện' : 'Story') : (isVi ? 'Treo Thưởng' : 'Bounty')}</span>
+                        <span class="nb-card-category ${q.category}">${q.category === 'time_of_day' ? (isVi ? 'Theo giờ' : 'Time of day') : q.category === 'story' ? (isVi ? 'Cốt truyện' : 'Story') : (isVi ? 'Treo thưởng' : 'Bounty')}</span>
                         <span class="nb-card-giver"><span class="tt-icon tt-icon-14" data-icon="users"></span> ${giver}</span>
                         <span class="nb-card-status ${statusClass}">${statusText}</span>
                     </div>
@@ -255,6 +268,8 @@ export class NoticeBoardModal {
                         this.questManager.acceptQuest(questId);
                     } else if (btn.classList.contains('btn-claim')) {
                         this.questManager.claimQuest(questId);
+                    } else if (btn.classList.contains('btn-track')) {
+                        this.questManager.setActiveQuest(questId);
                     }
                 });
             }

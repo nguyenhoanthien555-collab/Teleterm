@@ -3,8 +3,37 @@
 const crypto = require('crypto');
 const net = require('net');
 
+function getServerMode() {
+    const mode = process.env.TELETERM_SERVER_MODE || 'host';
+    if (mode !== 'host' && mode !== 'game') throw new Error('TELETERM_SERVER_MODE must be host or game');
+    return mode;
+}
+
+function isLoopbackAddress(address) {
+    return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+function isTrustedProxy(request) {
+    if (process.env.TELETERM_TRUSTED_PROXY !== 'cloudflare') return false;
+    const address = request.socket?.remoteAddress;
+    const configured = process.env.TELETERM_TRUSTED_PROXY_ADDRESS?.trim();
+    if (!configured) return isLoopbackAddress(address);
+    if (!net.isIP(configured)) return false;
+    return address === configured || (net.isIPv4(configured) && address === `::ffff:${configured}`);
+}
+
+function isSecureRequest(request) {
+    return Boolean(request.socket?.encrypted || (isTrustedProxy(request) &&
+        String(request.headers?.['x-forwarded-proto'] || '').split(',')[0].trim() === 'https'));
+}
+
+function clientAddress(request) {
+    const proxied = isTrustedProxy(request) ? String(request.headers?.['cf-connecting-ip'] || '').trim() : '';
+    return net.isIP(proxied) ? proxied : request.socket?.remoteAddress || 'unknown';
+}
+
 function parseCookies(header = '') {
-    const cookies = {};
+    const cookies = Object.create(null);
     for (const entry of String(header).split(';')) {
         const separator = entry.indexOf('=');
         if (separator < 1) continue;
@@ -22,8 +51,9 @@ function getSessionToken(request) {
 }
 
 function isOwner(session, ownerIds = process.env.TELETERM_OWNER_IDS || '') {
-    if (!session || !session.provider || !session.providerSubject) return false;
-    if (session.provider === 'local') return true;
+    if (getServerMode() === 'game' || !session?.provider || !session.providerSubject) return false;
+    if (session.provider === 'local') return session.providerSubject === 'host_developer';
+    if (!['github', 'google'].includes(session.provider)) return false;
     const identity = `${session.provider}:${session.providerSubject}`;
     return ownerIds.split(',').map(value => value.trim()).filter(Boolean).includes(identity);
 }
@@ -34,25 +64,20 @@ function originAllowed(request) {
     let parsed;
     try { parsed = new URL(origin); } catch (_) { return false; }
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) return false;
-    if (parsed.hostname.endsWith('.hf.space') || parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
-    const allowlist = (process.env.TELETERM_ALLOWED_ORIGINS || process.env.TELETERM_PUBLIC_ORIGIN || '')
+    const allowlist = [process.env.TELETERM_PUBLIC_ORIGIN, process.env.TELETERM_ALLOWED_ORIGINS]
+        .filter(Boolean).join(',')
         .split(',').map(value => value.trim()).filter(Boolean);
-    if (allowlist.some(value => value.replace(/\/$/, '') === origin.replace(/\/$/, ''))) return true;
+    if (allowlist.some(value => value.replace(/\/$/, '') === parsed.origin)) return true;
+    if (allowlist.length && !isDirectLocalhost(request)) return false;
     const host = request.headers?.host;
-    const forwardedProto = String(request.headers?.['x-forwarded-proto'] || '').split(',')[0].trim();
-    const protocol = forwardedProto === 'https' || request.socket?.encrypted ? 'https:' : 'http:';
+    const protocol = isSecureRequest(request) ? 'https:' : 'http:';
     return Boolean(host && parsed.host.toLowerCase() === host.toLowerCase() && parsed.protocol === protocol);
 }
 
 function createRateLimiter({ windowMs = 60_000, max = 30 } = {}) {
     const buckets = new Map();
     return function rateLimit(request, response, next) {
-        // Do not trust client-supplied X-Forwarded-For unless a trusted-proxy layer is configured.
-        const forwardedClientIp = process.env.TELETERM_TRUSTED_PROXY === 'cloudflare'
-            ? String(request.headers?.['cf-connecting-ip'] || '').trim()
-            : '';
-        const clientIp = net.isIP(forwardedClientIp) ? forwardedClientIp : request.socket?.remoteAddress || 'unknown';
-        const key = request.authSession?.userId ? `user:${request.authSession.userId}` : `ip:${clientIp}`;
+        const key = request.authSession?.userId ? `user:${request.authSession.userId}` : `ip:${clientAddress(request)}`;
         const now = Date.now();
         let bucket = buckets.get(key);
         if (!bucket || bucket.resetAt <= now) bucket = { count: 0, resetAt: now + windowMs };
@@ -85,23 +110,44 @@ function publicProfile(profile) {
 
 function isDirectLocalhost(request) {
     if (!request) return false;
-    const remoteIp = request.socket?.remoteAddress || '';
-    const isLoopback = remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1';
-    if (!isLoopback) return false;
+    if (!isLoopbackAddress(request.socket?.remoteAddress)) return false;
 
-    // Reject requests with reverse proxy/tunnel forwarding headers to prevent header spoofing
-    if (request.headers?.['x-forwarded-for'] || request.headers?.['x-real-ip'] || request.headers?.['cf-connecting-ip']) {
+    const headers = Object.keys(request.headers || {});
+    if (headers.some(name => name.startsWith('x-forwarded-') ||
+        ['forwarded', 'x-real-ip', 'cf-connecting-ip', 'cf-ray'].includes(name))) {
         return false;
     }
 
-    // Host header check to prevent DNS rebinding
+    const fetchSite = request.headers?.['sec-fetch-site'];
+    if (fetchSite && !['same-origin', 'none'].includes(fetchSite)) return false;
+
     const host = String(request.headers?.host || '').toLowerCase();
-    const isLocalHostHeader = /^localhost(:\d+)?$/.test(host) || /^127\.0\.0\.1(:\d+)?$/.test(host) || /^\[::1\](:\d+)?$/.test(host);
-    return isLocalHostHeader;
+    if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host)) return false;
+    const originHeader = request.headers?.origin;
+    const referringUrl = originHeader || request.headers?.referer;
+    if (!referringUrl) return true;
+    try {
+        const localOrigin = new URL(`${request.socket?.encrypted ? 'https' : 'http'}://${host}`).origin;
+        return new URL(referringUrl).origin === localOrigin;
+    } catch (_) {
+        return false;
+    }
 }
 
 function randomCode(bytes = 32) {
     return crypto.randomBytes(bytes).toString('base64url');
 }
 
-module.exports = { createRateLimiter, getSessionToken, isDirectLocalhost, isOwner, originAllowed, parseCookies, publicProfile, randomCode };
+module.exports = {
+    clientAddress,
+    createRateLimiter,
+    getServerMode,
+    getSessionToken,
+    isDirectLocalhost,
+    isOwner,
+    isSecureRequest,
+    originAllowed,
+    parseCookies,
+    publicProfile,
+    randomCode
+};

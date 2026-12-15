@@ -6,7 +6,7 @@
  * while preserving AAA visual fidelity when actively playing.
  * 
  * Thermal States & FPS Budgets:
- * - ACTIVE (60 FPS): User actively moving, turning camera, or interacting.
+ * - ACTIVE: Uses the configured FPS limit while the player is active.
  * - IDLE (30 FPS): User idle for > 3.0 seconds (halves GPU load & fan noise).
  * - FOCUS (15 FPS): User inside Terminal Web or AI Assistant mode.
  * - LAUNCHER (10 FPS): User at Start Screen / Desktop Launcher.
@@ -87,7 +87,7 @@ export class ThermalGovernor {
         this.updateUiPill();
 
         if (this.ow && this.ow.onToast) {
-            this.ow.onToast(this.isCoolingMode ? '❄️ Cooling Mode: ON (Tiết kiệm pin & hạ nhiệt máy)' : '⚡ Performance Mode: ON (60 FPS)', 'info');
+            this.ow.onToast(this.isCoolingMode ? '❄️ Cooling Mode: ON (Tiết kiệm pin & hạ nhiệt máy)' : '⚡ Performance Mode: ON', 'info');
         }
     }
 
@@ -97,16 +97,18 @@ export class ThermalGovernor {
 
     applyThermalDPR() {
         if (!this.renderer) return;
-        const baseDpr = window.devicePixelRatio || 1;
-        // In cooling mode, force crisp 1.0 DPR. Otherwise cap at 1.25.
-        const targetDpr = this.isCoolingMode ? 1.0 : Math.min(baseDpr, 1.25);
-        this.renderer.setPixelRatio(targetDpr);
-        if (this.ow.postProcessing && this.ow.postProcessing.composer) {
-            this.ow.postProcessing.composer.setPixelRatio(targetDpr);
+        const baseDpr = this.ow.graphicsSettings?.dpr || 1;
+        if (this.ow.performanceManager) {
+            this.ow.performanceManager.applyResolution(baseDpr);
+        } else {
+            const dpr = this.isCoolingMode ? Math.min(baseDpr, 1) : baseDpr;
+            this.renderer.setPixelRatio(dpr);
+            this.ow.postProcessing?.setResolutionScale(dpr);
         }
     }
 
     evaluateState() {
+        const cap = this.ow.fpsCap > 0 ? this.ow.fpsCap : Infinity;
         if (document.hidden) {
             this.currentState = 'PAUSED';
             this.targetFPS = 0;
@@ -116,8 +118,8 @@ export class ThermalGovernor {
 
         if (document.body.classList.contains('launcher-active')) {
             this.currentState = 'LAUNCHER';
-            this.targetFPS = 12; // Serene low-power background
-            this.targetInterval = 1000 / 12;
+            this.targetFPS = Math.min(cap, 12);
+            this.targetInterval = 1000 / this.targetFPS;
             return;
         }
 
@@ -128,26 +130,30 @@ export class ThermalGovernor {
 
         if (isFocusMode) {
             this.currentState = 'FOCUS';
-            this.targetFPS = this.isCoolingMode ? 10 : 15;
+            this.targetFPS = Math.min(cap, this.isCoolingMode ? 10 : 15);
             this.targetInterval = 1000 / this.targetFPS;
             return;
         }
 
         // Check idle
-        const now = performance.now();
-        const isIdle = (now - this.lastInputTime) > this.idleThresholdMs;
+        const keys = this.ow.keys;
+        const stick = this.ow.joystickVector;
+        const isMoving = keys?.forward || keys?.backward || keys?.left || keys?.right ||
+            Math.abs(stick?.x || 0) > 0.15 || Math.abs(stick?.y || 0) > 0.15;
+        const isIdle = !isMoving && !window.isPhotoModeActive && (performance.now() - this.lastInputTime) > this.idleThresholdMs;
 
         if (isIdle) {
             this.currentState = 'IDLE';
-            this.targetFPS = this.isCoolingMode ? 24 : 30; // Half load
+            this.targetFPS = Math.min(cap, this.isCoolingMode ? 24 : 30);
             this.targetInterval = 1000 / this.targetFPS;
             return;
         }
 
         // Active State
         this.currentState = 'ACTIVE';
-        this.targetFPS = this.isCoolingMode ? 45 : 60;
-        this.targetInterval = 1000 / this.targetFPS;
+        const activeCap = this.isCoolingMode ? Math.min(cap, 45) : cap;
+        this.targetFPS = Number.isFinite(activeCap) ? activeCap : 0;
+        this.targetInterval = this.targetFPS ? 1000 / this.targetFPS : 0;
     }
 
     /**
@@ -156,7 +162,7 @@ export class ThermalGovernor {
     shouldRenderFrame(now, lastRenderTime) {
         this.evaluateState();
 
-        if (this.targetFPS <= 0) {
+        if (this.currentState === 'PAUSED') {
             return false;
         }
 
@@ -196,7 +202,7 @@ export class ThermalGovernor {
 
         const timeElapsed = (now - this.lastShadowUpdateTime) > this.shadowUpdateIntervalMs;
 
-        if (moved || timeElapsed || this.shadowNeedsUpdate) {
+        if (moved || timeElapsed || this.shadowNeedsUpdate || this.renderer.shadowMap.needsUpdate) {
             this.renderer.shadowMap.needsUpdate = true;
             this.lastShadowUpdateTime = now;
             this.shadowNeedsUpdate = false;

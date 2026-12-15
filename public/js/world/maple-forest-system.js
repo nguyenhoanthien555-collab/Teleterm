@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MAPLE_BRIDGE, getMapleBridgeFloor, isInKoiClearing, mapleStreamX, obstructsOverlook } from './landmark-layout.js';
 
 /**
  * AUTUMN MAPLE VALLEY SYSTEM (THUNG LŨNG PHONG ĐỎ MÙA THU ĐÔNG BẮC)
@@ -25,31 +26,12 @@ export class MapleForestSystem {
         this.count = 90;
     }
 
-    isNearTrail(x, z, clearance = 3.8) {
-        const trailSegments = [
-            // 1. Hilltop Trail passing through Maple Valley
-            [{ x: 10.8, z: -17.5 }, { x: 14.5, z: -21.5 }],
-            [{ x: 14.5, z: -21.5 }, { x: 22.0, z: -23.5 }],
-            [{ x: 22.0, z: -23.5 }, { x: 27.5, z: -26.0 }],
-            [{ x: 27.5, z: -26.0 }, { x: 31.5, z: -35.0 }],
-            [{ x: 31.5, z: -35.0 }, { x: 32.6, z: -43.8 }],
-            // 2. Maple Valley branch spur towards picnic glade & footbridge
-            [{ x: 26.0, z: -22.0 }, { x: 31.0, z: -25.5 }],
-            [{ x: 31.0, z: -25.5 }, { x: 34.5, z: -28.0 }],
-            [{ x: 34.5, z: -28.0 }, { x: 44.0, z: -28.0 }]
-        ];
-        for (const [p1, p2] of trailSegments) {
-            const l2 = (p2.x - p1.x) ** 2 + (p2.z - p1.z) ** 2;
-            if (l2 === 0) continue;
-            const t = Math.max(0, Math.min(1, ((x - p1.x) * (p2.x - p1.x) + (z - p1.z) * (p2.z - p1.z)) / l2));
-            const px = p1.x + t * (p2.x - p1.x);
-            const pz = p1.z + t * (p2.z - p1.z);
-            if (Math.hypot(x - px, z - pz) < clearance) return true;
-        }
-        return false;
+    isNearTrail(x, z, clearance) {
+        return this.path?.distanceToEdge(x, z) < clearance - 1;
     }
 
-    build() {
+    build(path) {
+        this.path = path;
         const mapleGroup = new THREE.Group();
         mapleGroup.name = 'MapleForestSystem';
 
@@ -87,7 +69,7 @@ export class MapleForestSystem {
 
         // Vibrant autumn foliage palettes with subtle watercolor relief
         const redMat = new THREE.MeshStandardMaterial({
-            color: 0xdc2626, // Crimson red
+            color: 0xaa4542,
             roughness: 0.68,
             metalness: 0.02,
             bumpMap: leafTex,
@@ -96,7 +78,7 @@ export class MapleForestSystem {
         });
 
         const amberMat = new THREE.MeshStandardMaterial({
-            color: 0xea580c, // Fiery orange/amber
+            color: 0xb9753e,
             roughness: 0.70,
             metalness: 0.02,
             bumpMap: leafTex,
@@ -105,7 +87,7 @@ export class MapleForestSystem {
         });
 
         const goldMat = new THREE.MeshStandardMaterial({
-            color: 0xf59e0b, // Golden saffron
+            color: 0xb68e45,
             roughness: 0.72,
             metalness: 0.02,
             bumpMap: leafTex,
@@ -114,7 +96,7 @@ export class MapleForestSystem {
         });
 
         const wineMat = new THREE.MeshStandardMaterial({
-            color: 0x991b1b, // Deep scarlet burgundy
+            color: 0x743b42,
             roughness: 0.68,
             metalness: 0.02,
             bumpMap: leafTex,
@@ -172,7 +154,7 @@ export class MapleForestSystem {
         // Helper: Organic Momiji ruffled fan foliage pad with serrated leaf perimeter
         const createMomijiFanGeo = (rx, ry, rz) => {
             const geo = new THREE.DodecahedronGeometry(1.0, 1);
-            geo.scale(rx, ry, rz);
+            geo.scale(rx, ry * 1.38, rz);
             const pos = geo.attributes.position;
             for (let i = 0; i < pos.count; i++) {
                 const vx = pos.getX(i);
@@ -226,9 +208,10 @@ export class MapleForestSystem {
             // Clustered across slopes and stream banks
             const mx = 20.0 + rnd() * 30.0;
             const mz = -44.0 + rnd() * 28.0;
+            if (obstructsOverlook(mx, mz, 2.8)) continue;
 
             // Stream corridor clearance: stream center is at 32.0 + sin(mz * 0.18) * 3.5
-            const streamCenter = 32.0 + Math.sin(mz * 0.18) * 3.5;
+            const streamCenter = mapleStreamX(mz);
             const distToStream = Math.abs(mx - streamCenter);
 
             // Avoid planting directly inside stream bed
@@ -247,16 +230,11 @@ export class MapleForestSystem {
                 continue;
             }
 
-            // Avoid Stream Viewing Bench Clearing at (37.0, -23.5)
-            const distToBench = Math.hypot(mx - 37.0, mz - -23.5);
-            if (distToBench < 2.8) {
-                continue;
-            }
-
-            const my = this.terrain.getTerrainHeight(mx, mz);
+            if (isInKoiClearing(mx, mz)) continue;
             const scale = 0.85 + rnd() * 0.35;
             const rotY = rnd() * Math.PI * 2;
             const tilt = (rnd() - 0.5) * 0.16;
+            const my = this.terrain.getTerrainHeight(mx, mz);
 
             // Sculpted Multi-Branch Trunk
             dummy.position.set(mx, my, mz);
@@ -355,7 +333,7 @@ export class MapleForestSystem {
         for (let i = 0; i <= segCount; i++) {
             const t = i / segCount;
             const z = -50.0 + t * 36.0;
-            const x = 32.0 + Math.sin(z * 0.18) * 3.5;
+            const x = mapleStreamX(z);
 
             // Direction tangent dx/dz
             const dx = Math.cos(z * 0.18) * 0.18 * 3.5;
@@ -383,8 +361,8 @@ export class MapleForestSystem {
             positions.push(xL, waterY, zL);
             positions.push(xR, waterY, zR);
 
-            uvs.push(0, t * 24.0);
-            uvs.push(1, t * 24.0);
+            uvs.push(t * 12, 0);
+            uvs.push(t * 12, 1);
 
             if (i < segCount) {
                 const base = i * 2;
@@ -470,12 +448,12 @@ export class MapleForestSystem {
 
         for (let i = 0; i <= segCount; i += 3) {
             const z = -50.0 + (i / segCount) * 36.0;
-            const x = 32.0 + Math.sin(z * 0.18) * 3.5;
+            const x = mapleStreamX(z);
 
             const sGeo = new THREE.DodecahedronGeometry(0.28 + Math.random() * 0.18, 0);
             const s1x = x - 1.25;
             const s1z = z;
-            if (!this.isNearTrail(s1x, s1z, 2.8) && Math.abs(s1z - (-28.0)) >= 2.0) {
+            if (!this.isNearTrail(s1x, s1z, 2.8) && Math.abs(s1z - MAPLE_BRIDGE.z) >= 2.0) {
                 const sMesh1 = new THREE.Mesh(sGeo, stoneMat);
                 sMesh1.position.set(s1x, this.terrain.getTerrainHeight(s1x, s1z) + 0.06, s1z);
                 sMesh1.castShadow = false;
@@ -487,7 +465,7 @@ export class MapleForestSystem {
 
             const s2x = x + 1.25;
             const s2z = z + 0.3;
-            if (!this.isNearTrail(s2x, s2z, 2.8) && Math.abs(s2z - (-28.0)) >= 2.0) {
+            if (!this.isNearTrail(s2x, s2z, 2.8) && Math.abs(s2z - MAPLE_BRIDGE.z) >= 2.0) {
                 const sMesh2 = new THREE.Mesh(sGeo, stoneMat);
                 sMesh2.position.set(s2x, this.terrain.getTerrainHeight(s2x, s2z) + 0.06, s2z);
                 sMesh2.castShadow = false;
@@ -500,13 +478,15 @@ export class MapleForestSystem {
     }
 
     buildStreamFootbridge(group) {
-        // Authentic Japanese rustic wooden footbridge crossing the stream at z = -28.0
-        const bz = -28.0;
-        const bx = 32.0 + Math.sin(bz * 0.18) * 3.5; // ~ 32.0m
-        const by = this.terrain.getTerrainHeight(bx, bz) + 0.20;
+        // Both stone abutments meet the banks of the creek upstream of the pond.
+        const { x: bx, z: bz, span, width } = MAPLE_BRIDGE;
+        const rise = getMapleBridgeFloor(this.terrain, bx + span / 2) - getMapleBridgeFloor(this.terrain, bx - span / 2);
+        const slope = Math.atan2(rise, span);
 
         const bridgeGroup = new THREE.Group();
-        bridgeGroup.position.set(bx, by, bz);
+        bridgeGroup.name = 'MapleCreekFootbridge';
+        bridgeGroup.rotation.z = slope;
+        bridgeGroup.position.set(bx, getMapleBridgeFloor(this.terrain) - 0.13 / Math.cos(slope), bz);
 
         const woodMat = new THREE.MeshStandardMaterial({
             color: 0x5c3d28,
@@ -522,8 +502,8 @@ export class MapleForestSystem {
         });
 
         // 1. Dual Carved Stone Abutment Piers embedded into creek banks
-        [-1.45, 1.45].forEach(ax => {
-            const abutment = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.55, 1.6), stoneMat);
+        [-1.38, 1.38].forEach(ax => {
+            const abutment = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.44, 1.48), stoneMat);
             abutment.position.set(ax, -0.16, 0);
             abutment.castShadow = true;
             abutment.receiveShadow = true;
@@ -540,11 +520,11 @@ export class MapleForestSystem {
 
         // 3. 12 Individual Transverse Weathered Timber Planks
         const plankCount = 12;
-        const spanW = 2.9;
+        const spanW = span;
         const plankSpacing = spanW / plankCount;
         for (let p = 0; p < plankCount; p++) {
             const px = -spanW / 2 + (p + 0.5) * plankSpacing;
-            const plankGeo = new THREE.BoxGeometry(plankSpacing * 0.90, 0.08, 1.48);
+            const plankGeo = new THREE.BoxGeometry(plankSpacing * 0.96, 0.08, width);
             const plank = new THREE.Mesh(plankGeo, woodMat);
             plank.position.set(px, 0.09 + (p % 2 === 0 ? 0.005 : -0.005), 0);
             plank.rotation.y = (p % 3 - 1) * 0.012; // subtle rustic artisanal variance
@@ -619,13 +599,16 @@ export class MapleForestSystem {
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#dc2626';
         ctx.beginPath();
-        ctx.arc(16, 16, 12, 0, Math.PI * 2);
+        ctx.moveTo(16, 31);
+        for (const [x, y] of [[15, 24], [2, 21], [7, 18], [1, 9], [11, 13],
+            [16, 0], [21, 13], [31, 9], [25, 18], [30, 21], [17, 24]]) ctx.lineTo(x, y);
+        ctx.closePath();
         ctx.fill();
 
         const pTex = new THREE.CanvasTexture(canvas);
         const pMat = new THREE.PointsMaterial({
             map: pTex,
-            size: 0.38,
+            size: 0.19,
             transparent: true,
             opacity: 0.88,
             depthWrite: false

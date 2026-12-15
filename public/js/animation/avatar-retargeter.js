@@ -1,14 +1,29 @@
 import * as THREE from 'three';
 import { HumanoidContract } from './humanoid-contract.js?v=36';
-import { AnimationLibrary } from './animation-library.js?v=39';
-import { GRIP_PROFILES } from '../inventory/player-inventory.js';
+import { AnimationLibrary } from './animation-library.js?v=44';
+import { GRIP_PROFILES } from '../inventory/player-inventory.js?v=27';
 import { AvatarFaceRig } from './avatar-face-rig.js?v=40';
-import { SecondaryMotionSolver } from './secondary-motion.js';
+import { SecondaryMotionSolver } from './secondary-motion.js?v=2';
+import { SkirtCloth } from './skirt-cloth.js';
+import { aimBone, FootContact, placeLimbEnd } from './foot-contact.js';
+import { getGaitSpeed, WALK_SPEED, SPRINT_SPEED } from '../interaction/player-locomotion.js?v=4';
+import { HOLOGRAM_KEYBOARD } from '../ui/hologram-layout.js';
+
+const STEP_CYCLE = Math.PI * 2;
 
 // Zero-Allocation Module Scratchpad (Argon Task #3)
 const _invLLeg = new THREE.Quaternion();
 const _invRLeg = new THREE.Quaternion();
 const _compQuat = new THREE.Quaternion();
+const lapTarget = new THREE.Vector3();
+const lapKnee = new THREE.Vector3();
+const lapWrist = new THREE.Vector3();
+const typingTarget = new THREE.Vector3();
+const typingPole = new THREE.Vector3();
+const typingWrist = new THREE.Vector3();
+const typingFinger = new THREE.Vector3();
+const typingForward = new THREE.Vector3();
+const typingYaw = new THREE.Quaternion();
 
 // Pre-allocated Module Scratch Target Dictionaries (Argon Task #3 - Zero-Allocation Blend Tree)
 const _scratchIdleTargets = {};
@@ -60,7 +75,9 @@ export class AvatarRetargeter {
         const inspection = HumanoidContract.mapSkeleton(model);
         this.mappedBones = inspection.mapped;
         this.status = inspection.status;
+        this.footContact = new FootContact(this.mappedBones);
 
+        this.mouthTarget = model.getObjectByName('AvatarMouth');
         if (this.mappedBones.Head && !this.mouthTarget) {
             this.mouthTarget = new THREE.Object3D();
             this.mouthTarget.name = 'mouthTarget';
@@ -68,13 +85,22 @@ export class AvatarRetargeter {
             this.mappedBones.Head.add(this.mouthTarget);
         }
 
-        // Initialize 57-Morph Face Rig (Blinking, Expressions, Visemes)
+        // The avatar's available shape keys drive blinks, expression and speech.
         this.faceRig = new AvatarFaceRig(model);
         this.turnVelocity = 0;
         this.prevRotY = undefined;
 
         this.currentAnim = options.defaultAnim || 'Idle';
-        this.time = 0;
+        this.time = options.phaseOffset ?? 0;
+        this.hasPose = false;
+        this.lapWeight = 0;
+        this.hologramTypingWeight = 0;
+        this.typingArms = ['Left', 'Right'].map((side, i) => {
+            const wrist = this.mappedBones[`${side}Hand`];
+            return { wrist, shoulder: this.mappedBones[`${side}UpperArm`], elbow: this.mappedBones[`${side}LowerArm`],
+                finger: wrist?.children.find(bone => /middle/i.test(bone.name)), side: i === 0 ? 1 : -1 };
+        }).filter(arm => arm.shoulder && arm.elbow && arm.wrist);
+        this.poseStartedAt = 0;
         this.gaitPhase = 0;
         this.speedNorm = 0;
         this.targetSpeedNorm = 0;
@@ -84,6 +110,8 @@ export class AvatarRetargeter {
         // Biomechanical Aerial & Jump State (Continuous Blend Tree - Argon Spec #2 & #3)
         this.jumpState = 'GROUNDED'; // 'GROUNDED', 'ANTICIPATION', 'AIRBORNE', 'LANDING'
         this.jumpVerticalVelocity = 0;
+        this.jumpPoseTime = 0;
+        this.jumpLead = 1;
         this.landingSquashFactor = 0;
         this.airBlendWeight = 0;
         this.airTime = 0;
@@ -96,6 +124,11 @@ export class AvatarRetargeter {
         this.restHipsY = hips ? hips.position.y : 0.75;
         this.restHipsX = hips ? hips.position.x : 0;
         this.restHipsZ = hips ? hips.position.z : 0;
+        const fallbackLegLength = this.restHipsY * 0.42;
+        this.leftThigh = this.mappedBones.LeftLowerLeg?.position.length() || fallbackLegLength;
+        this.leftShin = this.mappedBones.LeftFoot?.position.length() || fallbackLegLength;
+        this.rightThigh = this.mappedBones.RightLowerLeg?.position.length() || fallbackLegLength;
+        this.rightShin = this.mappedBones.RightFoot?.position.length() || fallbackLegLength;
 
         // Current smoothed bone rotations
         this.currentRots = {};
@@ -122,8 +155,6 @@ export class AvatarRetargeter {
         // Fixed-Timestep Physics Accumulator State (Argon Task #2)
         this.physicsAccumulator = 0;
         this.physicsTime = 0;
-        this.skirtInertiaAngle = 0;
-        this.skirtInertiaVel = 0;
         this.physicsGaitPhase = 0;
         // Hand & Finger Bones for Grip Socket & Poses (Master Spec v4 Section 75-76)
         this.fingerBones = {
@@ -163,6 +194,9 @@ export class AvatarRetargeter {
                 else if (name.includes('R_Little') || name.includes('RightHandPinky')) this.fingerBones.rightLittle.push(child);
             }
         });
+        if (this.mappedBones.LeftUpperLeg && this.mappedBones.RightUpperLeg) {
+            this.skirtCloth = new SkirtCloth(this.skirtBones);
+        }
 
         // Ensure finger joints are strictly sorted in proximal -> intermediate -> distal order
         for (const k in this.fingerBones) {
@@ -175,7 +209,16 @@ export class AvatarRetargeter {
     }
 
     setJumpState(state, verticalVel = 0, squashFactor = 0) {
-        this.jumpState = state || 'GROUNDED';
+        const next = state || 'GROUNDED';
+        if (next !== this.jumpState) this.jumpPoseTime = 0;
+        if (next !== this.jumpState && (next === 'ANTICIPATION' || next === 'AIRBORNE')) {
+            // Let the jump pose take over from any outgoing gesture; joint damping handles the blend.
+            this.isCrossfading = false;
+            if (next === 'AIRBORNE') {
+                this.jumpLead = Math.cos(this.gaitPhase) >= 0 ? 1 : -1;
+            }
+        }
+        this.jumpState = next;
         this.jumpVerticalVelocity = verticalVel;
         this.landingSquashFactor = squashFactor;
     }
@@ -271,6 +314,7 @@ export class AvatarRetargeter {
 
             const wasSitting = this.currentAnim && this.currentAnim.startsWith('Sit');
             this.currentAnim = animName;
+            this.poseStartedAt = this.time;
             if (animName && !animName.startsWith('Sit')) {
                 this.seatConfig = null;
                 this.isSeated = false;
@@ -310,20 +354,22 @@ export class AvatarRetargeter {
 
     update(delta, isMoving = false, isSprinting = false, lodOptions = {}) {
         this.time += delta;
+        this.jumpPoseTime += delta;
 
-        // Locomotion target speed blending
-        if (isMoving) {
-            this.targetSpeedNorm = isSprinting ? 1.0 : 0.45;
+        if (lodOptions.moveSpeed !== undefined) {
+            this.speedNorm = this.targetSpeedNorm = getGaitSpeed(lodOptions.moveSpeed);
         } else {
-            this.targetSpeedNorm = 0.0;
+            this.targetSpeedNorm = isMoving ? (isSprinting ? 1 : 0.45) : 0;
+            const response = this.speedNorm < this.targetSpeedNorm ? 6.5 : 11;
+            this.speedNorm += (this.targetSpeedNorm - this.speedNorm) * (1 - Math.exp(-delta * response));
+            if (!isMoving && this.speedNorm < 0.02) this.speedNorm = 0;
         }
-
-        // Natural deceleration with momentum easing (Analytical Frame-Rate Independent Exponential Decay)
-        if (this.speedNorm < this.targetSpeedNorm) {
-            this.speedNorm += (this.targetSpeedNorm - this.speedNorm) * (1 - Math.exp(-delta * 6.5));
-        } else {
-            this.speedNorm += (this.targetSpeedNorm - this.speedNorm) * (1 - Math.exp(-delta * 8.5));
-            if (!isMoving && this.speedNorm < 0.03) this.speedNorm = 0.0;
+        const turnDistance = lodOptions.turnDistance ?? 0;
+        const gaitSpeed = Math.max(this.speedNorm, Math.min(0.32, getGaitSpeed(turnDistance / Math.max(delta, 0.001))));
+        const gaitDistance = lodOptions.travelDistance === undefined ? undefined : Math.max(lodOptions.travelDistance, turnDistance);
+        const pivotWeight = gaitDistance > 0 ? 1 - lodOptions.travelDistance / gaitDistance : 0;
+        if (gaitSpeed < 0.016 && this.jumpState === 'GROUNDED') {
+            this.gaitPhase = (Math.round(this.gaitPhase / Math.PI) % 2) * Math.PI;
         }
 
         // Calculate angular turning velocity for dynamic turn banking
@@ -438,11 +484,11 @@ export class AvatarRetargeter {
             const isHighStool = !!this.seatConfig?.isBarStool;
             let sitHipsY;
             if (isHighStool) {
-                sitHipsY = 0.64;
+                sitHipsY = seatSurfaceOffset / this.model.scale.y + 0.112;
             } else if (isFloorMat) {
                 sitHipsY = 0.28;
             } else {
-                sitHipsY = seatSurfaceOffset + 0.11;
+                sitHipsY = seatSurfaceOffset / this.model.scale.y + 0.112;
             }
 
             const sitAnim = (this.currentAnim && this.currentAnim.startsWith('Sit'))
@@ -483,11 +529,9 @@ export class AvatarRetargeter {
 
             // Standing Emotes overlay when idle
             if (!drinkTargets) {
-                const activeAnim = (typeof window !== 'undefined' && window.inworldHologramSystem?.currentTool && window.inworldHologramSystem.currentTool !== 'NONE' && (!this.currentAnim || this.currentAnim === 'Idle'))
-                    ? 'Typing'
-                    : this.currentAnim;
+                const poseTime = this.time - this.poseStartedAt;
 
-                switch (activeAnim) {
+                switch (this.currentAnim) {
                     case 'Thinking':
                         AnimationLibrary.solveThinking(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
@@ -498,19 +542,23 @@ export class AvatarRetargeter {
                         AnimationLibrary.solveTyping(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Coffee':
-                        AnimationLibrary.solveCoffee(this.time, _scratchIdleTargets, this.restHipsY);
+                        AnimationLibrary.solveCoffee(poseTime, _scratchIdleTargets, this.restHipsY);
+                        break;
+                    case 'DrinkCan':
+                        AnimationLibrary.solveDrinkCan(Math.min(1, poseTime / 2.4), _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Vibing':
                         AnimationLibrary.solveVibing(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Celebrate':
-                        AnimationLibrary.solveCelebrate(this.time, _scratchIdleTargets, this.restHipsY);
+                        AnimationLibrary.solveCelebrate(poseTime, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Wave':
-                        AnimationLibrary.solveWave(this.time, _scratchIdleTargets, this.restHipsY);
+                        AnimationLibrary.solveWave(poseTime, _scratchIdleTargets, this.restHipsY,
+                            this.currentHandPose !== 'empty_hand' ? 'Left' : 'Right');
                         break;
                     case 'Bow':
-                        AnimationLibrary.solveBow(this.time, _scratchIdleTargets, this.restHipsY);
+                        AnimationLibrary.solveBow(poseTime, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Meditate':
                     case 'Zen':
@@ -518,7 +566,7 @@ export class AvatarRetargeter {
                         break;
                     case 'VibeDance':
                     case 'Dance':
-                        const danceTime = (this.phaseLockEmoteTime !== undefined && this.phaseLockEmoteTime !== null) ? this.phaseLockEmoteTime : this.time;
+                        const danceTime = this.phaseLockEmoteTime ?? poseTime;
                         AnimationLibrary.solveVibeDance(danceTime, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'PhotoPose':
@@ -537,13 +585,20 @@ export class AvatarRetargeter {
             }
 
             // 2. Continuous Locomotion Blend Tree (Argon Spec #2 - Hermite smoothstep between Idle and Locomotion)
-            const tLoco = THREE.MathUtils.clamp((this.speedNorm - 0.01) / 0.17, 0, 1);
+            const isAirborne = this.jumpState === 'AIRBORNE';
+            if (isAirborne && this.jumpVerticalVelocity < 0 && this.speedNorm > 0.24) {
+                const landingPhase = this.jumpLead === 1 ? 0 : Math.PI;
+                const difference = landingPhase - this.gaitPhase;
+                const offset = Math.atan2(Math.sin(difference), Math.cos(difference));
+                this.gaitPhase = (this.gaitPhase + offset * (1 - Math.exp(-16 * delta)) + STEP_CYCLE) % STEP_CYCLE;
+            }
+            const tLoco = THREE.MathUtils.clamp((gaitSpeed - 0.01) / 0.17, 0, 1);
             const wLoco = tLoco * tLoco * (3.0 - 2.0 * tLoco);
 
             _clearTargetDict(_scratchGroundTargets);
             if (wLoco > 0.001) {
                 _clearTargetDict(_scratchLocoTargets);
-                this.solveLocomotion(delta, _scratchLocoTargets, wLoco);
+                this.solveLocomotion(delta, _scratchLocoTargets, wLoco, gaitDistance, lodOptions.groundHeight, gaitSpeed, pivotWeight);
 
                 for (const bone in _scratchIdleTargets) {
                     _copyTarget(_scratchGroundTargets, bone, _scratchIdleTargets[bone]);
@@ -577,8 +632,11 @@ export class AvatarRetargeter {
             }
 
             // 3. Continuous Airborne Blend (Argon Spec #3 - zero-hitch smooth air entry/exit)
-            const targetAir = (this.jumpState === 'AIRBORNE') ? 1.0 : 0.0;
-            this.airBlendWeight += (targetAir - this.airBlendWeight) * (1 - Math.exp(-delta * 14.0));
+            const approachingGround = isAirborne && this.jumpVerticalVelocity < -0.6 && lodOptions.groundClearance !== undefined
+                ? 1 - THREE.MathUtils.smoothstep(lodOptions.groundClearance, 0.025, 0.46) : 0;
+            const targetAir = isAirborne ? 1 - approachingGround * 0.72 : 0;
+            const airResponse = this.jumpState === 'LANDING' || approachingGround > 0 ? 24 : 15;
+            this.airBlendWeight += (targetAir - this.airBlendWeight) * (1 - Math.exp(-delta * airResponse));
             if (this.jumpState === 'AIRBORNE') {
                 this.airTime += delta;
             } else if (this.airBlendWeight < 0.01) {
@@ -587,7 +645,8 @@ export class AvatarRetargeter {
 
             if (this.airBlendWeight > 0.001) {
                 _clearTargetDict(_scratchAirTargets);
-                AnimationLibrary.solveJumpAirborne(this.jumpVerticalVelocity, _scratchAirTargets, this.restHipsY, this.airTime);
+                AnimationLibrary.solveJumpAirborne(this.jumpVerticalVelocity, _scratchAirTargets, this.restHipsY,
+                    this.airTime, this.speedNorm, this.jumpLead);
                 const wAir = this.airBlendWeight;
 
                 for (const bone in _scratchGroundTargets) {
@@ -621,6 +680,20 @@ export class AvatarRetargeter {
                 }
             }
 
+            if (this.jumpState === 'ANTICIPATION' && targets.Hips) {
+                const load = THREE.MathUtils.smoothstep(this.jumpPoseTime, 0, 0.07);
+                targets.Hips.posY = (targets.Hips.posY ?? this.restHipsY) - 0.062 * load;
+                if (targets.Spine) targets.Spine.x += 0.14 * load;
+                if (targets.LeftUpperArm) targets.LeftUpperArm.x += 0.24 * load;
+                if (targets.RightUpperArm) targets.RightUpperArm.x += 0.24 * load;
+                if (targets.LeftUpperLeg) targets.LeftUpperLeg.x -= 0.22 * load;
+                if (targets.RightUpperLeg) targets.RightUpperLeg.x -= 0.22 * load;
+                if (targets.LeftLowerLeg) targets.LeftLowerLeg.x += 0.42 * load;
+                if (targets.RightLowerLeg) targets.RightLowerLeg.x += 0.42 * load;
+                if (targets.LeftFoot) targets.LeftFoot.x -= 0.20 * load;
+                if (targets.RightFoot) targets.RightFoot.x -= 0.20 * load;
+            }
+
             // 4. Additive Landing Spring (Argon Spec #6 - Damped Harmonic Gamma Impulse)
             if (this.landingSpringTime < 0.65) {
                 this.landingSpringTime += delta;
@@ -631,7 +704,7 @@ export class AvatarRetargeter {
                 const squashFactor = this.landingImpactIntensity * envelope * rebound;
 
                 if (targets.Hips) {
-                    targets.Hips.posY = (targets.Hips.posY !== undefined ? targets.Hips.posY : this.restHipsY) - 0.16 * squashFactor;
+                    targets.Hips.posY = (targets.Hips.posY ?? this.restHipsY) - 0.105 * squashFactor;
                     targets.Hips.x = (targets.Hips.x || 0) + 0.18 * squashFactor;
                 }
                 if (targets.Spine) {
@@ -649,6 +722,8 @@ export class AvatarRetargeter {
                 if (targets.RightUpperLeg) {
                     targets.RightUpperLeg.x = (targets.RightUpperLeg.x || 0) - 0.20 * Math.max(0, squashFactor);
                 }
+                if (targets.LeftFoot) targets.LeftFoot.x -= 0.20 * Math.max(0, squashFactor);
+                if (targets.RightFoot) targets.RightFoot.x -= 0.20 * Math.max(0, squashFactor);
             }
         }
 
@@ -658,16 +733,6 @@ export class AvatarRetargeter {
             if (drinkTargets.RightLowerArm) targets.RightLowerArm = drinkTargets.RightLowerArm;
             if (drinkTargets.RightHand) targets.RightHand = drinkTargets.RightHand;
             if (drinkTargets.Head) targets.Head = drinkTargets.Head;
-        } else if (typeof window !== 'undefined' && window.inworldHologramSystem?.currentTool && window.inworldHologramSystem.currentTool !== 'NONE') {
-            // Upper body maintains typing posture on floating hologram while walking
-            const tapL = Math.sin(this.time * 11.0) * 0.035;
-            const tapR = Math.cos(this.time * 13.0) * 0.035;
-            targets.LeftUpperArm = { x: -0.42, y: 0.15, z: -1.25 };
-            targets.RightUpperArm = { x: -0.42, y: -0.15, z: 1.25 };
-            targets.LeftLowerArm = { x: -0.18, y: -1.22 + tapL, z: 0.35 };
-            targets.RightLowerArm = { x: -0.18, y: 1.22 + tapR, z: -0.35 };
-            targets.LeftHand = { x: 0.16, y: 0, z: -0.02 };
-            targets.RightHand = { x: 0.16, y: 0, z: 0.02 };
         } else if (this.currentHandPose && this.currentHandPose !== 'empty_hand') {
             // Natural relaxed carry posture:
             // Upper arm rests comfortably down beside ribcage with gentle gait damping / breath
@@ -682,6 +747,20 @@ export class AvatarRetargeter {
                 targets.LeftUpperArm = { x: -0.08, y: 0.02, z: -1.28 - breathSway };
                 targets.LeftLowerArm = { x: -0.04, y: -0.15, z: 0.15 };
             }
+        }
+
+        if (this.holdingUmbrella) {
+            targets.RightUpperArm = { x: -0.36, y: -0.07, z: 1.43 };
+            targets.RightLowerArm = { x: -0.16, y: 1.14, z: -0.04 };
+            targets.RightHand = { x: 0.16, y: 0.10, z: -0.12 };
+        }
+
+        const typing = lodOptions.hologramTyping && !isMoving && !isSeated && !this.holdingUmbrella && !drinkTargets &&
+            this.jumpState === 'GROUNDED' && (!this.currentAnim || this.currentAnim === 'Idle') &&
+            (!this.currentHandPose || this.currentHandPose === 'empty_hand');
+        this.hologramTypingWeight = THREE.MathUtils.damp(this.hologramTypingWeight, Number(Boolean(typing)), 14, delta);
+        if (this.hologramTypingWeight > 0.01 && targets.Head) {
+            targets.Head.x += 0.13 * this.hologramTypingWeight;
         }
 
         // Update Secondary Motion Physics & Spring-Damper Dynamics (Smooth continuous LOD blend)
@@ -748,7 +827,9 @@ export class AvatarRetargeter {
         }
 
         // Apply smoothed targets to semantic bones
-        const blendFactor = Math.min(1.0, delta * 16.0);
+        const blendFactor = this.hasPose ? 1 - Math.exp(-20 * delta) : 1;
+        const legBlend = this.hasPose && !isSeated && gaitSpeed > 0.12 ? 1 - Math.exp(-32 * delta) : blendFactor;
+        this.hasPose = true;
         const hips = this.mappedBones.Hips;
 
         if (targets.Hips && hips) {
@@ -765,14 +846,41 @@ export class AvatarRetargeter {
             if (!bone) continue;
 
             const t = targets[boneName];
+            const jointBlend = /(?:Leg|Foot|Toes)$/.test(boneName) ? legBlend : blendFactor;
             const cur = this.currentRots[boneName] || { x: bone.rotation.x, y: bone.rotation.y, z: bone.rotation.z };
 
-            cur.x += (t.x - cur.x) * blendFactor;
-            cur.y += (t.y - cur.y) * blendFactor;
-            cur.z += (t.z - cur.z) * blendFactor;
+            cur.x += (t.x - cur.x) * jointBlend;
+            cur.y += (t.y - cur.y) * jointBlend;
+            cur.z += (t.z - cur.z) * jointBlend;
 
             bone.rotation.set(cur.x, cur.y, cur.z);
             this.currentRots[boneName] = cur;
+        }
+
+        if (!isSeated && lodOptions.groundHeight && gaitDistance > 0.0003 &&
+            this.jumpState === 'GROUNDED' && gaitSpeed > 0.11) {
+            this.footContact.apply(this.gaitPhase / STEP_CYCLE, this.gaitStance, rootObj.rotation.y);
+        } else {
+            this.footContact.reset();
+        }
+
+        const lapPose = isSeated && ['SitIdle', 'SitRelaxed', 'SitLookingAtView'].includes(this.currentAnim) && !drinkTargets;
+        this.lapWeight += (Number(lapPose) - this.lapWeight) * blendFactor;
+        if (this.lapWeight > 0.01 && !lodOptions.skipSecondaryMotion) {
+            for (const side of ['Left', 'Right']) {
+                if (side === 'Right' && this.holdingUmbrella) continue;
+                const upperArm = this.mappedBones[`${side}UpperArm`];
+                const elbow = this.mappedBones[`${side}LowerArm`];
+                const wrist = this.mappedBones[`${side}Hand`];
+                const thigh = this.mappedBones[`${side}UpperLeg`];
+                const knee = this.mappedBones[`${side}LowerLeg`];
+                if (!upperArm || !elbow || !wrist || !thigh || !knee) continue;
+                thigh.getWorldPosition(lapTarget);
+                lapTarget.lerp(knee.getWorldPosition(lapKnee), side === 'Left' ? 0.72 : 0.59);
+                lapTarget.y += 0.092;
+                lapTarget.lerp(wrist.getWorldPosition(lapWrist), 1 - this.lapWeight);
+                placeLimbEnd(upperArm, elbow, wrist, lapTarget, false);
+            }
         }
 
         // Procedural Skirt Draping & Inverse-Kinematic Cloth Compensation
@@ -780,7 +888,7 @@ export class AvatarRetargeter {
         // When legs pitch/rotate (sitting or walking), we must counteract the parent leg's
         // rotation on SkirtBack to prevent the back of the skirt from sticking horizontally
         // through chair backrests or flying up like Marilyn Monroe.
-        const isSitting = this.currentAnim.startsWith('Sit');
+        const isSitting = isSeated;
         const lLeg = this.mappedBones.LeftUpperLeg;
         const rLeg = this.mappedBones.RightUpperLeg;
 
@@ -798,12 +906,34 @@ export class AvatarRetargeter {
         if (!lodOptions.skipFingerCurl) {
             this.applyFingerCurl(delta);
         }
+        if (this.hologramTypingWeight > 0.01 && !drinkTargets && !this.holdingUmbrella) {
+            this.alignHologramHands(rootObj);
+        }
 
         // Apply secondary hair and skirt dynamics
         this.solveSecondaryMotion(delta, lodOptions);
 
         // Apply dynamic katana & scabbard clearance for Kimono Robin
         this.solveDynamicKatanaClearance();
+    }
+
+    alignHologramHands(root) {
+        const { y, z } = HOLOGRAM_KEYBOARD;
+        const weight = this.hologramTypingWeight;
+        root.getWorldQuaternion(typingYaw);
+        for (const { wrist, shoulder, elbow, finger, side } of this.typingArms) {
+            const tap = 0.007 * (1 + Math.sin(this.time * (side > 0 ? 9 : 11) + side));
+            typingTarget.set(side * 0.126, y + 0.031 + tap, z - 0.092);
+            root.localToWorld(typingTarget).lerp(wrist.getWorldPosition(typingWrist), 1 - weight);
+            typingPole.set(side * 0.32, -1, -0.16).applyQuaternion(typingYaw);
+            placeLimbEnd(shoulder, elbow, wrist, typingTarget, false, typingPole);
+            if (finger) {
+                wrist.getWorldPosition(typingWrist);
+                finger.getWorldPosition(typingFinger).sub(typingWrist);
+                typingForward.set(-side * 0.10, -0.21, 1).applyQuaternion(typingYaw);
+                aimBone(wrist, typingFinger, typingForward.lerp(typingFinger.normalize(), 1 - weight));
+            }
+        }
     }
 
     /**
@@ -937,6 +1067,10 @@ export class AvatarRetargeter {
                     b.quaternion.copy(b.userData.restQuaternion);
                     // Gentle neat inward drape along front
                     if (b.name.includes('SkirtFront0')) {
+                        const thigh = this.mappedBones[isLeft ? 'LeftUpperLeg' : 'RightUpperLeg'];
+                        const follow = THREE.MathUtils.clamp(-thigh.rotation.x, 0, 0.5);
+                        _compQuat.identity().slerp(isLeft ? _invLLeg : _invRLeg, 0.66 - follow * 0.56);
+                        b.quaternion.premultiply(_compQuat);
                         b.rotateZ(isLeft ? -0.04 : 0.04);
                     } else if (b.name.includes('SkirtFront1')) {
                         b.rotateZ(isLeft ? -0.03 : 0.03);
@@ -1014,19 +1148,8 @@ export class AvatarRetargeter {
             }
         }
 
-        // 2. Skirt Standing / Running Inertia Spring Dynamics (Semi-Implicit Euler)
-        const isSitting = this.currentAnim?.startsWith('Sit');
-        if (!isSitting) {
-            const skirtWind = Math.sin(this.physicsTime * 1.9) * 0.020;
-            const skirtTarget = -(speed * 0.08) + skirtWind;
-            const skirtForce = (skirtTarget - this.skirtInertiaAngle) * 36.0;
-            const skirtDamping = this.skirtInertiaVel * 9.0;
-            this.skirtInertiaVel += (skirtForce - skirtDamping) * dt;
-            this.skirtInertiaAngle += this.skirtInertiaVel * dt;
-        } else {
-            this.skirtInertiaAngle = 0;
-            this.skirtInertiaVel = 0;
-        }
+        const landing = this.landingImpactIntensity * Math.exp(-this.landingSpringTime * 12) * 0.085;
+        this.skirtCloth?.step(dt, this.secondaryMotion, this.mappedBones.Hips?.rotation, this.isSeated, landing, this.physicsTime);
     }
 
     solveSecondaryMotion(delta, lodOptions = {}) {
@@ -1040,6 +1163,7 @@ export class AvatarRetargeter {
                         this.hairBones[i].quaternion.copy(this.hairBones[i].userData.restQuaternion);
                     }
                 }
+                this.skirtCloth?.reset();
                 this.isSecondaryResetToRest = true;
             }
             return;
@@ -1073,196 +1197,123 @@ export class AvatarRetargeter {
             }
         }
 
-        // Render pass: Apply skirt inertia and gait sway with continuous S-curve blend
-        const isSitting = this.currentAnim?.startsWith('Sit');
-        if (!isSitting && this.skirtBones) {
-            const skirtInertia = (this.skirtInertiaAngle || 0) * pWeight;
-            const sideFlare = (this.speedNorm * 0.04) * pWeight;
-            const walkSway = Math.sin(this.gaitPhase) * (0.026 * this.speedNorm) * pWeight;
-
-            if (this.skirtBones.front) {
-                for (let i = 0; i < this.skirtBones.front.length; i++) {
-                    const b = this.skirtBones.front[i];
-                    b.rotateX(skirtInertia);
-                    b.rotateZ(walkSway * 0.35);
-                }
-            }
-            if (this.skirtBones.back) {
-                for (let i = 0; i < this.skirtBones.back.length; i++) {
-                    const b = this.skirtBones.back[i];
-                    b.rotateX(-skirtInertia);
-                    b.rotateZ(-walkSway * 0.35);
-                }
-            }
-            if (this.skirtBones.side) {
-                for (let i = 0; i < this.skirtBones.side.length; i++) {
-                    const b = this.skirtBones.side[i];
-                    const isLeft = b.name.includes('_L_');
-                    b.rotateZ(isLeft ? (-sideFlare + walkSway) : (sideFlare + walkSway));
-                    b.rotateX(skirtInertia * 0.25);
-                }
-            }
-        }
+        this.skirtCloth?.apply(pWeight);
     }
 
-    solveLocomotion(delta, targets, wLoco = 1.0) {
-        const speed = this.speedNorm;
-        // Natural human walking cadence: 8.2 rad/s (~1.3Hz) at stroll up to 13.6 rad/s (~2.2Hz) at full sprint
-        const cadence = THREE.MathUtils.lerp(8.2, 13.6, THREE.MathUtils.clamp((speed - 0.35) / 0.65, 0, 1));
-        const prevPhase = this.gaitPhase;
-
-        // Anti-Skating Stride Phase Settle:
-        // When coming to a stop, advance gait phase towards the closest stable bilateral stance (0 or PI)
-        if (this.targetSpeedNorm === 0) {
-            const targetPhase = (this.gaitPhase > Math.PI * 0.5 && this.gaitPhase < Math.PI * 1.5) ? Math.PI : (this.gaitPhase >= Math.PI * 1.5 ? Math.PI * 2 : 0);
-            const diffPhase = targetPhase - this.gaitPhase;
-            this.gaitPhase += diffPhase * Math.min(1.0, delta * 12.0);
-            if (this.gaitPhase >= Math.PI * 2) this.gaitPhase = 0;
-        } else {
-            this.gaitPhase = (this.gaitPhase + delta * cadence) % (Math.PI * 2);
-        }
+    solveLocomotion(delta, targets, weight = 1, travelDistance, groundHeight, speed = this.speedNorm, pivotWeight = 0) {
+        const run = THREE.MathUtils.smoothstep(speed, 0.45, 1);
+        const walk = Math.min(1, speed / 0.45);
+        const turnStride = Math.max(0.73, 1 - Math.abs(this.turnVelocity) * 0.055);
+        const stride = Math.sqrt(weight) * (0.48 + walk * 0.52);
+        // Keep the distance traversed in stance equal to the ankle sweep.
+        const cycleDistance = THREE.MathUtils.lerp(0.71 + walk * 0.49, 1.93, run) * turnStride;
+        const fallbackSpeed = speed <= 0.45 ? WALK_SPEED * walk : WALK_SPEED + (SPRINT_SPEED - WALK_SPEED) * run;
+        const distance = travelDistance ?? fallbackSpeed * delta;
+        const previousPhase = this.gaitPhase;
+        const isGrounded = this.jumpState === 'GROUNDED' || this.jumpState === 'LANDING';
+        if (isGrounded) this.gaitPhase = (previousPhase + distance / cycleDistance * STEP_CYCLE) % STEP_CYCLE;
         const p = this.gaitPhase;
 
-        // Foot plant contact events (auditory footstep & ripple triggers)
-        if (this.onFootPlant) {
-            if (prevPhase < Math.PI && p >= Math.PI) {
-                this.onFootPlant('left', speed > 0.65);
-            } else if (p < prevPhase && prevPhase > Math.PI) {
-                this.onFootPlant('right', speed > 0.65);
-            }
+        if (isGrounded && speed > 0.12 && distance > 0 && this.onFootPlant &&
+            (this.jumpState !== 'LANDING' || this.landingSpringTime > 0.09)) {
+            if (p < previousPhase) this.onFootPlant('left', run > 0.45);
+            else if (previousPhase < Math.PI && p >= Math.PI) this.onFootPlant('right', run > 0.45);
         }
 
-        // Amplitude scaling proportional to sqrt(wLoco) for natural takeoff / stopping ramp (Argon Spec #2)
-        const strideScale = Math.sqrt(Math.max(0, wLoco));
-
-        // 1. Torso Forward Lean & Dynamic Banking into Turns
-        const totalLean = THREE.MathUtils.lerp(0.04, 0.22, THREE.MathUtils.clamp((speed - 0.35) / 0.65, 0, 1)) * strideScale;
-        const spinePitch = totalLean * 0.55;
-        const chestPitch = totalLean * 0.28;
-        const upperChestPitch = totalLean * 0.17;
-
-        // Pelvic Yaw & Counter-Twist
-        const pelvicYaw = Math.sin(p) * (0.024 + 0.032 * speed) * strideScale;
-        const chestTwist = -pelvicYaw * 0.70;
-        const spineTwist = -pelvicYaw * 0.30;
-
-        // Directional Turn Banking: Lean torso and chest naturally into turns
-        const bankAngle = THREE.MathUtils.clamp((this.turnVelocity || 0) * -0.05, -0.12, 0.12) * THREE.MathUtils.clamp(speed * 1.5, 0.2, 1.0) * strideScale;
-
-        // Pelvic Roll (Trendelenburg tilt): As stance leg accepts weight, hips roll ~3.5°
-        const pelvicRoll = Math.cos(p) * (0.028 + 0.032 * speed) * strideScale;
-
-        targets.Spine = { x: spinePitch, y: spineTwist, z: -pelvicRoll * 0.5 + bankAngle * 0.65 };
-        targets.Chest = { x: chestPitch, y: chestTwist, z: -pelvicRoll * 0.25 + bankAngle * 0.35 };
-        targets.UpperChest = { x: upperChestPitch, y: 0, z: bankAngle * 0.15 };
-
-        // Head Gaze Compensation: Keep eyes level despite torso pitch and banking
-        const headCompensation = -totalLean * 0.88;
-        targets.Head = { x: headCompensation - 0.03, y: -chestTwist * 0.35, z: -bankAngle * 0.4 };
-        targets.Neck = { x: -0.02 * speed * strideScale, y: 0, z: 0 };
-
-        // Pelvis Dynamics: Vertical bobbing & lateral weight transfer
-        const bobAmp = (0.016 + 0.024 * speed) * strideScale;
-        const verticalBob = Math.sin(p * 2 - Math.PI / 2) * bobAmp + bobAmp * 0.5;
-        const lateralAmp = (0.008 + 0.014 * speed) * strideScale;
+        const root = groundHeight && this.jumpState === 'GROUNDED' ? this.model.parent : null;
+        const slopeLean = root ? THREE.MathUtils.clamp((groundHeight(
+            root.position.x + Math.sin(root.rotation.y) * 0.55,
+            root.position.z + Math.cos(root.rotation.y) * 0.55
+        ) - root.position.y) * 0.19, -0.045, 0.085) : 0;
+        const lean = (0.038 + run * 0.14 + slopeLean) * stride;
+        const yaw = Math.cos(p - 0.24) * (0.061 + run * 0.031) * stride;
+        const roll = Math.sin(p - 0.19) * (0.027 - run * 0.006) * stride;
+        const bank = THREE.MathUtils.clamp(-this.turnVelocity * 0.035, -0.13, 0.13) * stride;
+        const legLength = (this.leftThigh + this.leftShin + this.rightThigh + this.rightShin) * 0.5;
+        const stance = THREE.MathUtils.lerp(0.61, 0.47, run);
+        this.gaitStance = stance;
+        const modelScale = Math.abs(this.model.scale.y) || 1;
+        const reach = Math.min(legLength * 0.62, cycleDistance * stance * 0.5 / modelScale) * Math.sqrt(weight) * (1 - pivotWeight * 0.66);
+        // Lower the hips at contact so the planted leg can extend without lifting the shoe.
+        const reachDrop = legLength - Math.sqrt(legLength * legLength - reach * reach);
+        const hipHeight = -reachDrop * (0.42 + 0.58 * Math.cos(p) ** 2) - legLength * 0.019 * stride;
+        const hipPitch = lean * 0.24;
         targets.Hips = {
-            x: 0.02 + 0.04 * speed * strideScale,
-            y: pelvicYaw,
-            z: pelvicRoll + bankAngle * 0.4,
-            posY: this.restHipsY + verticalBob,
-            posX: (this.restHipsX || 0) + Math.sin(p) * lateralAmp
+            x: hipPitch, y: yaw, z: roll + bank * 0.38,
+            posY: this.restHipsY + hipHeight,
+            posX: this.restHipsX + Math.sin(p - 0.35) * stride * (0.020 - run * 0.008)
         };
+        targets.Spine = { x: lean * 0.46, y: -yaw * 0.28, z: -roll * 0.52 + bank * 0.38 };
+        targets.Chest = { x: lean * 0.30, y: -yaw * 0.72, z: -roll * 0.30 + bank * 0.35 };
+        targets.UpperChest = { x: lean * 0.14, y: 0, z: bank * 0.14 };
+        targets.Neck = { x: -lean * 0.26, y: 0, z: 0 };
+        targets.Head = { x: -lean * 0.72, y: yaw * 0.21, z: -bank * 0.42 };
 
-        // 2. Legs: Stride and Organic Biphasic Knee Flexion (Argon Spec #4 - Double-Bump Curve)
-        const strideAmp = THREE.MathUtils.lerp(0.44, 0.72, THREE.MathUtils.clamp((speed - 0.35) / 0.65, 0, 1)) * strideScale;
-        const legSwingL = Math.sin(p) * strideAmp;
-        const legSwingR = -Math.sin(p) * strideAmp;
+        const cycle = p / STEP_CYCLE;
+        solveStrideLeg(targets, 'Left', cycle, stance, reach, stride, run, hipHeight, this.leftThigh, this.leftShin,
+            root, groundHeight, this.mappedBones.LeftUpperLeg?.position.x ?? 0.06, modelScale);
+        solveStrideLeg(targets, 'Right', (cycle + 0.5) % 1, stance, reach, stride, run, hipHeight, this.rightThigh, this.rightShin,
+            root, groundHeight, this.mappedBones.RightUpperLeg?.position.x ?? -0.06, modelScale);
 
-        targets.LeftUpperLeg = { x: legSwingL, y: 0.02 * speed, z: -pelvicRoll * 0.4 };
-        targets.RightUpperLeg = { x: legSwingR, y: -0.02 * speed, z: -pelvicRoll * 0.4 };
-
-        // Biphasic knee angle solver:
-        // Swing Phase: High knee lift during leg forward swing
-        // Stance Phase: Impact cushion flexion when foot takes weight (shock absorption)
-        const computeNaturalKneeAngle = (phase, spd) => {
-            const swingWave = Math.max(0, Math.sin(phase - 0.5));
-            const swingFlex = Math.pow(swingWave, 1.4) * (0.65 + 0.45 * spd);
-
-            const stanceWindow = Math.max(0, -Math.sin(phase - 0.5));
-            const stancePulse = Math.pow(Math.sin(stanceWindow * Math.PI), 2.0);
-            const stanceFlex = stancePulse * (0.18 + 0.14 * spd);
-
-            const microBend = 0.05;
-            return (microBend + swingFlex + stanceFlex) * strideScale;
-        };
-
-        const kneeL = computeNaturalKneeAngle(p, speed);
-        const kneeR = computeNaturalKneeAngle((p + Math.PI) % (Math.PI * 2), speed);
-        targets.LeftLowerLeg = { x: kneeL, y: 0, z: 0 };
-        targets.RightLowerLeg = { x: kneeR, y: 0, z: 0 };
-
-        // 3. Biomechanical Foot Strike Rolling (Heel Strike -> Midstance -> Toe Push-off -> Swing)
-        const computeFootPitch = (phase) => {
-            if (phase < Math.PI * 0.45) {
-                const t = phase / (Math.PI * 0.45);
-                return THREE.MathUtils.lerp(0.24, -0.02, t);
-            } else if (phase < Math.PI) {
-                const t = (phase - Math.PI * 0.45) / (Math.PI * 0.55);
-                return THREE.MathUtils.lerp(-0.02, -0.42, t);
-            } else {
-                const t = (phase - Math.PI) / Math.PI;
-                return THREE.MathUtils.lerp(-0.42, 0.24, Math.sin(t * Math.PI * 0.5));
-            }
-        };
-
-        const footPitchL = computeFootPitch(p) * THREE.MathUtils.lerp(0.85, 1.25, speed) * strideScale;
-        const footPitchR = computeFootPitch((p + Math.PI) % (Math.PI * 2)) * THREE.MathUtils.lerp(0.85, 1.25, speed) * strideScale;
-
-        targets.LeftFoot = { x: footPitchL, y: 0, z: 0 };
-        targets.RightFoot = { x: footPitchR, y: 0, z: 0 };
-
-        // 4. Upper Body Kinematic Chain: Clavicle -> UpperArm -> Forearm -> Wrist (Argon Spec #5)
-        // Arms swing counter to legs: armPhase = p + Math.PI
-        const armPhaseL = p + Math.PI;
-        const armPhaseR = p;
-
-        // Clavicle / Shoulder: Leads arm by +0.15 rad
-        const clavicleBob = Math.cos(p * 2.0) * 0.025 * speed * strideScale;
-        const clavicleY_L = Math.sin(armPhaseL + 0.15) * 0.08 * speed * strideScale;
-        const clavicleY_R = Math.sin(armPhaseR + 0.15) * 0.08 * speed * strideScale;
-        targets.LeftShoulder = { x: 0, y: clavicleY_L, z: -clavicleBob };
-        targets.RightShoulder = { x: 0, y: clavicleY_R, z: clavicleBob };
-
-        // Upper Arm
-        const swingAmp = THREE.MathUtils.lerp(0.38, 0.54, THREE.MathUtils.clamp((speed - 0.35) / 0.65, 0, 1)) * strideScale;
-        const swingL = Math.sin(armPhaseL) * swingAmp;
-        const swingR = Math.sin(armPhaseR) * swingAmp;
-
-        const inwardAmp = THREE.MathUtils.lerp(0.12, 0.20, THREE.MathUtils.clamp((speed - 0.35) / 0.65, 0, 1));
-        const inwardL = Math.max(0, swingL) * inwardAmp;
-        const inwardR = Math.max(0, swingR) * inwardAmp;
-
-        targets.LeftUpperArm = { x: -swingL, y: inwardL * 0.38, z: -1.24 + inwardL * 0.30 };
-        targets.RightUpperArm = { x: -swingR, y: -inwardR * 0.38, z: 1.24 - inwardR * 0.30 };
-
-        // Forearm / Elbow: Lags UpperArm by -0.45 rad (Successive breaking of joints)
-        const elbowBase = (0.16 + 0.50 * THREE.MathUtils.smoothstep(speed, 0.3, 1.0)) * strideScale;
-        const elbowDynL = Math.sin(armPhaseL - 0.45) * 0.28 * speed * strideScale;
-        const elbowDynR = Math.sin(armPhaseR - 0.45) * 0.28 * speed * strideScale;
-        const pumpAmp = THREE.MathUtils.lerp(0.55, 0.85, THREE.MathUtils.clamp((speed - 0.35) / 0.65, 0, 1));
-
-        targets.LeftLowerArm = { x: -0.06, y: -(elbowBase + Math.max(0, swingL) * pumpAmp + Math.max(0, elbowDynL)), z: 0 };
-        targets.RightLowerArm = { x: -0.06, y: (elbowBase + Math.max(0, swingR) * pumpAmp + Math.max(0, elbowDynR)), z: 0 };
-
-        // Wrist / Hand: Lags by -0.85 rad with drag follow-through
-        const wristPitchL = Math.sin(armPhaseL - 0.85) * 0.14 * speed * strideScale;
-        const wristPitchR = Math.sin(armPhaseR - 0.85) * 0.14 * speed * strideScale;
-        const wristRollL  = (Math.cos(armPhaseL - 0.70) * 0.08 * speed - 0.04) * strideScale;
-        const wristRollR  = (Math.cos(armPhaseR - 0.70) * 0.08 * speed + 0.04) * strideScale;
-
-        targets.LeftHand = { x: wristPitchL, y: 0, z: wristRollL };
-        targets.RightHand = { x: wristPitchR, y: 0, z: wristRollR };
+        // The arms counter the legs, with elbow bend and forward reach increasing into a run.
+        const leftSwing = Math.cos(p - 0.24);
+        const armSwing = (0.27 + run * 0.24) * stride;
+        const elbow = (0.24 + run * 0.62) * stride;
+        const shoulderTwist = leftSwing * (0.032 + run * 0.052) * stride;
+        const armsDown = 1.41 - run * 0.06;
+        targets.LeftShoulder = { x: 0, y: shoulderTwist, z: -0.016 * stride };
+        targets.RightShoulder = { x: 0, y: -shoulderTwist, z: 0.016 * stride };
+        const armSet = -0.045 - run * 0.12;
+        targets.LeftUpperArm = { x: leftSwing * armSwing + armSet, y: 0.035, z: -armsDown };
+        targets.RightUpperArm = { x: -leftSwing * armSwing + armSet, y: -0.035, z: armsDown };
+        const elbowSwing = Math.cos(p - 0.48) * (0.09 + run * 0.18) * stride;
+        targets.LeftLowerArm = { x: -0.03, y: -elbow + elbowSwing, z: 0 };
+        targets.RightLowerArm = { x: -0.03, y: elbow + elbowSwing, z: 0 };
+        const wristSwing = Math.cos(p - 0.73) * (0.04 + run * 0.046) * stride;
+        targets.LeftHand = { x: wristSwing, y: 0, z: -0.034 };
+        targets.RightHand = { x: -wristSwing, y: 0, z: 0.034 };
     }
+
+}
+
+// Sagittal two-bone IK. Sweep the stance foot back at a steady rate and arc the swing foot forward.
+function solveStrideLeg(targets, side, phase, stance, reach, stride, run, hipHeight, thigh, shin,
+    root, groundHeight, lateral, scale) {
+    const legLength = thigh + shin;
+    const swing = phase > stance;
+    const t = swing ? (phase - stance) / (1 - stance) : phase / stance;
+    const smooth = t * t * (3 - 2 * t);
+    // Match the stance speed at lift-off and touchdown to avoid snapping the ankle.
+    const tangent = -2 * (1 - stance) / stance;
+    const swingCurve = 2 * smooth - 1 + tangent * t * (1 - t) * (1 - 2 * t);
+    const forward = (swing ? swingCurve : 1 - 2 * t) * reach;
+    const clearance = swing ? Math.sin(t * Math.PI) ** 1.35 * legLength * (0.088 + run * 0.16) * stride : 0;
+    const heel = 0.17 - run * 0.035;
+    const push = 0.29 + run * 0.14;
+    const pitch = swing
+        ? THREE.MathUtils.lerp(push, -heel, smooth)
+        : -heel * Math.max(0, 1 - t * 5) ** 2 + push * Math.max(0, (t - 0.64) / 0.36) ** 2;
+
+    let terrainLift = 0;
+    if (root) {
+        const sine = Math.sin(root.rotation.y);
+        const cosine = Math.cos(root.rotation.y);
+        const x = root.position.x + (lateral * cosine + forward * sine) * scale;
+        const z = root.position.z + (forward * cosine - lateral * sine) * scale;
+        terrainLift = THREE.MathUtils.clamp(groundHeight(x, z) - root.position.y, -0.15, 0.18) / scale;
+    }
+    const rollAngle = pitch * stride;
+    const rockerLift = Math.abs(Math.sin(rollAngle)) * legLength * (rollAngle < 0 ? 0.075 : 0.15);
+    const ankleLift = clearance + rockerLift + terrainLift;
+    const down = legLength * 0.992 + hipHeight - ankleLift;
+    const length = THREE.MathUtils.clamp(Math.hypot(forward, down), Math.abs(thigh - shin) + 0.001, legLength - 0.001);
+    const cosine = THREE.MathUtils.clamp((thigh * thigh + length * length - shin * shin) / (2 * thigh * length), -1, 1);
+    const kneeCosine = THREE.MathUtils.clamp((thigh * thigh + shin * shin - length * length) / (2 * thigh * shin), -1, 1);
+    const knee = Math.PI - Math.acos(kneeCosine);
+    const upper = -Math.atan2(forward, down) - Math.acos(cosine) - targets.Hips.x;
+    targets[side + 'UpperLeg'] = { x: upper, y: 0, z: -targets.Hips.z * 0.55 };
+    targets[side + 'LowerLeg'] = { x: knee, y: 0, z: 0 };
+    targets[side + 'Foot'] = { x: rollAngle - (upper + knee + targets.Hips.x), y: 0, z: 0 };
 }
 
 if (typeof window !== 'undefined') {

@@ -105,17 +105,7 @@ export class VoiceChatManager {
             // Set initial mute state
             this.setMuted(this.isMuted);
 
-            // If we have connected peers, attach local tracks to their PeerConnections
-            for (const [peerId, peer] of this.peers.entries()) {
-                if (peer.pc && peer.pc.signalingState !== 'closed') {
-                    const senders = peer.pc.getSenders();
-                    const audioSender = senders.find(s => s.track && s.track.kind === 'audio');
-                    const localTrack = this.localStream.getAudioTracks()[0];
-                    if (!audioSender && localTrack) {
-                        peer.pc.addTrack(localTrack, this.localStream);
-                    }
-                }
-            }
+            await Promise.allSettled(Array.from(this.peers.values(), peer => this.updatePeerMicrophone(peer)));
 
             return true;
         } catch (err) {
@@ -123,6 +113,11 @@ export class VoiceChatManager {
             this.showToast('Microphone access unavailable or denied', 'warning');
             return false;
         }
+    }
+
+    updatePeerMicrophone(peer) {
+        const track = this.localStream?.getAudioTracks()[0] || null;
+        return peer.audioTransceiver?.sender.replaceTrack(track);
     }
 
     startVadLoop() {
@@ -343,13 +338,6 @@ export class VoiceChatManager {
             outOfRangeCount: 0
         };
 
-        // Add local tracks if microphone is active
-        if (this.localStream) {
-            this.localStream.getAudioTracks().forEach(track => {
-                pc.addTrack(track, this.localStream);
-            });
-        }
-
         pc.onicecandidate = (event) => {
             if (event.candidate && window.multiplayerClient) {
                 window.multiplayerClient.send({
@@ -364,8 +352,9 @@ export class VoiceChatManager {
         };
 
         pc.ontrack = (event) => {
-            if (event.streams && event.streams[0]) {
-                const nodes = this._attachSpatialAudio(peerId, event.streams[0]);
+            if (event.track.kind === 'audio') {
+                const stream = event.streams[0] || new MediaStream([event.track]);
+                const nodes = this._attachSpatialAudio(peerId, stream);
                 if (nodes) {
                     peer.source = nodes.source;
                     peer.panner = nodes.panner;
@@ -376,7 +365,7 @@ export class VoiceChatManager {
         };
 
         pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
                 this.disconnectPeer(peerId);
             }
         };
@@ -388,10 +377,9 @@ export class VoiceChatManager {
     async initiatePeerConnection(peerId) {
         const peer = this.getOrCreatePeer(peerId);
         try {
-            const offer = await peer.pc.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: false
-            });
+            peer.audioTransceiver = peer.pc.addTransceiver('audio', { direction: 'sendrecv' });
+            await this.updatePeerMicrophone(peer);
+            const offer = await peer.pc.createOffer();
             await peer.pc.setLocalDescription(offer);
 
             if (window.multiplayerClient) {
@@ -426,14 +414,11 @@ export class VoiceChatManager {
                     peer.queuedCandidates = [];
                 }
 
-                // If local mic is active, attach tracks
-                if (this.localStream) {
-                    this.localStream.getAudioTracks().forEach(track => {
-                        const senders = peer.pc.getSenders();
-                        if (!senders.find(s => s.track && s.track.kind === 'audio')) {
-                            peer.pc.addTrack(track, this.localStream);
-                        }
-                    });
+                peer.audioTransceiver = peer.pc.getTransceivers()
+                    .find(transceiver => transceiver.receiver.track.kind === 'audio');
+                if (peer.audioTransceiver) {
+                    peer.audioTransceiver.direction = 'sendrecv';
+                    await this.updatePeerMicrophone(peer);
                 }
 
                 const answer = await peer.pc.createAnswer();

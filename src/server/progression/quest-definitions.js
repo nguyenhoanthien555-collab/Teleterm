@@ -3,6 +3,8 @@
  * Authoritative quest registry for developer onboarding and world exploration.
  */
 
+const HUB_KIOSK_TARGET = { x: 17.8, y: 1.19, z: -9 };
+
 const QUEST_DEFINITIONS = [
     {
         id: 'Q101',
@@ -12,29 +14,30 @@ const QUEST_DEFINITIONS = [
             vi: 'Chào mừng tới Developer Metaverse'
         },
         description: {
-            en: 'Speak with Lumina at the Developer Hub and inspect your terminal version.',
-            vi: 'Gặp gỡ Lumina tại Developer Hub và kiểm tra phiên bản terminal của bạn.'
+            en: 'Meet Lumina and check the game version at the Developer Hub kiosk.',
+            vi: 'Gặp Lumina và kiểm tra phiên bản game tại trạm thông tin ở Developer Hub.'
         },
         giverNpc: 'Lumina',
         steps: [
             {
                 id: 'step_talk_lumina',
                 text: {
-                    en: 'Talk to Lumina at the Developer Hub',
-                    vi: 'Nói chuyện với Lumina tại Developer Hub'
+                    en: 'Talk to Lumina',
+                    vi: 'Trò chuyện với Lumina'
                 },
                 type: 'talk_npc',
                 target: 'Lumina',
-                targetPos: { x: 0, y: 0, z: 0 }
+                targetPos: { x: 6.2, y: 0, z: -0.5 }
             },
             {
                 id: 'step_run_version',
                 text: {
-                    en: 'Run a command in Terminal (or Focus Mode)',
-                    vi: 'Thực thi một lệnh trong Terminal (hoặc Focus Mode)'
+                    en: 'Use Check version at the Developer Hub kiosk',
+                    vi: 'Chọn Kiểm tra phiên bản tại trạm thông tin ở Developer Hub'
                 },
-                type: 'terminal_command',
-                pattern: '.*'
+                type: 'inspect_hub_kiosk',
+                targetAnchorId: 'hub_kiosk_terminal',
+                targetPos: HUB_KIOSK_TARGET
             }
         ],
         rewards: {
@@ -58,6 +61,7 @@ const QUEST_DEFINITIONS = [
             vi: 'Mở bảng điều khiển Codex AI hoặc Antigravity và gửi một prompt trao đổi cùng AI.'
         },
         giverNpc: 'Lumina',
+        requiresHostTools: true,
         requires: ['Q101'],
         steps: [
             {
@@ -99,6 +103,7 @@ const QUEST_DEFINITIONS = [
             vi: 'Mở tab Trình Soạn Thảo IDE và kiểm tra trạng thái dự án bằng lệnh CLI.'
         },
         giverNpc: 'NoticeBoard',
+        requiresHostTools: true,
         requires: ['Q101'],
         steps: [
             {
@@ -135,8 +140,8 @@ const QUEST_DEFINITIONS = [
             vi: 'Kiểm định Mã nguồn'
         },
         description: {
-            en: 'Run system tests in ADE Studio or verify engine, then report back to Sakura.',
-            vi: 'Chạy kiểm thử hệ thống trong ADE Studio hoặc Verify Engine, sau đó báo cáo với Sakura.'
+            en: 'Run a brief world check at the Developer Hub kiosk, then report to Sakura.',
+            vi: 'Chạy kiểm tra thế giới tại trạm thông tin ở Developer Hub rồi báo cáo với Sakura.'
         },
         giverNpc: 'Sakura',
         requires: ['Q101'],
@@ -144,10 +149,12 @@ const QUEST_DEFINITIONS = [
             {
                 id: 'step_run_test',
                 text: {
-                    en: 'Trigger a Test Verification in ADE Studio (or run npm test)',
-                    vi: 'Kích hoạt một lượt Verify Test trong ADE Studio (hoặc chạy npm test)'
+                    en: 'Use Run world check at the Developer Hub kiosk',
+                    vi: 'Chọn Kiểm tra thế giới tại trạm thông tin ở Developer Hub'
                 },
-                type: 'verification_run'
+                type: 'run_world_diagnostics',
+                targetAnchorId: 'hub_kiosk_terminal',
+                targetPos: HUB_KIOSK_TARGET
             },
             {
                 id: 'step_report_sakura',
@@ -157,7 +164,7 @@ const QUEST_DEFINITIONS = [
                 },
                 type: 'talk_npc',
                 target: 'Sakura',
-                targetPos: { x: 5, y: 0, z: 12 }
+                targetPos: { x: 5.5, y: 0, z: -6 }
             }
         ],
         rewards: {
@@ -182,8 +189,8 @@ const QUEST_DEFINITIONS = [
             vi: 'Trà Đạo Tĩnh Tâm'
         },
         description: {
-            en: 'Buy a green tea can from the vending machine, sit in Seiza at the Tatami pavilion, and enjoy it.',
-            vi: 'Mua một lon trà xanh từ máy bán hàng, ngồi quỳ Seiza tại đình Tatami và thưởng trà.'
+            en: 'Get green tea from the vending machine, sit at the tea pavilion, and enjoy it.',
+            vi: 'Lấy trà xanh từ máy bán hàng, ngồi ở đình trà và thưởng trà.'
         },
         giverNpc: 'Kaede',
         requires: ['Q101'],
@@ -195,23 +202,25 @@ const QUEST_DEFINITIONS = [
                     vi: 'Mua hoặc cầm trên tay lon Trà Xanh từ Máy bán hàng'
                 },
                 type: 'hold_item',
-                itemId: 'drink_green_tea'
+                itemId: 'drink_green_tea',
+                targetAnchorId: 'village_vending_machine',
+                targetPos: { x: 3.6, y: 0.12, z: -21.5 }
             },
             {
                 id: 'step_sit_tatami',
                 text: {
-                    en: 'Sit in Seiza meditation at the Tatami Pavilion',
-                    vi: 'Ngồi quỳ Seiza tĩnh tâm tại Đình Trà Tatami'
+                    en: 'Sit on a tatami mat at the tea pavilion',
+                    vi: 'Ngồi trên chiếu tatami tại đình trà'
                 },
                 type: 'sit_anchor',
                 category: 'tatami',
-                targetPos: { x: -35, y: 0.5, z: 18 }
+                targetPos: { x: -22, y: 1.058, z: -25 }
             },
             {
                 id: 'step_drink_tea',
                 text: {
-                    en: 'Drink your green tea (Hold Right Mouse Button)',
-                    vi: 'Thưởng thức trà xanh (Giữ chuột phải để uống)'
+                    en: 'Hold right-click or tap Drink to enjoy your green tea',
+                    vi: 'Giữ chuột phải hoặc chạm Uống để thưởng trà xanh'
                 },
                 type: 'drink_item',
                 itemId: 'drink_green_tea'
@@ -228,7 +237,8 @@ const QUEST_DEFINITIONS = [
                 title: 'Tatami Garden Rain Lo-Fi',
                 artist: 'Zen Cyber Space'
             }
-        }
+        },
+        autoAccept: true
     },
     {
         id: 'Q104',
@@ -247,12 +257,12 @@ const QUEST_DEFINITIONS = [
             {
                 id: 'step_cross_bridge',
                 text: {
-                    en: 'Cross the Wooden River Bridge',
-                    vi: 'Băng qua Cây Cầu Gỗ bắc qua sông'
+                    en: 'Reach the middle of the wooden river bridge',
+                    vi: 'Đi đến giữa cầu gỗ bắc qua sông'
                 },
                 type: 'reach_region',
-                targetPos: { x: 0, y: 0, z: -40 },
-                radius: 12
+                targetPos: { x: 4, y: 0.92, z: 27.91 },
+                radius: 1.75
             },
             {
                 id: 'step_hilltop_bench',
@@ -261,8 +271,9 @@ const QUEST_DEFINITIONS = [
                     vi: 'Ngồi tại Băng ghế ngắm đỉnh Núi Tuyết trên đồi cao'
                 },
                 type: 'sit_anchor',
-                anchorId: 'bench-hilltop',
-                targetPos: { x: 22, y: 4.5, z: -85 }
+                anchorId: 'hilltop_panorama_bench',
+                targetAnchorId: 'hilltop_panorama_bench',
+                targetPos: { x: 34, y: 4.58, z: -48 }
             }
         ],
         rewards: {
@@ -276,12 +287,14 @@ const QUEST_DEFINITIONS = [
                 title: 'Alpine Peak Chillhop',
                 artist: 'High Altitude Beats'
             }
-        }
+        },
+        autoAccept: true
     },
     // Hub Notice Board Developer Bounties
     {
         id: 'B201',
         category: 'bounty',
+        requiresHostTools: true,
         title: {
             en: 'Bounty: Zero Defect Deploy',
             vi: 'Treo Thưởng: Bản Phát Hành Hoàn Hảo'
@@ -314,6 +327,7 @@ const QUEST_DEFINITIONS = [
     {
         id: 'B203',
         category: 'bounty',
+        requiresHostTools: true,
         title: {
             en: 'Bounty: CLI Power User',
             vi: 'Treo Thưởng: Cao Thủ Dòng Lệnh'
@@ -349,8 +363,8 @@ const QUEST_DEFINITIONS = [
             vi: 'Treo Thưởng: Tuần Tra Bến Tàu Hoàng Hôn'
         },
         description: {
-            en: 'Walk to the end of the Coastal Boardwalk Pier and ring the village bicycle bell on the way.',
-            vi: 'Đi dạo ra tận cùng Bến Tàu Bờ Biển và rung chuông xe đạp cổ trên đường đi.'
+            en: 'Ring the village bicycle bell, then walk to the far end of the coastal pier.',
+            vi: 'Rung chuông xe đạp cổ trong làng rồi đi tới cuối bến tàu ven biển.'
         },
         giverNpc: 'NoticeBoard',
         steps: [
@@ -362,7 +376,8 @@ const QUEST_DEFINITIONS = [
                 },
                 type: 'interact_object',
                 target: 'vintage-bicycle',
-                targetPos: { x: -8, y: 0, z: 24 }
+                targetAnchorId: 'village_vintage_bicycle',
+                targetPos: { x: 3.8, y: 0.10, z: -19.5 }
             },
             {
                 id: 'step_reach_pier',
@@ -371,8 +386,8 @@ const QUEST_DEFINITIONS = [
                     vi: 'Đi đến cuối Sàn Gỗ Bến Tàu Bờ Biển'
                 },
                 type: 'reach_region',
-                targetPos: { x: 65, y: 0.8, z: -110 },
-                radius: 14
+                targetPos: { x: 10.5, y: 0.20, z: 98 },
+                radius: 2.2
             }
         ],
         rewards: {
@@ -399,8 +414,8 @@ const QUEST_DEFINITIONS = [
             vi: 'Săn Bug Bình Minh Cùng Lumina'
         },
         description: {
-            en: 'Catch Lumina at dawn in the Developer Hub and run diagnostic tests.',
-            vi: 'Gặp gỡ Lumina lúc bình minh tại Developer Hub và thực hiện kiểm thử chẩn đoán.'
+            en: 'Find Lumina and greet her at dawn.',
+            vi: 'Tìm Lumina và trò chuyện lúc bình minh.'
         },
         giverNpc: 'Lumina',
         steps: [
@@ -429,14 +444,14 @@ const QUEST_DEFINITIONS = [
             vi: 'Đồng Bộ Kiến Trúc Buổi Trưa Cùng Sakura'
         },
         description: {
-            en: 'Sync architecture modules with Sakura near the Zen Pond under the midday sun.',
-            vi: 'Đồng bộ kiến trúc mô-đun với Sakura cạnh Hồ Zen dưới ánh nắng ban trưa.'
+            en: 'Talk through an architecture idea with Sakura at midday.',
+            vi: 'Trao đổi với Sakura về ý tưởng kiến trúc vào giữa trưa.'
         },
         giverNpc: 'Sakura',
         steps: [
             {
                 id: 'step_noon_talk_sakura',
-                text: { en: 'Sync modules with Sakura at Zen Pond', vi: 'Gặp gỡ Sakura tại Hồ Zen lúc giữa trưa' },
+                text: { en: 'Talk to Sakura at midday', vi: 'Trò chuyện với Sakura lúc giữa trưa' },
                 type: 'talk_npc',
                 target: 'Sakura',
                 targetPos: { x: -18, y: 0, z: -25 }
@@ -458,14 +473,14 @@ const QUEST_DEFINITIONS = [
             vi: 'Trà Chiều Hoàng Hôn Cùng Ren'
         },
         description: {
-            en: 'Meet Ren by the Hilltop Overlook at sunset to savor green tea and review code.',
-            vi: 'Gặp Ren tại Đỉnh Đồi lúc hoàng hôn để thưởng thức trà xanh và chiêm nghiệm mã nguồn.'
+            en: 'Catch up with Ren as the sun sets.',
+            vi: 'Gặp Ren để hàn huyên lúc hoàng hôn.'
         },
         giverNpc: 'Ren',
         steps: [
             {
                 id: 'step_twilight_talk_ren',
-                text: { en: 'Share a cup of tea with Ren at Twilight', vi: 'Uống trà cùng Ren trên đồi lúc hoàng hôn' },
+                text: { en: 'Talk to Ren at twilight', vi: 'Trò chuyện với Ren lúc hoàng hôn' },
                 type: 'talk_npc',
                 target: 'Ren',
                 targetPos: { x: -28, y: 1.5, z: 12 }
@@ -487,15 +502,15 @@ const QUEST_DEFINITIONS = [
             vi: 'Giao Hưởng Đêm Cyberpunk Cùng Kaede'
         },
         description: {
-            en: 'Jam and vibe dance with Kaede on the neon-lit bridge during midnight cyberpunk hours.',
-            vi: 'Nhảy VibeDance cùng Kaede trên Cầu Neon trong khung giờ đêm Cyberpunk kỳ ảo.'
+            en: 'Play the Vibe Dance emote beside Kaede during the night.',
+            vi: 'Thực hiện điệu Vibe Dance bên cạnh Kaede vào ban đêm.'
         },
         giverNpc: 'Kaede',
         steps: [
             {
                 id: 'step_night_dance_kaede',
-                text: { en: 'Perform VibeDance with Kaede on the Neon Bridge', vi: 'Thực hiện vũ điệu VibeDance cùng Kaede tại Cầu Neon' },
-                type: 'talk_npc',
+                text: { en: 'Use Vibe Dance near Kaede at night', vi: 'Nhảy Vibe Dance bên cạnh Kaede vào ban đêm' },
+                type: 'dance_near_npc',
                 target: 'Kaede',
                 targetPos: { x: 5, y: 0.5, z: -2 }
             }

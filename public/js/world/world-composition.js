@@ -1,28 +1,29 @@
+import { bakeLandscapeTint } from './landscape-tint.js';
 import * as THREE from 'three';
 import { AtmosphereSystem } from './atmosphere-system.js?v=36';
 import { TimeOfDaySystem } from './time-of-day-system.js?v=36';
-import { MountainSystem } from './mountain-system.js?v=36';
-import { TerrainSystem } from './terrain-system.js?v=36';
-import { WaterSystem } from './water-system.js?v=36';
-import { RiceFieldSystem } from './rice-field-system.js?v=36';
-import { RiverSystem } from './river-system.js?v=36';
-import { BeachSystem } from './beach-system.js?v=36';
-import { PathSystem } from './path-system.js?v=36';
-import { TreeSystem } from './tree-system.js?v=36';
-import { BambooForestSystem } from './bamboo-forest-system.js?v=36';
-import { MapleForestSystem } from './maple-forest-system.js?v=36';
+import { MountainSystem } from './mountain-system.js?v=37';
+import { TerrainSystem } from './terrain-system.js?v=39';
+import { WaterSystem } from './water-system.js?v=37';
+import { RiceFieldSystem } from './rice-field-system.js?v=37';
+import { RiverSystem } from './river-system.js?v=38';
+import { BeachSystem } from './beach-system.js?v=39';
+import { PathSystem } from './path-system.js?v=38';
+import { TreeSystem } from './tree-system.js?v=39';
+import { BambooForestSystem } from './bamboo-forest-system.js?v=37';
+import { MapleForestSystem } from './maple-forest-system.js?v=37';
 import { PineForestSystem } from './pine-forest-system.js?v=36';
-import { VegetationSystem } from './vegetation-system.js?v=36';
-import { LandmarksSystem } from './landmarks-system.js?v=36';
+import { VegetationSystem } from './vegetation-system.js?v=37';
+import { LandmarksSystem } from './landmarks-system.js?v=38';
 import { WeatherSystem } from './weather-system.js?v=36';
-import { WorldRegionSystem } from './world-region-system.js?v=36';
+import { WorldRegionSystem } from './world-region-system.js?v=37';
 import { TerrainStreamManager } from './terrain-streaming.js?v=36';
 import { AmbientWorldAudioSystem } from './ambient-world-audio.js?v=36';
-import { ZenPondSystem } from './zen-pond-system.js?v=37';
+import { ZenPondSystem } from './zen-pond-system.js?v=38';
 import { WildlifeSystem } from './wildlife-system.js?v=37';
-import { ToriiWarpSystem } from './torii-warp-system.js?v=38';
-import { BambooOnsenSystem } from './bamboo-onsen-system.js?v=40';
-import { CampfireSocialSystem } from './campfire-social-system.js?v=41';
+import { ToriiWarpSystem } from './torii-warp-system.js?v=42';
+import { BambooOnsenSystem } from './bamboo-onsen-system.js?v=43';
+import { CampfireSocialSystem } from './campfire-social-system.js?v=42';
 import { ModularDeskDecorSystem } from './modular-desk-decor-system.js?v=42';
 import { worldContext } from './world-context.js?v=36';
 
@@ -69,11 +70,7 @@ export class WorldComposition {
         this.wildlife = new WildlifeSystem(scene, this.terrain, this.ambientAudio);
         this.toriiWarp = new ToriiWarpSystem(scene, this.terrain, {
             onToast: (msg, type) => window.openWorld3D?.onToast?.(msg, type),
-            onWarp: (targetPos) => {
-                if (window.openWorld3D?.player) {
-                    window.openWorld3D.player.position.set(targetPos.x, targetPos.y, targetPos.z);
-                }
-            }
+            onWarp: ({ x, z }) => window.openWorld3D?.teleportPlayer(x, z)
         });
         this.toriiWarpSystem = this.toriiWarp;
         this.bambooOnsen = new BambooOnsenSystem(scene, this.terrain, {
@@ -142,10 +139,10 @@ export class WorldComposition {
         this.path.build();
 
         // Pass 08: Blooming Cherry Blossom Avenue & Hillside Canopies
-        this.trees.build();
+        this.trees.build(this.path);
 
         // Pass 08b: Bamboo Meditation Forest (Northwest: 120+ Instanced bamboo & falling leaves)
-        this.bambooForest.build();
+        this.bambooForest.build(this.path);
 
         // Pass 08bb: Arashiyama Onsen Retreat (Northwest: Hot spring basin, Taiko-bashi, steam particles, tray)
         if (this.bambooOnsen) this.bambooOnsen.build();
@@ -159,13 +156,13 @@ export class WorldComposition {
         }
 
         // Pass 08c: Autumn Maple Valley (Northeast: 80+ Instanced maples, stream & falling leaves)
-        this.mapleForest.build();
+        this.mapleForest.build(this.path);
 
         // Pass 08d: Alpine Pine Woods & Mountain Trail (Far North: 70+ Instanced conical pines & rocks)
-        this.pineForest.build();
+        this.pineForest.build(this.path);
 
         // Pass 09: Delicate Wildflowers & Organic Grass Tufts
-        this.vegetation = new VegetationSystem(this.scene, this.terrain, this.path.pathCurve);
+        this.vegetation = new VegetationSystem(this.scene, this.terrain, this.path);
         this.vegetation.build();
 
         // Pass 10: Environmental Landmarks: Hub Co-working Deck, Notice Board, Vending Machine, Telescope
@@ -201,43 +198,41 @@ export class WorldComposition {
         }
 
         // Pass 13: GPU Offload & Static Matrix Freeze (Zero CPU matrix recomputation bottleneck)
+        this.terrain.landscapeTint = bakeLandscapeTint(this);
         this.optimizeStaticMeshesForGpu();
     }
 
     optimizeStaticMeshesForGpu() {
+        this.details = [];
+        this.lastDetailView = new THREE.Vector3(Infinity, 0, Infinity);
+        this.scene.updateMatrixWorld(true);
         let frozenMeshes = 0;
         let frozenGroups = 0;
         let instancedOptimized = 0;
         let prunedShadowCasters = 0;
 
-        this.scene.traverse((obj) => {
+        const optimize = obj => {
             const isDynamic = obj.userData?.isDynamic || obj.userData?.isAvatar || obj.userData?.isNpc;
             if (isDynamic || obj.isCamera || obj.isLight) return;
 
             // 1. Static Matrix Freeze across all static meshes, groups and Object3D
             if (obj.matrixAutoUpdate) {
-                obj.matrixAutoUpdate = false;
                 obj.updateMatrix();
-                obj.updateMatrixWorld(true);
+                obj.matrixAutoUpdate = false;
                 if (obj.isMesh) frozenMeshes++;
                 else frozenGroups++;
             }
 
             // 2. Hardware VRAM Caching for InstancedMeshes
-            if (obj.isInstancedMesh) {
-                obj.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-                obj.instanceMatrix.needsUpdate = true;
-                obj.computeBoundingSphere();
-                obj.frustumCulled = true;
+            if (obj.isInstancedMesh && obj.frustumCulled && obj.instanceMatrix.usage === THREE.StaticDrawUsage) {
+                if (!obj.boundingSphere) obj.computeBoundingSphere();
                 instancedOptimized++;
 
                 // Instanced foliage/grass/flowers receive shadows but do not cast
-                if (obj.name !== 'MergedTreeTrunks' && obj.name !== 'MergedSakuraCanopies' && obj.name !== 'MergedCedarCanopies') {
-                    if (obj.castShadow && !obj.userData?.mustCastShadow) {
-                        obj.castShadow = false;
-                        obj.receiveShadow = true;
-                        prunedShadowCasters++;
-                    }
+                if (obj.castShadow && !obj.userData?.mustCastShadow) {
+                    obj.castShadow = false;
+                    obj.receiveShadow = true;
+                    prunedShadowCasters++;
                 }
             }
 
@@ -255,7 +250,21 @@ export class WorldComposition {
                     }
                 }
             }
-        });
+            // Restrict distance culling to static opaque leaves. Keep silhouettes,
+            // animated parts, lights, text and interaction markers at all ranges.
+            if (obj.visible && obj.isMesh && !obj.children.length && !obj.isInstancedMesh && !obj.isSkinnedMesh &&
+                !obj.name && obj.material?.isMeshStandardMaterial && !obj.material.transparent &&
+                !obj.material.emissive?.getHex() && !obj.userData?.mustCastShadow) {
+                if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+                const sphere = obj.geometry.boundingSphere.clone().applyMatrix4(obj.matrixWorld);
+                if (sphere.radius < 1.25) {
+                    this.details.push({ mesh: obj, center: sphere.center, limitSq: (25 + sphere.radius * 36) ** 2 });
+                }
+            }
+            for (const child of obj.children) optimize(child);
+        };
+        for (const child of this.scene.children) optimize(child);
+        this.scene.updateMatrixWorld(true);
 
         console.log(`[GPU Optimization] Matrix frozen: ${frozenMeshes} meshes, ${frozenGroups} groups. Instanced cached: ${instancedOptimized}. Pruned shadow casters: ${prunedShadowCasters}.`);
     }
@@ -310,7 +319,7 @@ export class WorldComposition {
         const pTex = new THREE.CanvasTexture(pCanvas);
         const petalMat = new THREE.PointsMaterial({
             map: pTex,
-            size: 0.32,
+            size: 0.16,
             transparent: true,
             opacity: 0.88,
             depthWrite: false
@@ -321,7 +330,13 @@ export class WorldComposition {
         this.scene.add(this.petals);
     }
 
-    update(delta, playerPos = null) {
+    update(delta, playerPos = null, viewPos = playerPos) {
+        if (viewPos && this.details && this.lastDetailView.distanceToSquared(viewPos) > 2.25) {
+            this.lastDetailView.copy(viewPos);
+            for (const { mesh, center, limitSq } of this.details) {
+                mesh.visible = center.distanceToSquared(viewPos) < limitSq;
+            }
+        }
         // Dynamic 24-minute Day/Night environmental cycle
         if (this.timeOfDay) {
             this.timeOfDay.update(delta, this.weather ? this.weather.verificationStatus : null);
@@ -349,7 +364,7 @@ export class WorldComposition {
 
         // Landmarks & campfire/lantern lighting
         if (this.landmarks && this.landmarks.update) {
-            this.landmarks.update((performance.now() - this.startTime) / 1000, this.timeOfDay);
+            this.landmarks.update((performance.now() - this.startTime) / 1000, this.timeOfDay, viewPos);
         }
 
         // Bamboo and maple forest leaf simulations

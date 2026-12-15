@@ -5,7 +5,7 @@
  * Capabilities:
  * 1. Smart Hardware & Platform Detection (PC Desktop / Web Laptop / Mobile Touch)
  * 2. Rolling Frame Time & FPS Telemetry Buffer (60 frames)
- * 3. Fixed image quality: report performance without automatically reducing DPR or scene detail
+ * 3. Adjust render resolution under sustained load within the selected preset
  * 4. Report the active PC / web / mobile profile without making FPS guarantees
  * 5. Event dispatching for in-game Telemetry HUD
  */
@@ -83,20 +83,7 @@ export class PerformanceManager {
             } catch (e) {}
         }
 
-        if (profileName === 'pc') {
-            this.targetDpr = 1.0;
-            this.minDpr = 1.0;
-        } else if (profileName === 'web') {
-            this.targetDpr = 1.0;
-            this.minDpr = 0.80;
-        } else if (profileName === 'mobile') {
-            this.targetDpr = 0.85;
-            this.minDpr = 0.65;
-        }
-
-        this.currentDpr = this.targetDpr;
-        this.drsCooldown = 0;
-        this._syncDprToRendererAndComposer(this.currentDpr);
+        this.applyResolution(this.ow.graphicsSettings?.dpr || (profileName === 'mobile' ? 0.85 : 1));
 
         if (typeof document !== 'undefined' && document.body) {
             document.body.classList.toggle('profile-mobile', profileName === 'mobile');
@@ -105,29 +92,29 @@ export class PerformanceManager {
         console.log(`[PerformanceManager] Switched profile to: ${profileName.toUpperCase()} (Target DPR: ${this.targetDpr}, Min DPR: ${this.minDpr})`);
     }
 
+    applyResolution(requestedDpr) {
+        const target = this.ow.thermalGovernor?.isCoolingMode ? Math.min(requestedDpr, 1) : requestedDpr;
+        const floor = this.activeProfile === 'mobile' ? 0.8 : 1;
+        const minDpr = Math.min(target, floor);
+        if (target === this.targetDpr && minDpr === this.minDpr && this.renderer.getPixelRatio() === this.currentDpr) return;
+        this.targetDpr = target;
+        this.minDpr = minDpr;
+        this.currentDpr = target;
+        this.drsCooldown = 0;
+        this._syncDprToRendererAndComposer(target);
+    }
+
     _syncDprToRendererAndComposer(dpr) {
         if (!this.renderer) return;
-        this.renderer.setPixelRatio(dpr);
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        this.renderer.setSize(w, h, false);
-
-        const composer = this.ow?.postProcessing?.composer || this.ow?.composer || window.openWorld3D?.postProcessing?.composer || window.openWorld3D?.composer;
-        if (composer) {
-            if (typeof composer.setPixelRatio === 'function') {
-                composer.setPixelRatio(dpr);
-            }
-            if (typeof composer.setSize === 'function') {
-                composer.setSize(w, h);
-            }
-        }
+        if (this.renderer.getPixelRatio() !== dpr) this.renderer.setPixelRatio(dpr);
+        this.ow.postProcessing?.setResolutionScale(dpr);
     }
 
     /**
      * Record a frame delta and run DRS logic
      * @param {number} deltaMs Frame duration in milliseconds
      */
-    recordFrame(deltaMs, phaseMetrics = {}) {
+    recordFrame(deltaMs, phaseMetrics = {}, adjustResolution = true) {
         // Record into circular buffer
         this.frameTimeHistory[this.historyIndex] = deltaMs;
         this.historyIndex = (this.historyIndex + 1) % this.historySize;
@@ -150,7 +137,7 @@ export class PerformanceManager {
         this.minFps = worst > 0 ? 1000 / worst : 60;
 
         // Dynamic Resolution Scaling (DRS) - Relieve GPU fill-rate pressure when frames lag
-        this.drsCooldown += deltaMs;
+        this.drsCooldown = adjustResolution ? this.drsCooldown + deltaMs : 0;
         if (this.totalSamples >= 30 && this.drsCooldown >= 1800) {
             if (this.avgFps < 48.0 && this.currentDpr > this.minDpr) {
                 const nextDpr = Math.max(this.minDpr, Number((this.currentDpr - 0.10).toFixed(2)));

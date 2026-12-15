@@ -18,8 +18,10 @@
 
     <!-- Stylesheets -->
     <link rel="stylesheet" href="/vendor/xterm/xterm/css/xterm.css">
-    <link rel="stylesheet" href="/style.css?v=36">
+    <link rel="stylesheet" href="/style.css?v=43">
+    <link rel="stylesheet" href="/css/trail-guide.css">
     <link rel="stylesheet" href="/css/desktop-launcher.css?v=36">
+    <link id="player-avatar-preload" rel="preload" as="fetch" href="/models/anime-character.glb?v=76a750b2e6e3" crossorigin="anonymous">
 
     <!-- Immediate Theme Initialization (Zero FOUC) -->
     <script>
@@ -152,6 +154,7 @@
         </div>
 
         <div class="nav-actions">
+            <button id="btn-open-private-host" class="cyber-btn-nav game-only-control" type="button" data-i18n="private_host_title">Pair a private host</button>
             <!-- Thermal Governor Cooling Mode Toggle -->
             <button id="btn-cooling-mode-toggle" class="cyber-btn-nav btn-cooling-mode" title="Hạ Nhiệt Máy & Tiết Kiệm Pin (Cooling Mode)" aria-label="Hạ nhiệt máy Cooling Mode">
                 <span class="cooling-icon">❄️</span> <span class="cooling-text">Cool</span>
@@ -403,19 +406,32 @@
 
     <!-- Mobile Floating RPG Actions (Clean & uncluttered) -->
     <div id="mobile-rpg-actions" class="mobile-rpg-actions">
+        <button id="btn-mobile-jump" type="button" class="mobile-action-btn btn-jump">
+            <span class="tt-icon" data-icon="chevron-up" data-size="16" aria-hidden="true"></span>
+            <span data-i18n="action_jump">Jump</span>
+        </button>
+        <button id="btn-mobile-emotes" type="button" class="mobile-action-btn btn-jump">
+            <span class="tt-icon" data-icon="sparkles" data-size="16" aria-hidden="true"></span>
+            <span data-i18n="action_emotes">Emotes</span>
+        </button>
+        <button id="btn-mobile-drink" type="button" class="mobile-action-btn btn-jump hidden">
+            <span class="tt-icon" data-icon="coffee" data-size="16" aria-hidden="true"></span>
+            <span data-i18n="action_drink">Drink</span>
+        </button>
+        <button id="btn-mobile-stop-action" type="button" class="mobile-action-btn btn-jump hidden" data-i18n="action_stop">Stop Action</button>
         <button id="btn-mobile-orientation" class="mobile-action-btn btn-orient" title="Toggle Screen Orientation">
             <span class="orientation-toggle-icon tt-icon" data-icon="refresh-cw" data-size="14"></span> <span class="orientation-toggle-text">Rotate</span>
         </button>
     </div>
 
     <!-- Proximity 3D-Anchored Interaction Prompt (Floats directly beside/above closest 3D object) -->
-    <div id="world-interact-prompt" class="world-interact-prompt hidden" role="button" tabindex="0" title="Click or Tap to Interact (Press E)">
+    <button id="world-interact-prompt" type="button" class="world-interact-prompt hidden">
         <span class="interact-prompt-prefix">Press</span>
         <span class="interact-key-pill">E</span>
         <span class="interact-prompt-to">to</span>
-        <span id="interact-prompt-icon" class="interact-icon tt-icon" data-icon="coffee" data-size="16"></span>
-        <span id="interact-prompt-text" class="interact-text" data-i18n="prompt_interact">Interact</span>
-    </div>
+        <span id="interact-prompt-icon" class="interact-icon tt-icon" aria-hidden="true"></span>
+        <span id="interact-prompt-text" class="interact-text">Interact</span>
+    </button>
 
     <!-- Terminal Toggle Floating Button (Mobile & Desktop) -->
     <button id="btn-toggle-terminal" class="btn-toggle-terminal" title="Toggle Terminal (H)">
@@ -775,7 +791,7 @@
 
             <div class="mobile-drawer-scroll-body">
                 <!-- Group 1: Workspaces & AI Engines -->
-                <div class="mob-section-block">
+                <div class="mob-section-block host-tools-only">
                     <div class="mob-section-title">
                         <span class="tt-icon" data-icon="orbit" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span> <span data-i18n="mob_sec_workspaces">WORKSPACES & AI ENGINES</span>
                     </div>
@@ -831,6 +847,11 @@
                         <span class="tt-icon" data-icon="gamepad-2" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span> <span data-i18n="mob_sec_metaverse">METAVERSE & CUSTOMIZATION</span>
                     </div>
                     <div class="mob-tools-grid">
+                        <button type="button" class="mob-tool-tile game-only-control" data-mob-action="open-private-host" data-i18n="private_host_title">Pair a private host</button>
+                        <button type="button" class="mob-tool-tile" data-mob-action="trail-map">
+                            <span class="mob-tool-icon tt-icon" data-icon="compass" data-size="16"></span>
+                            <span class="mob-tool-name" data-i18n="trail_map">Valley guide</span>
+                        </button>
                         <button type="button" class="mob-tool-tile highlight-violet" data-mob-action="open-graphics">
                             <span class="mob-tool-icon tt-icon" data-icon="palette" data-size="16"></span>
                             <div class="mob-tool-info">
@@ -884,7 +905,7 @@
                 </div>
 
                 <!-- Group 3: Remote Desktop & System Control -->
-                <div class="mob-section-block">
+                <div class="mob-section-block host-tools-only">
                     <div class="mob-section-title">
                         <span class="tt-icon" data-icon="laptop" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span> <span data-i18n="mob_sec_utilities">REMOTE PC & SYSTEM POWER</span>
                     </div>
@@ -1701,24 +1722,37 @@
 
     <!-- METAVERSE CLIENT SUBSYSTEMS -->
     <script type="module" src="/js/core/audio-context-manager.js?v=46"></script>
-    <script type="module" src="/js/ui/teleterm-icons.js?v=26"></script>
+    <script type="module" src="/js/ui/teleterm-icons.js?v=27"></script>
     <script src="/js/lofi-engine.js?v=25"></script>
     <script src="/js/mmo-chat.js?v=26"></script>
     <script src="/js/xp-hud.js?v=25"></script>
-    <script src="/js/avatar-customizer.js?v=25"></script>
-    <script src="/js/multiplayer-client.js?v=25"></script>
-    <script type="module" src="/js/inventory/player-inventory.js?v=25"></script>
-    <script type="module" src="/js/voice-chat-manager.js?v=26"></script>
+    <script src="/js/avatar-customizer.js?v=27"></script>
+    <script src="/js/multiplayer-client.js?v=29"></script>
+    <script type="module" src="/js/inventory/player-inventory.js?v=27"></script>
+    <script type="module" src="/js/voice-chat-manager.js?v=27"></script>
     <script type="module" src="/js/minigames/campfire-cooking-system.js?v=41"></script>
     <script type="module" src="/js/shop/cyber-shop-system.js?v=41"></script>
-    <script type="module" src="/js/ui/radial-emote-wheel.js?v=43"></script>
+    <script type="module" src="/js/ui/radial-emote-wheel.js?v=45"></script>
     <script type="module" src="/js/world/spatial-boombox-manager.js?v=42"></script>
     <script type="module" src="/js/world/ghibli-sky-dome.js?v=43"></script>
     <script type="module" src="/js/world/firefly-swarm-system.js?v=43"></script>
-    <script type="module" src="/js/world/zen-garden-pomodoro.js?v=44"></script>
-    <script type="module" src="/js/world/pet-companion-system.js?v=46"></script>
+    <script type="module" src="/js/world/zen-garden-pomodoro.js?v=45"></script>
+    <script type="module" src="/js/world/pet-companion-system.js?v=48"></script>
 
     <!-- Application Script (ESM) -->
-    <script type="module" src="/app.js?v=44"></script>
+    <dialog id="private-host-dialog" aria-labelledby="private-host-title" aria-describedby="private-host-hint">
+        <form id="private-host-form">
+            <h2 id="private-host-title" data-i18n="private_host_title">Pair a private host</h2>
+            <p id="private-host-hint" data-i18n="private_host_hint">Open TeleTerm on your own machine and copy its one-time device pairing link.</p>
+            <label for="private-host-url" data-i18n="private_host_url">Pairing link</label>
+            <input id="private-host-url" type="url" autocomplete="off" spellcheck="false" required>
+            <p id="private-host-error" class="hidden" role="alert" data-i18n="private_host_invalid">Enter the one-time pairing link from your private host.</p>
+            <div class="private-host-actions">
+                <button id="btn-close-private-host" class="cyber-btn-nav" type="button" data-i18n="private_host_close">Close</button>
+                <button class="cyber-btn-nav" type="submit" data-i18n="private_host_connect">Open private host</button>
+            </div>
+        </form>
+    </dialog>
+    <script type="module" src="/app.js?v=61"></script>
 </body>
 </html>

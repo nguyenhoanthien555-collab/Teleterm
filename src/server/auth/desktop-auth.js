@@ -25,52 +25,80 @@ class DesktopAuthManager {
         this.pairingCodes = new Map();
         this.profileClaimRequests = new Map();
         this.sessionRevocationListeners = new Set();
-        this.loadSessions();
+        this.sessionStoreLoaded = this.loadSessions();
+        this.sessionStoreReady = this.sessionStoreLoaded;
+        this.sessionsDirty = false;
         this.cleanupTimer = setInterval(() => this.cleanupExpired(), 60_000);
         this.cleanupTimer.unref?.();
     }
 
     loadSessions() {
         try {
-            if (!fs.existsSync(SESSIONS_FILE)) return;
             const data = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
-            if (!data || typeof data !== 'object') return;
+            if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid session store format');
             for (const [token, session] of Object.entries(data)) {
                 // Older entries keyed by bearer tokens are ignored; new persisted keys are SHA-256 digests.
                 if (/^[a-f0-9]{64}$/i.test(token) && session?.expiresAt && new Date(session.expiresAt).getTime() > Date.now()) {
                     this.sessions.set(token, session);
                 }
             }
+            return true;
         } catch (error) {
+            if (error.code === 'ENOENT') return true;
             logger.error('[DesktopAuth] Failed to load sessions:', error.message);
+            return false;
         }
     }
 
+    isReady() {
+        return this.sessionStoreReady;
+    }
+
     persistSessions() {
+        const temporaryPath = `${SESSIONS_FILE}.${crypto.randomUUID()}.tmp`;
         try {
+            if (!this.sessionStoreLoaded) throw new Error('Session store needs recovery');
             fs.mkdirSync(dataDir, { recursive: true });
             const serialized = Object.fromEntries(this.sessions.entries());
-            const temporaryPath = `${SESSIONS_FILE}.tmp`;
-            fs.writeFileSync(temporaryPath, JSON.stringify(serialized), { encoding: 'utf8', mode: 0o600 });
+            fs.writeFileSync(temporaryPath, JSON.stringify(serialized), { encoding: 'utf8', mode: 0o600, flag: 'wx', flush: true });
             fs.renameSync(temporaryPath, SESSIONS_FILE);
-        } catch (error) {
-            logger.error('[DesktopAuth] Failed to persist sessions:', error.message);
+            this.sessionsDirty = false;
+            this.sessionStoreReady = true;
+        } catch (cause) {
+            this.sessionsDirty = true;
+            this.sessionStoreReady = false;
+            logger.error('[DesktopAuth] Failed to persist sessions:', cause.code || cause.message);
+            const error = new Error('Session store unavailable', { cause });
+            error.code = 'session_store_unavailable';
+            throw error;
+        } finally {
+            try { fs.unlinkSync(temporaryPath); } catch (_) {}
         }
     }
 
     cleanupExpired() {
         const now = Date.now();
         let sessionsChanged = false;
-        for (const [token, session] of this.sessions) {
-            if (!session.expiresAt || new Date(session.expiresAt).getTime() <= now) {
-                this.sessions.delete(token);
+        for (const [sessionKey, session] of this.sessions) {
+            if (!(Date.parse(session.expiresAt) > now)) {
+                this.removeSession(sessionKey);
                 sessionsChanged = true;
             }
         }
         for (const entries of [this.pendingStates, this.exchangeCodes, this.pairingCodes, this.profileClaimRequests]) {
             for (const [code, item] of entries) if (item.expiresAt <= now) entries.delete(code);
         }
-        if (sessionsChanged) this.persistSessions();
+        if (sessionsChanged || (this.sessionStoreLoaded && this.sessionsDirty)) {
+            try { this.persistSessions(); } catch (_) {}
+        }
+    }
+
+    removeSession(sessionKey) {
+        const session = this.sessions.get(sessionKey);
+        if (!session) return false;
+        this.sessions.delete(sessionKey);
+        this.notifySessionRevoked({ userId: session.userId, sessionKey, all: false });
+        return true;
     }
 
     createSession(userId, provider, providerSubject, details = {}) {
@@ -90,42 +118,40 @@ class DesktopAuthManager {
             createdAt: new Date().toISOString(),
             expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString()
         };
-        this.sessions.set(this.hashToken(token), session);
-        this.persistSessions();
+        if (actualDetails.deviceId) session.deviceId = actualDetails.deviceId;
+        const sessionKey = this.hashToken(token);
+        this.sessions.set(sessionKey, session);
+        try {
+            this.persistSessions();
+        } catch (error) {
+            this.sessions.delete(sessionKey);
+            throw error;
+        }
         return { token, session, ...session };
     }
 
     refreshSession(token) {
-        if (!token) return null;
-        const key = this.hashToken(token);
-        let session = this.sessions.get(key);
-        if (!session) {
-            this.loadSessions();
-            session = this.sessions.get(key);
-        }
+        const session = this.validateSession(token);
         if (!session) return null;
-        if (new Date(session.expiresAt).getTime() <= Date.now()) {
-            this.sessions.delete(key);
-            this.persistSessions();
-            return null;
-        }
+        const previousExpiry = session.expiresAt;
         session.expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-        this.persistSessions();
+        try {
+            this.persistSessions();
+        } catch (error) {
+            session.expiresAt = previousExpiry;
+            throw error;
+        }
         return session;
     }
 
     validateSession(token) {
         if (!token) return null;
         const key = this.hashToken(token);
-        let session = this.sessions.get(key);
-        if (!session) {
-            this.loadSessions();
-            session = this.sessions.get(key);
-        }
+        const session = this.sessions.get(key);
         if (!session) return null;
-        if (new Date(session.expiresAt).getTime() <= Date.now()) {
-            this.sessions.delete(key);
-            this.persistSessions();
+        if (!(Date.parse(session.expiresAt) > Date.now())) {
+            this.removeSession(key);
+            try { this.persistSessions(); } catch (_) {}
             return null;
         }
         return session;
@@ -138,10 +164,8 @@ class DesktopAuthManager {
     }
 
     revokeSession(token) {
-        const session = this.sessions.get(this.hashToken(token));
-        const removed = this.sessions.delete(this.hashToken(token));
-        if (removed) this.persistSessions();
-        if (removed && session) this.notifySessionRevoked({ userId: session.userId, token, all: false });
+        const removed = this.removeSession(this.hashToken(token));
+        if (removed || this.sessionsDirty) this.persistSessions();
         return removed;
     }
 
@@ -167,8 +191,8 @@ class DesktopAuthManager {
         for (const [requestId, request] of this.profileClaimRequests) {
             if (request.userId === userId) this.profileClaimRequests.delete(requestId);
         }
-        if (changed) this.persistSessions();
         if (changed) this.notifySessionRevoked({ userId, all: true });
+        if (changed) this.persistSessions();
     }
 
     generateUserId(provider, providerSubject) {
@@ -195,25 +219,51 @@ class DesktopAuthManager {
         return item.token;
     }
 
+    getPairingIssuer(session) {
+        const issuer = this.validateSession(session?.token);
+        if (!issuer || issuer.deviceId || !security.isOwner(issuer)) return null;
+        return issuer;
+    }
+
     createPairingCode(session) {
+        if (!this.getPairingIssuer(session)) return null;
         const code = security.randomCode(24);
         this.pairingCodes.set(code, {
-            userId: session.userId,
-            provider: session.provider,
-            providerSubject: session.providerSubject,
-            displayName: session.displayName,
-            avatarUrl: session.avatarUrl,
+            issuerKey: this.hashToken(session.token),
             expiresAt: Date.now() + SHORT_CODE_TTL_MS
         });
         return code;
     }
 
     redeemPairingCode(code) {
-        const sessionData = this.pairingCodes.get(code);
+        const pairing = this.pairingCodes.get(code);
         this.pairingCodes.delete(code);
-        if (!sessionData || sessionData.expiresAt <= Date.now()) return null;
-        const { expiresAt, ...details } = sessionData;
-        return this.createSession(details.userId, details.provider, details.providerSubject, details);
+        if (!pairing || pairing.expiresAt <= Date.now()) return null;
+        const issuer = this.sessions.get(pairing.issuerKey);
+        if (!issuer || !(Date.parse(issuer.expiresAt) > Date.now()) || !security.isOwner(issuer)) return null;
+        return this.createSession(issuer.userId, issuer.provider, issuer.providerSubject, {
+            displayName: issuer.displayName,
+            avatarUrl: issuer.avatarUrl,
+            deviceId: security.randomCode(18)
+        });
+    }
+
+    listPairedDevices(issuer) {
+        return Array.from(this.sessions.values())
+            .filter(session => session.deviceId && session.userId === issuer.userId && Date.parse(session.expiresAt) > Date.now())
+            .map(session => ({ id: session.deviceId, createdAt: session.createdAt, expiresAt: session.expiresAt }));
+    }
+
+    revokePairedDevice(issuer, deviceId) {
+        for (const [sessionKey, session] of this.sessions) {
+            if (session.userId === issuer.userId && session.deviceId === deviceId) {
+                this.removeSession(sessionKey);
+                this.persistSessions();
+                return true;
+            }
+        }
+        if (this.sessionsDirty) this.persistSessions();
+        return false;
     }
 
     requestProfileClaim(session, legacyProfileId) {
@@ -259,7 +309,7 @@ class DesktopAuthManager {
     }
 
     getOrCreateLocalOwnerSession(request, response) {
-        if (!security.isDirectLocalhost(request)) return null;
+        if (security.getServerMode() === 'game' || !security.isDirectLocalhost(request)) return null;
 
         const existing = this.authenticateRequest(request);
         if (existing && existing.isOwner) {
@@ -267,6 +317,7 @@ class DesktopAuthManager {
         }
 
         const localOwnerUserId = 'tt_usr_local_owner';
+        profileRepo.getOrCreate(localOwnerUserId, { displayName: 'Host Owner' });
         const { token, session } = this.createSession(
             localOwnerUserId,
             'local',
@@ -277,8 +328,6 @@ class DesktopAuthManager {
         if (response && !response.headersSent && typeof response.setHeader === 'function') {
             setSessionCookie(request, response, token);
         }
-
-        profileRepo.getOrCreate(localOwnerUserId, { displayName: 'Host Owner' });
 
         return {
             ...session,
@@ -291,9 +340,9 @@ class DesktopAuthManager {
 const authManager = new DesktopAuthManager();
 
 function sessionCookieOptions(request) {
-    const forwardedProto = String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-    const secure = forwardedProto === 'https' || request.socket?.encrypted || /^https:\/\//i.test(process.env.TELETERM_PUBLIC_ORIGIN || '');
-    return { httpOnly: true, secure: Boolean(secure), sameSite: 'lax', path: '/', maxAge: SESSION_TTL_MS };
+    const secure = security.isSecureRequest(request) ||
+        (!security.isDirectLocalhost(request) && /^https:\/\//i.test(process.env.TELETERM_PUBLIC_ORIGIN || ''));
+    return { secure };
 }
 
 function setSessionCookie(request, response, token) {
@@ -316,11 +365,11 @@ function getRedirectUri(request, client) {
     const configuredOrigin = process.env.TELETERM_PUBLIC_ORIGIN;
     if (configuredOrigin) {
         const parsed = new URL(configuredOrigin);
-        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.pathname !== '/' || parsed.search || parsed.hash) throw new Error('invalid_public_origin');
+        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+            parsed.pathname !== '/' || parsed.search || parsed.hash) throw new Error('invalid_public_origin');
         return `${parsed.origin}/api/auth/desktop/callback`;
     }
-    const hostname = String(request.headers.host || '').split(':')[0].toLowerCase();
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) throw new Error('public_origin_required');
+    if (!security.isDirectLocalhost(request)) throw new Error('public_origin_required');
     return `http://${request.headers.host}/api/auth/desktop/callback`;
 }
 
@@ -329,6 +378,12 @@ function oauthCredentials(provider) {
     const clientSecret = process.env[provider === 'google' ? 'GOOGLE_CLIENT_SECRET' : 'GITHUB_CLIENT_SECRET'];
     if (!clientId || !clientSecret || /teleterm.*(dev|oauth)/i.test(clientId)) return null;
     return { clientId, clientSecret };
+}
+
+function getAvailableOAuthProviders(request) {
+    try { getRedirectUri(request, 'web'); }
+    catch (_) { return []; }
+    return ['google', 'github'].filter(provider => oauthCredentials(provider));
 }
 
 async function fetchJson(url, options) {
@@ -409,11 +464,27 @@ router.post('/logout', (request, response) => {
 });
 
 router.post('/guest', authRateLimit, (request, response) => {
-    const username = (request.body?.username || 'Traveler').trim().slice(0, 32);
+    if (request.body?.username !== undefined && typeof request.body.username !== 'string') {
+        return response.status(400).json({ success: false, error: 'invalid_username' });
+    }
+    const username = safeDisplayName(request.body?.username, 'Traveler');
     const guestSeed = crypto.randomBytes(8).toString('hex');
     const userId = authManager.generateUserId('guest', guestSeed);
-    const profile = profileRepo.getOrCreate(userId, { displayName: username, username, presetId: 'sakura_alice' });
-    const { token, session } = authManager.createSession(userId, 'guest', guestSeed, { displayName: username });
+    let issued;
+    let profile;
+    try {
+        profile = profileRepo.transaction(() => {
+            const guestProfile = profileRepo.getOrCreate(userId, { displayName: username, username, presetId: 'sakura_alice' });
+            issued = authManager.createSession(userId, 'guest', guestSeed, { displayName: username });
+            return guestProfile;
+        });
+    } catch (error) {
+        if (issued) {
+            try { authManager.revokeSession(issued.token); } catch (_) {}
+        }
+        throw error;
+    }
+    const { token, session } = issued;
     setSessionCookie(request, response, token);
     return response.json({
         success: true,
@@ -480,9 +551,24 @@ router.post('/pairing/redeem', authRateLimit, (request, response) => {
 
 router.post('/pairing', authRateLimit, (request, response) => {
     const session = authManager.authenticateRequest(request);
-    if (!session?.isOwner) return response.status(403).json({ success: false, error: 'owner_only' });
     const code = authManager.createPairingCode(session);
+    if (!code) return response.status(403).json({ success: false, error: 'pairing_admin_only' });
     return response.json({ success: true, code, expiresInSeconds: SHORT_CODE_TTL_MS / 1000 });
+});
+
+router.get('/pairing/devices', authRateLimit, (request, response) => {
+    const issuer = authManager.getPairingIssuer(authManager.authenticateRequest(request));
+    if (!issuer) return response.status(403).json({ success: false, error: 'pairing_admin_only' });
+    return response.json({ success: true, devices: authManager.listPairedDevices(issuer) });
+});
+
+router.delete('/pairing/devices/:id', authRateLimit, (request, response) => {
+    const issuer = authManager.getPairingIssuer(authManager.authenticateRequest(request));
+    if (!issuer) return response.status(403).json({ success: false, error: 'pairing_admin_only' });
+    if (!authManager.revokePairedDevice(issuer, request.params.id)) {
+        return response.status(404).json({ success: false, error: 'device_not_found' });
+    }
+    return response.json({ success: true });
 });
 
 router.post('/profile-claim', authRateLimit, (request, response) => {
@@ -509,7 +595,7 @@ router.get('/oauth/start', authRateLimit, (request, response) => {
         ? `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ ...Object.fromEntries(params), response_type: 'code', scope: 'openid profile email' })}`
         : `https://github.com/login/oauth/authorize?${new URLSearchParams({ ...Object.fromEntries(params), scope: 'read:user user:email' })}`;
     if (client === 'web') {
-        const secure = String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' || request.socket?.encrypted || /^https:\/\//i.test(process.env.TELETERM_PUBLIC_ORIGIN || '');
+        const { secure } = sessionCookieOptions(request);
         response.setHeader('Set-Cookie', `teleterm_oauth_state=${encodeURIComponent(state)}; Path=/api/auth/desktop; HttpOnly; SameSite=Lax; Max-Age=600${secure ? '; Secure' : ''}`);
         return response.redirect(302, authUrl);
     }
@@ -555,9 +641,12 @@ router.get('/callback', authRateLimit, async (request, response) => {
         response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
         return response.type('html').send(`<!doctype html><meta charset="utf-8"><title>TeleTerm sign in</title><p>Đăng nhập thành công. Bạn có thể đóng cửa sổ này.</p><script>if(window.opener){window.opener.postMessage({type:'teleterm_auth_success'},location.origin)}setTimeout(()=>window.close(),800)</script>`);
     } catch (cause) {
+        if (['profile_store_unavailable', 'session_store_unavailable'].includes(cause.code)) {
+            return response.status(503).json({ success: false, error: cause.code });
+        }
         logger.warn('[DesktopAuth] OAuth callback rejected:', cause.message);
         return response.status(401).send('Không thể xác minh tài khoản OAuth. Vui lòng thử lại.');
     }
 });
 
-module.exports = { router, authManager, security, setSessionCookie, clearSessionCookie };
+module.exports = { router, authManager, security, setSessionCookie, clearSessionCookie, getAvailableOAuthProviders };

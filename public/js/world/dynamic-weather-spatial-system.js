@@ -13,8 +13,7 @@ import * as THREE from 'three';
 export class DynamicWeatherSpatialSystem {
     constructor(scene) {
         this.scene = scene;
-        this.activeWeatherType = 'neon_rain';
-        this.targetWeatherType = 'neon_rain';
+        this.targetWeatherType = 'clear';
         this.weatherBlend = 1.0;
 
         // Particle containers
@@ -33,16 +32,21 @@ export class DynamicWeatherSpatialSystem {
 
         // Biome definitions with center coordinates and radius
         this.biomes = [
-            { id: 'hub', weather: 'neon_rain', x: 21, z: -11, radius: 40 },
-            { id: 'zen_pond', weather: 'leaves', x: -18, z: -25, radius: 45 },
-            { id: 'alpine_summit', weather: 'snow', x: 75, z: -85, radius: 55 },
-            { id: 'bamboo_forest', weather: 'mist', x: -40, z: 25, radius: 45 }
+            { id: 'hub', weather: 'neon_rain', x: 22, z: -11, radius: 18 },
+            { id: 'zen_pond', weather: 'leaves', x: 38, z: -26, radius: 18 },
+            { id: 'alpine_summit', weather: 'snow', x: 24, z: -65, radius: 30 },
+            { id: 'bamboo_forest', weather: 'mist', x: -29, z: -29, radius: 22 }
         ];
 
         this.initRain();
         this.initLeaves();
         this.initSnow();
         this.initMist();
+        for (const particles of [this.rainMesh, this.leavesMesh, this.snowMesh, this.mistMesh]) {
+            particles.visible = false;
+            particles.frustumCulled = false;
+            particles.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+        }
     }
 
     createCanvasTexture(width, height, drawFn) {
@@ -84,7 +88,7 @@ export class DynamicWeatherSpatialSystem {
 
         const mat = new THREE.PointsMaterial({
             map: tex,
-            size: 0.85,
+            size: 0.35,
             transparent: true,
             opacity: 0.0,
             blending: THREE.AdditiveBlending,
@@ -132,7 +136,7 @@ export class DynamicWeatherSpatialSystem {
 
         const mat = new THREE.PointsMaterial({
             map: tex,
-            size: 0.65,
+            size: 0.21,
             transparent: true,
             opacity: 0.0,
             blending: THREE.NormalBlending,
@@ -176,7 +180,7 @@ export class DynamicWeatherSpatialSystem {
 
         const mat = new THREE.PointsMaterial({
             map: tex,
-            size: 0.55,
+            size: 0.16,
             transparent: true,
             opacity: 0.0,
             blending: THREE.AdditiveBlending,
@@ -227,23 +231,24 @@ export class DynamicWeatherSpatialSystem {
     /**
      * Determines active weather based on player's 3D coordinates
      */
-    updateBiomeProximity(playerPos) {
+    updateBiomeProximity(playerPos, timeOfDay) {
         if (!playerPos) return;
 
-        let activeBiome = this.biomes[0];
+        let activeBiome = null;
         let minDistSq = Infinity;
 
         for (const biome of this.biomes) {
             const dx = playerPos.x - biome.x;
             const dz = playerPos.z - biome.z;
             const distSq = dx * dx + dz * dz;
-            if (distSq < minDistSq) {
+            if (distSq < minDistSq && distSq <= biome.radius * biome.radius) {
                 minDistSq = distSq;
                 activeBiome = biome;
             }
         }
 
-        this.targetWeatherType = activeBiome.weather;
+        const hubInDaylight = activeBiome?.id === 'hub' && timeOfDay >= 6 && timeOfDay < 19;
+        this.targetWeatherType = hubInDaylight ? 'clear' : (activeBiome?.weather || 'clear');
     }
 
     /**
@@ -255,11 +260,11 @@ export class DynamicWeatherSpatialSystem {
         const time = performance.now() * 0.001;
 
         // 1. Detect biome weather
-        this.updateBiomeProximity(playerPos);
+        this.updateBiomeProximity(playerPos, timeOfDay);
 
         // 2. Smoothly ramp opacities (2.0s crossfade between weather conditions)
         const rampSpeed = dt * 1.8;
-        const targetRain = (this.targetWeatherType === 'neon_rain') ? 0.75 : 0.0;
+        const targetRain = (this.targetWeatherType === 'neon_rain') ? 0.50 : 0.0;
         const targetLeaves = (this.targetWeatherType === 'leaves') ? 0.85 : 0.0;
         const targetSnow = (this.targetWeatherType === 'snow') ? 0.80 : 0.0;
         const targetMist = (this.targetWeatherType === 'mist') ? 0.40 : 0.0;
@@ -274,6 +279,10 @@ export class DynamicWeatherSpatialSystem {
         if (this.leavesMesh) this.leavesMesh.material.opacity = this.opacities.leaves;
         if (this.snowMesh) this.snowMesh.material.opacity = this.opacities.snow;
         if (this.mistMesh) this.mistMesh.material.opacity = this.opacities.mist;
+        this.rainMesh.visible = this.opacities.neon_rain > 0.01;
+        this.leavesMesh.visible = this.opacities.leaves > 0.01;
+        this.snowMesh.visible = this.opacities.snow > 0.01;
+        this.mistMesh.visible = this.opacities.mist > 0.01;
 
         // 3. Center particle volumes around player
         const px = playerPos.x;
@@ -284,7 +293,8 @@ export class DynamicWeatherSpatialSystem {
         if (this.rainMesh && this.opacities.neon_rain > 0.01) {
             const pos = this.rainMesh.geometry.attributes.position.array;
             const vel = this.rainMesh.geometry.attributes.velocity.array;
-            for (let i = 0; i < pos.length; i += 3) {
+            const end = Math.min(pos.length, this.rainMesh.geometry.drawRange.count * 3);
+            for (let i = 0; i < end; i += 3) {
                 pos[i + 1] -= vel[i / 3] * dt;
                 // Wrap around player height
                 if (pos[i + 1] < py - 1.0) {
@@ -300,7 +310,8 @@ export class DynamicWeatherSpatialSystem {
         if (this.leavesMesh && this.opacities.leaves > 0.01) {
             const pos = this.leavesMesh.geometry.attributes.position.array;
             const data = this.leavesMesh.userData.leafData;
-            for (let i = 0; i < data.length; i++) {
+            const count = Math.min(data.length, this.leavesMesh.geometry.drawRange.count);
+            for (let i = 0; i < count; i++) {
                 const idx = i * 3;
                 const d = data[i];
                 pos[idx + 1] -= d.fallSpeed * dt;
@@ -320,7 +331,8 @@ export class DynamicWeatherSpatialSystem {
         if (this.snowMesh && this.opacities.snow > 0.01) {
             const pos = this.snowMesh.geometry.attributes.position.array;
             const data = this.snowMesh.userData.snowData;
-            for (let i = 0; i < data.length; i++) {
+            const count = Math.min(data.length, this.snowMesh.geometry.drawRange.count);
+            for (let i = 0; i < count; i++) {
                 const idx = i * 3;
                 const d = data[i];
                 pos[idx + 1] -= d.speed * dt;
@@ -339,12 +351,14 @@ export class DynamicWeatherSpatialSystem {
         // Mist simulation
         if (this.mistMesh && this.opacities.mist > 0.01) {
             const pos = this.mistMesh.geometry.attributes.position.array;
-            for (let i = 0; i < pos.length; i += 3) {
+            const end = Math.min(pos.length, this.mistMesh.geometry.drawRange.count * 3);
+            for (let i = 0; i < end; i += 3) {
                 pos[i] += Math.sin(time * 0.3 + i) * 0.015;
                 pos[i + 2] += Math.cos(time * 0.2 + i) * 0.015;
                 // Keep mist bounded around player
                 if (Math.abs(pos[i] - px) > 35) pos[i] = px + (Math.random() - 0.5) * 35;
                 if (Math.abs(pos[i + 2] - pz) > 35) pos[i + 2] = pz + (Math.random() - 0.5) * 35;
+                if (Math.abs(pos[i + 1] - py) > 1.5) pos[i + 1] = py + Math.random() * 0.8;
             }
             this.mistMesh.geometry.attributes.position.needsUpdate = true;
         }

@@ -26,7 +26,7 @@ export class AnimationLibrary {
 
         // 2. Weight-Shift Micro-Cycles (gradual weight transfer between left/right feet every ~12s)
         const shiftCycle = Math.sin(time * 0.22);
-        const weightShift = Math.tanh(shiftCycle * 2.2) * 0.018; // Soft plateau
+        const weightShift = Math.tanh(shiftCycle * 2.2) * 0.025;
         const hipRoll = -weightShift * 1.8;
         const spineCounterRoll = weightShift * 1.2;
 
@@ -34,14 +34,14 @@ export class AnimationLibrary {
             x: 0.01,
             y: weightShift * 0.4,
             z: hipRoll,
-            posY: restHipsY + breathExpansion * 0.004,
+            posY: restHipsY - 0.009 + breathExpansion * 0.006,
             posX: weightShift
         };
 
         targets.Spine = { x: breathChest * 0.25, y: -weightShift * 0.3, z: spineCounterRoll };
         targets.Chest = { x: breathChest * 0.65, y: 0, z: spineCounterRoll * 0.5 };
         targets.UpperChest = { x: breathChest, y: 0, z: 0 };
-        targets.Head = { x: -0.03 - breathChest * 0.15, y: weightShift * 0.2, z: -spineCounterRoll * 0.4 };
+        targets.Head = { x: -0.04 - breathChest * 0.15, y: Math.sin(time * 0.58) * 0.045, z: -spineCounterRoll * 0.4 };
         targets.Neck = { x: 0, y: 0, z: 0 };
 
         // Shoulders rise subtly on inhale, relax on exhale
@@ -49,8 +49,8 @@ export class AnimationLibrary {
         targets.RightShoulder = { x: 0, y: 0, z: breathShoulder };
 
         // Subtle stance leg vs free leg relaxation during weight shift
-        const kneeFlexL = Math.max(0, -weightShift * 1.8);
-        const kneeFlexR = Math.max(0, weightShift * 1.8);
+        const kneeFlexL = 0.06 + Math.max(0, -weightShift * 2.6);
+        const kneeFlexR = 0.06 + Math.max(0, weightShift * 2.6);
         const nz = (v) => (v === 0 ? 0 : v);
         targets.LeftUpperLeg = { x: nz(-kneeFlexL * 0.5), y: 0, z: nz(-hipRoll * 0.4) };
         targets.RightUpperLeg = { x: nz(-kneeFlexR * 0.5), y: 0, z: nz(-hipRoll * 0.4) };
@@ -60,10 +60,10 @@ export class AnimationLibrary {
         targets.RightFoot = { x: nz(-kneeFlexR * 0.3), y: 0, z: 0 };
 
         // Naturally hanging arms with relaxed natural posture along torso (no rigid A-pose flaring)
-        targets.LeftUpperArm = { x: -0.08, y: 0.04, z: -1.26 - breathShoulder * 0.5 };
-        targets.RightUpperArm = { x: -0.08, y: -0.04, z: 1.26 + breathShoulder * 0.5 };
-        targets.LeftLowerArm = { x: -0.06, y: -0.18 - breathChest * 0.4, z: 0.12 };
-        targets.RightLowerArm = { x: -0.06, y: 0.18 + breathChest * 0.4, z: -0.12 };
+        targets.LeftUpperArm = { x: -0.12 + weightShift, y: 0.05, z: -1.42 - breathShoulder * 0.5 };
+        targets.RightUpperArm = { x: -0.06 - weightShift, y: -0.035, z: 1.39 + breathShoulder * 0.5 };
+        targets.LeftLowerArm = { x: -0.04, y: -0.23 - breathChest * 0.4, z: 0.035 };
+        targets.RightLowerArm = { x: -0.07, y: 0.18 + breathChest * 0.4, z: -0.03 };
         targets.LeftHand = { x: -0.02, y: 0, z: -0.02 };
         targets.RightHand = { x: -0.02, y: 0, z: 0.02 };
     }
@@ -73,7 +73,7 @@ export class AnimationLibrary {
      * Implements continuous C1/C2 smooth aerial blending across vertical velocity spectrum vy in [-16, 6.5]
      * (Argon Biomechanics Spec #3 - eliminates discrete popping).
      */
-    static solveJumpAirborne(verticalVelocity, targets, restHipsY = 0.75, airTime = 0) {
+    static solveJumpAirborne(verticalVelocity, targets, restHipsY = 0.75, airTime = 0, moveSpeed = 0, leadSide = 1) {
         const vy = verticalVelocity || 0;
         // Continuous mapping into [-1, 1] without derivative discontinuities
         const u = Math.tanh(vy / 3.5);
@@ -81,11 +81,11 @@ export class AnimationLibrary {
         const wApex = 1.0 - (u * u);
         const wFall = u < 0 ? (u * u) : 0;
 
-        // Subtle aerodynamic wind flutter on limbs at apex and descent
-        const airFlutter = Math.sin((airTime || 0) * 14.0) * 0.025 * (wApex + wFall);
+        const moving = Math.min(1, moveSpeed * 1.25);
+        const airFlutter = Math.sin(airTime * 11) * 0.012 * wApex;
 
         // Continuous Torso Pitch: arched back slightly on upward thrust, neutral at apex, inclined forward on descent
-        const torsoPitch = (-0.08 * wRise) + (0.04 * wApex) + (0.14 * wFall);
+        const torsoPitch = 0.015 + moving * 0.11 + 0.06 * wFall;
         targets.Hips = { x: torsoPitch * 0.5, y: 0, z: 0, posY: restHipsY };
         targets.Spine = { x: torsoPitch * 0.5, y: 0, z: 0 };
         targets.Chest = { x: torsoPitch * 0.3, y: 0, z: 0 };
@@ -98,30 +98,33 @@ export class AnimationLibrary {
         // Rise: Legs trail back with energetic toe thrust
         // Apex: Expressive anime tucked knees
         // Fall: Legs extend forward-downward preparing for impact cushion
-        const leftUpperLegX  = (0.22 * wRise) + (-0.45 * wApex) + (-0.15 * wFall);
-        const rightUpperLegX = (0.28 * wRise) + (-0.55 * wApex) + (-0.10 * wFall);
-        const leftLowerLegX  = (0.65 * wRise) + (1.05 * wApex)  + (0.35 * wFall);
-        const rightLowerLegX = (0.75 * wRise) + (1.25 * wApex)  + (0.30 * wFall);
-        const leftFootX      = (-0.35 * wRise) + (-0.20 * wApex) + (0.15 * wFall);
-        const rightFootX     = (-0.40 * wRise) + (-0.25 * wApex) + (0.18 * wFall);
+        const leftUpperLegX  = (0.05 - 0.14 * moving) * wRise - (0.21 + moving * 0.31) * wApex - 0.12 * wFall;
+        const rightUpperLegX = (0.10 + 0.12 * moving) * wRise - (0.18 + moving * 0.02) * wApex - 0.08 * wFall;
+        const leftLowerLegX  = 0.27 * wRise + (0.52 + moving * 0.26) * wApex + 0.18 * wFall;
+        const rightLowerLegX = 0.36 * wRise + (0.49 + moving * 0.13) * wApex + 0.16 * wFall;
+        const leftFootX      = -0.14 * wRise - 0.17 * wApex + 0.06 * wFall;
+        const rightFootX     = -0.16 * wRise - 0.17 * wApex + 0.06 * wFall;
 
-        targets.LeftUpperLeg = { x: leftUpperLegX, y: 0.02, z: -0.08 };
-        targets.RightUpperLeg = { x: rightUpperLegX, y: -0.02, z: 0.08 };
-        targets.LeftLowerLeg = { x: leftLowerLegX, y: 0, z: 0 };
-        targets.RightLowerLeg = { x: rightLowerLegX, y: 0, z: 0 };
-        targets.LeftFoot = { x: leftFootX, y: 0, z: 0 };
-        targets.RightFoot = { x: rightFootX, y: 0, z: 0 };
+        const leftLeads = leadSide > 0;
+        targets.LeftUpperLeg = { x: leftLeads ? leftUpperLegX : rightUpperLegX, y: 0.02, z: -0.08 };
+        targets.RightUpperLeg = { x: leftLeads ? rightUpperLegX : leftUpperLegX, y: -0.02, z: 0.08 };
+        targets.LeftLowerLeg = { x: leftLeads ? leftLowerLegX : rightLowerLegX, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: leftLeads ? rightLowerLegX : leftLowerLegX, y: 0, z: 0 };
+        targets.LeftFoot = { x: leftLeads ? leftFootX : rightFootX, y: 0, z: 0 };
+        targets.RightFoot = { x: leftLeads ? rightFootX : leftFootX, y: 0, z: 0 };
 
         // Continuous Arm Sweeping:
         // Rise: Swept upward & outward for momentum
         // Apex: Balanced wide mid-air wingspan
         // Fall: Lowering towards sides with gentle wrist drag
-        const armPitch = (-0.75 * wRise) + (-0.55 * wApex) + (-0.28 * wFall);
-        const armSpread = (1.65 * wRise) + (1.75 * wApex) + (1.45 * wFall) + airFlutter;
-        targets.LeftUpperArm = { x: armPitch, y: 0.15, z: -armSpread };
-        targets.RightUpperArm = { x: armPitch, y: -0.15, z: armSpread };
-        targets.LeftLowerArm = { x: -0.22, y: -0.45, z: 0.15 };
-        targets.RightLowerArm = { x: -0.22, y: 0.45, z: -0.15 };
+        const armPitch = -0.53 * wRise - 0.29 * wApex + 0.06 * wFall;
+        const armSpread = 1.32 - 0.14 * wApex + airFlutter;
+        const armLead = leadSide * moving * (0.24 * wRise + 0.20 * wApex + 0.06 * wFall);
+        const elbowBend = 0.22 + 0.19 * wRise + 0.28 * wApex;
+        targets.LeftUpperArm = { x: armPitch + armLead, y: 0.03, z: -armSpread };
+        targets.RightUpperArm = { x: armPitch - armLead, y: -0.03, z: armSpread };
+        targets.LeftLowerArm = { x: -0.11, y: -elbowBend + armLead * 0.2, z: 0.045 };
+        targets.RightLowerArm = { x: -0.11, y: elbowBend + armLead * 0.2, z: -0.045 };
         targets.LeftHand = { x: 0.05 * wFall, y: 0, z: -0.05 * wRise };
         targets.RightHand = { x: 0.05 * wFall, y: 0, z: 0.05 * wRise };
     }
@@ -344,9 +347,13 @@ export class AnimationLibrary {
     /**
      * WAVE: Friendly lively greeting with organic shoulder drop and head tilt
      */
-    static solveWave(time, targets, restHipsY = 0.75) {
-        const sway = Math.sin(time * 3.5) * 0.015;
-        const wave = Math.sin(time * 6.5) * 0.38 + Math.cos(time * 13.0) * 0.05;
+    static solveWave(time, targets, restHipsY = 0.75, hand = 'Right') {
+        const other = hand === 'Right' ? 'Left' : 'Right';
+        const side = hand === 'Right' ? 1 : -1;
+        const lift = Math.max(0, Math.min(1, time / .28, (2.4 - time) / .40));
+        const raised = lift * lift * (3 - 2 * lift);
+        const sway = Math.sin(time * 3.5) * 0.013 * raised;
+        const wave = Math.sin((time - .25) * 8.7) * 0.21 * raised;
         
         targets.Hips = { x: 0, y: sway * 0.5, z: sway, posY: restHipsY + Math.abs(sway) * 0.005 };
         targets.Spine = { x: 0.02, y: sway * 0.8, z: 0 };
@@ -354,15 +361,14 @@ export class AnimationLibrary {
         targets.Head = { x: -0.04, y: -0.10, z: 0.08 + Math.sin(time * 3.5) * 0.04 };
         targets.Neck = { x: 0, y: 0, z: 0.02 };
 
-        // Right arm raised smoothly to shoulder level, forearm wagging naturally
-        targets.RightUpperArm = { x: -1.35, y: 0.18, z: 1.75 };
-        targets.RightLowerArm = { x: -0.10, y: 0.25 + wave, z: 0.15 };
-        targets.RightHand = { x: 0.08, y: wave * 0.4, z: 0.10 };
+        // A small shoulder lift leads the elbow. The wrist follows the forearm with a delay.
+        targets[hand + 'UpperArm'] = { x: -.08 - raised * .36, y: (-.04 + raised * .16) * side, z: (1.26 - raised * 1.45) * side };
+        targets[hand + 'LowerArm'] = { x: -.06 - raised * .12, y: (.18 + wave * .5) * side, z: (-.12 - raised * .84 + wave) * side };
+        targets[hand + 'Hand'] = { x: raised * .12, y: wave * .24 * side, z: Math.sin((time - .34) * 8.7) * .21 * raised * side };
 
-        // Left arm rests comfortably at side with natural elbow curve
-        targets.LeftUpperArm = { x: -0.14, y: 0.06, z: -1.15 };
-        targets.LeftLowerArm = { x: -0.08, y: -0.22, z: 0.08 };
-        targets.LeftHand = { x: -0.04, y: 0, z: -0.02 };
+        targets[other + 'UpperArm'] = { x: -.14, y: .06 * side, z: -1.20 * side };
+        targets[other + 'LowerArm'] = { x: -.08, y: -.22 * side, z: .08 * side };
+        targets[other + 'Hand'] = { x: -.04, y: 0, z: -.02 * side };
     }
 
     /**
@@ -431,32 +437,33 @@ export class AnimationLibrary {
      * VIBE DANCE: Expressive rhythmic anime dance with dynamic hip sway and arm grooves
      */
     static solveVibeDance(time, targets, restHipsY = 0.75) {
-        const beat = time * 3.8;
-        const hipSway = Math.sin(beat) * 0.14;
-        const hipRoll = Math.cos(beat * 0.5) * 0.08;
-        const bounce = Math.abs(Math.sin(beat)) * 0.035;
+        const beat = time * Math.PI * 3.2;
+        const shift = Math.sin(beat * .5);
+        const torsion = Math.cos(beat * .5 - .42);
+        const dip = .5 + .5 * Math.cos(beat);
+        const knee = .11 + .15 * dip;
+        targets.Hips = { x: .03, y: .075 * torsion, z: .065 * shift, posY: restHipsY - .009 - .014 * dip, posX: .033 * shift };
+        targets.Spine = { x: .06 * dip, y: -.085 * torsion, z: -.05 * shift };
+        targets.Chest = { x: .02, y: -.035 * torsion, z: -.027 * shift };
+        targets.UpperChest = { x: -.018 * dip, y: .025 * torsion, z: 0 };
+        targets.Head = { x: -.05 + .04 * dip, y: .03 * torsion, z: -.035 * shift };
 
-        targets.Hips = { x: 0.03, y: hipRoll, z: hipSway, posY: restHipsY + bounce };
-        targets.Spine = { x: 0.02, y: -hipRoll * 0.7, z: -hipSway * 0.6 };
-        targets.Chest = { x: 0.04, y: 0, z: -hipSway * 0.3 };
-        targets.UpperChest = { x: bounce * 0.5, y: 0, z: 0 };
-        targets.Head = { x: -0.06 + bounce * 0.8, y: hipRoll * 0.5, z: -hipSway * 0.4 };
+        // Keep the weight over the supporting leg while the other knee relaxes.
+        targets.LeftUpperLeg = { x: -knee * .55, y: .02, z: -.06 - .054 * shift };
+        targets.RightUpperLeg = { x: -knee * .55, y: -.02, z: .06 - .054 * shift };
+        targets.LeftLowerLeg = { x: knee + .06 * Math.max(0, -shift), y: 0, z: 0 };
+        targets.RightLowerLeg = { x: knee + .06 * Math.max(0, shift), y: 0, z: 0 };
+        targets.LeftFoot = { x: -.04 - knee * .35, y: 0, z: -.016 };
+        targets.RightFoot = { x: -.04 - knee * .35, y: 0, z: .016 };
 
-        // Dynamic rhythmic legs bouncing to the beat
-        targets.LeftUpperLeg = { x: -0.05 + bounce * 0.8, y: 0, z: -0.04 - hipSway * 0.3 };
-        targets.RightUpperLeg = { x: -0.05 + bounce * 0.8, y: 0, z: 0.04 - hipSway * 0.3 };
-        targets.LeftLowerLeg = { x: 0.10 - bounce * 0.8, y: 0, z: 0 };
-        targets.RightLowerLeg = { x: 0.10 - bounce * 0.8, y: 0, z: 0 };
-
-        // Alternating fluid anime arm waves
-        const armL = Math.sin(beat + 0.5) * 0.28;
-        const armR = Math.cos(beat + 0.5) * 0.28;
-        targets.LeftUpperArm = { x: -0.45 + armL * 0.3, y: 0.20, z: -1.45 + armL * 0.4 };
-        targets.RightUpperArm = { x: -0.45 + armR * 0.3, y: -0.20, z: 1.45 - armR * 0.4 };
-        targets.LeftLowerArm = { x: -0.20, y: -0.65 + armL * 0.5, z: 0.30 };
-        targets.RightLowerArm = { x: -0.20, y: 0.65 - armR * 0.5, z: -0.30 };
-        targets.LeftHand = { x: 0.12, y: 0, z: armL * 0.2 };
-        targets.RightHand = { x: 0.12, y: 0, z: -armR * 0.2 };
+        const swing = Math.sin(beat * .5 - .42);
+        const hands = Math.sin(beat * .5 - .74);
+        targets.LeftUpperArm = { x: -.30 + .19 * swing, y: .12, z: -1.24 + .19 * swing };
+        targets.RightUpperArm = { x: -.30 - .19 * swing, y: -.12, z: 1.24 + .19 * swing };
+        targets.LeftLowerArm = { x: -.12, y: -.63 + .24 * swing, z: .19 + .13 * swing };
+        targets.RightLowerArm = { x: -.12, y: .63 + .24 * swing, z: -.19 + .13 * swing };
+        targets.LeftHand = { x: .08 + .06 * hands, y: 0, z: .11 * hands };
+        targets.RightHand = { x: .08 - .06 * hands, y: 0, z: .11 * hands };
     }
 
     /**

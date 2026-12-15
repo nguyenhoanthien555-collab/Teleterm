@@ -14,8 +14,8 @@ export class InworldPhotoBillboard {
     constructor(scene, terrainSystem = null) {
         this.scene = scene;
         this.terrain = terrainSystem;
-        const bx = 18.5;
-        const bz = -17.2;
+        const bx = 11.6;
+        const bz = -6.65;
         const by = (this.terrain && typeof this.terrain.getTerrainHeight === 'function')
             ? this.terrain.getTerrainHeight(bx, bz)
             : 0.85;
@@ -24,6 +24,7 @@ export class InworldPhotoBillboard {
 
         this.group = new THREE.Group();
         this.group.position.copy(this.position);
+        this.group.rotation.y = -0.50;
 
         this.buildPhysicalBillboard();
         this.setDefaultScreen();

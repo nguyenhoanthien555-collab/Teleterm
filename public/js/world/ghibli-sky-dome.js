@@ -36,6 +36,36 @@ export class GhibliSkyDome {
 
     initSkyShader() {
         const skyGeo = new THREE.SphereGeometry(750, 36, 24);
+        const cloudCanvas = document.createElement('canvas');
+        cloudCanvas.width = 256;
+        cloudCanvas.height = 128;
+        const paint = cloudCanvas.getContext('2d');
+        paint.fillStyle = '#000';
+        paint.fillRect(0, 0, 256, 128);
+        let seed = 6242;
+        const random = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+        for (let index = 0; index < 54; index++) {
+            const x = random() * 256;
+            const y = random() * 128;
+            const size = 8 + random() * 24;
+            paint.save();
+            paint.translate(x, y);
+            paint.scale(1.75, 0.57);
+            for (const offset of [-256 / 1.75, 0, 256 / 1.75]) {
+                const cloud = paint.createRadialGradient(offset, 0, 0, offset, 0, size);
+                cloud.addColorStop(0, 'rgba(255,255,255,0.56)');
+                cloud.addColorStop(0.42, 'rgba(255,255,255,0.22)');
+                cloud.addColorStop(1, 'rgba(255,255,255,0)');
+                paint.fillStyle = cloud;
+                paint.fillRect(offset - size, -size, size * 2, size * 2);
+            }
+            paint.restore();
+        }
+        const clouds = new THREE.CanvasTexture(cloudCanvas);
+        clouds.wrapS = THREE.RepeatWrapping;
 
         const uniforms = {
             uSunPosition: { value: new THREE.Vector3(0, 1, 0) },
@@ -44,16 +74,14 @@ export class GhibliSkyDome {
             uSkyHorizonColor: { value: new THREE.Color(0xbbdefb) },
             uSkyGroundColor: { value: new THREE.Color(0x334155) },
             uSunGlowColor: { value: new THREE.Color(0xfff3d6) },
-            uGhibliBands: { value: 6.0 },
+            uCloudMask: { value: clouds },
             uNightFactor: { value: 0.0 }
         };
 
         const vertexShader = `
-            varying vec3 vDirection;
             varying vec3 vWorldPosition;
 
             void main() {
-                vDirection = normalize(position);
                 vec4 worldPos = modelMatrix * vec4(position, 1.0);
                 vWorldPosition = worldPos.xyz;
                 gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -66,53 +94,45 @@ export class GhibliSkyDome {
             uniform vec3 uSkyHorizonColor;
             uniform vec3 uSkyGroundColor;
             uniform vec3 uSunGlowColor;
-            uniform float uGhibliBands;
+            uniform sampler2D uCloudMask;
             uniform float uNightFactor;
             uniform float uTime;
 
-            varying vec3 vDirection;
             varying vec3 vWorldPosition;
 
             void main() {
-                vec3 dir = normalize(vDirection);
+                vec3 dir = normalize(vWorldPosition - cameraPosition);
                 float elevation = clamp(dir.y, 0.0, 1.0);
+                vec3 skyColor = mix(uSkyHorizonColor, uSkyTopColor, 1.0 - exp(-elevation * 2.55));
+                skyColor = mix(skyColor, uSkyGroundColor, smoothstep(0.0, 0.53, -dir.y));
 
-                // 1. Ghibli Stepped Quantization (Mimicking painted brush strokes)
-                float bands = max(2.0, uGhibliBands);
-                float stepIndex = floor(elevation * bands);
-                float stepProgress = fract(elevation * bands);
-                // Soft sigmoid edge to each painted color band
-                float smoothEdge = smoothstep(0.0, 0.35, stepProgress) * 0.85 + stepProgress * 0.15;
-                float finalElevation = (stepIndex + smoothEdge) / bands;
+                float longitude = atan(dir.z, dir.x) * 0.15915494;
+                vec2 cloudUv = vec2(longitude + 0.5 + uTime * 0.00040, elevation);
+                float cloud = texture2D(uCloudMask, cloudUv).r;
+                float cloudLayer = smoothstep(0.045, 0.18, elevation) * (1.0 - smoothstep(0.54, 0.91, elevation));
+                vec3 cloudTint = mix(uSkyHorizonColor * 0.72, vec3(0.88, 0.88, 0.83), 0.46);
+                skyColor = mix(skyColor, cloudTint, cloud * cloudLayer * (0.78 - 0.51 * uNightFactor));
 
-                vec3 skyColor = mix(uSkyHorizonColor, uSkyTopColor, pow(clamp(finalElevation, 0.0, 1.0), 0.88));
-
-                // Ground hemisphere blend below horizon
-                if (dir.y < 0.0) {
-                    skyColor = mix(uSkyHorizonColor, uSkyGroundColor, clamp(-dir.y * 2.8, 0.0, 1.0));
-                }
-
-                // 2. Solar Disc & Mie Forward Scattering
                 vec3 sunDir = normalize(uSunPosition);
                 float cosSun = dot(dir, sunDir);
-
-                // Mie forward scatter (atmospheric corona)
-                float mieCorona = pow(max(0.0, cosSun), 28.0) * 0.42 * (1.0 - uNightFactor * 0.95);
-                // Sharp anime sun disc with subtle glow rim
-                float sunDisc = smoothstep(0.9972, 0.9992, cosSun) * 1.35 * (1.0 - uNightFactor);
+                float daylight = smoothstep(-0.07, 0.08, sunDir.y);
+                float mieCorona = pow(max(0.0, cosSun), 24.0) * 0.24 * daylight;
+                float sunDisc = smoothstep(0.9990, 0.9997, cosSun) * 1.08 * daylight;
 
                 vec3 finalColor = skyColor + uSunGlowColor * (mieCorona + sunDisc);
 
                 // 3. Lunar Disc & Soft Silvery Moon Halo
                 vec3 moonDir = -sunDir;
                 float cosMoon = dot(dir, moonDir);
-                float moonDisc = smoothstep(0.9978, 0.9994, cosMoon) * 1.25 * uNightFactor;
-                float moonHalo = pow(max(0.0, cosMoon), 22.0) * 0.30 * uNightFactor;
+                float moonDisc = smoothstep(0.99921, 0.99965, cosMoon) * 0.85 * uNightFactor;
+                float moonHalo = pow(max(0.0, cosMoon), 28.0) * 0.15 * uNightFactor;
                 vec3 moonTint = vec3(0.82, 0.92, 1.0);
 
                 finalColor += moonTint * (moonDisc + moonHalo);
 
                 gl_FragColor = vec4(finalColor, 1.0);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
             }
         `;
 
@@ -126,6 +146,7 @@ export class GhibliSkyDome {
         });
 
         this.skyMesh = new THREE.Mesh(skyGeo, this.skyMaterial);
+        this.skyMesh.renderOrder = -100;
         this.group.add(this.skyMesh);
     }
 

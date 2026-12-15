@@ -38,6 +38,25 @@ class XpService {
         if (typeof cb === 'function') this.onLevelUpCallbacks.push(cb);
     }
 
+    notifyLevelUp(profile, oldLevel, rewards) {
+        const event = {
+            userId: profile.id,
+            username: profile.username,
+            oldLevel,
+            newLevel: profile.level,
+            title: profile.title,
+            totalXp: profile.totalXp,
+            rewards
+        };
+        profileRepo.afterCommit(() => {
+            for (const callback of this.onLevelUpCallbacks) {
+                try { callback(event); } catch (error) {
+                    logger.error('[XP] Level-up listener failed:', error.message);
+                }
+            }
+        });
+    }
+
     /**
      * XP required to advance from `level` to `level + 1`
      * Formula: round(100 * level^1.5)
@@ -50,213 +69,196 @@ class XpService {
      * Process an authentic development action and award XP
      */
     awardXp(userId, eventType, metadata = {}) {
-        const rule = EVENT_RULES[eventType];
-        if (!rule) {
-            return { awarded: 0, reason: 'unknown_event_type' };
-        }
+        return profileRepo.transaction(() => {
+            const rule = Object.hasOwn(EVENT_RULES, eventType) ? EVENT_RULES[eventType] : null;
+            if (!rule) {
+                return { awarded: 0, reason: 'unknown_event_type' };
+            }
 
-        const now = Date.now();
-        if (!this.cooldowns.has(userId)) {
-            this.cooldowns.set(userId, new Map());
-        }
-        const userCooldowns = this.cooldowns.get(userId);
+            const now = Date.now();
+            if (!this.cooldowns.has(userId)) {
+                this.cooldowns.set(userId, new Map());
+            }
+            const userCooldowns = this.cooldowns.get(userId);
 
-        let tracker = userCooldowns.get(eventType);
-        if (!tracker) {
-            tracker = { lastTime: 0, hourlyCount: 0, hourStart: now };
-            userCooldowns.set(eventType, tracker);
-        }
+            const tracker = { ...userCooldowns.get(eventType) };
+            tracker.lastTime ??= 0;
+            tracker.hourlyCount ??= 0;
+            tracker.hourStart ??= now;
 
-        // Reset hourly counter if 1 hour has elapsed
-        if (now - tracker.hourStart > 3600000) {
-            tracker.hourlyCount = 0;
-            tracker.hourStart = now;
-        }
+            // Reset hourly counter if 1 hour has elapsed
+            if (now - tracker.hourStart > 3600000) {
+                tracker.hourlyCount = 0;
+                tracker.hourStart = now;
+            }
 
-        // Check strict cooldown
-        const elapsedSec = (now - tracker.lastTime) / 1000;
-        if (elapsedSec < rule.cooldown) {
-            const cooldownRemaining = Math.ceil(rule.cooldown - elapsedSec);
-            this.lastAudits.set(userId, {
+            // Check strict cooldown
+            const elapsedSec = (now - tracker.lastTime) / 1000;
+            if (elapsedSec < rule.cooldown) {
+                const cooldownRemaining = Math.ceil(rule.cooldown - elapsedSec);
+                this.lastAudits.set(userId, {
+                    lastEvent: eventType,
+                    baseXp: rule.base,
+                    cooldownStatus: `COOLDOWN (${cooldownRemaining}s)`,
+                    award: 0,
+                    timestamp: now
+                });
+                return {
+                    awarded: 0,
+                    cooldownRemaining,
+                    reason: 'cooldown_active'
+                };
+            }
+
+            // Anti-abuse: Check repeat diminishing returns
+            let awardAmount = rule.base;
+            if (tracker.hourlyCount >= rule.maxPerHour) {
+                awardAmount = Math.max(1, Math.floor(awardAmount * 0.25)); // Heavy penalty
+            } else if (tracker.hourlyCount >= Math.floor(rule.maxPerHour * 0.7)) {
+                awardAmount = Math.max(1, Math.floor(awardAmount * 0.5)); // Halved
+            }
+
+            tracker.lastTime = now;
+            tracker.hourlyCount++;
+
+            // Update persistent player profile
+            const profile = profileRepo.getOrCreate(userId);
+            if (!profile) return { awarded: 0, reason: 'profile_not_found' };
+
+            // Milestone 4: Apply Active Multiplier Buffs (e.g. Zen Mind +25% XP)
+            if (profile.activeBuffs && Array.isArray(profile.activeBuffs)) {
+                const validBuffs = [];
+                let totalMultiplier = 1.0;
+                for (const b of profile.activeBuffs) {
+                    if (b.expiresAt > now) {
+                        validBuffs.push(b);
+                        totalMultiplier += (b.multiplier - 1.0);
+                    }
+                }
+                profile.activeBuffs = validBuffs;
+                awardAmount = Math.round(awardAmount * totalMultiplier);
+            }
+
+            const oldLevel = profile.level || 1;
+            profile.totalXp = (profile.totalXp || 0) + awardAmount;
+            profile.currentLevelXp = (profile.currentLevelXp || 0) + awardAmount;
+
+            // Check Level-Up cascades
+            let leveledUp = false;
+            let xpReq = this.getXpRequiredForNextLevel(profile.level);
+
+            while (profile.currentLevelXp >= xpReq) {
+                profile.currentLevelXp -= xpReq;
+                profile.level += 1;
+                leveledUp = true;
+                xpReq = this.getXpRequiredForNextLevel(profile.level);
+            }
+
+            let grantedRewards = [];
+            if (leveledUp) {
+                profile.title = titleService.getTitleForLevel(profile.level);
+                logger.info(`[XP] Player ${profile.username} (${userId}) leveled up to Lv.${profile.level}! Rank: ${profile.title}`);
+
+                grantedRewards = this.checkAndGrantLevelRewards(profile, oldLevel, profile.level);
+
+                this.notifyLevelUp(profile, oldLevel, grantedRewards);
+            }
+
+            profileRepo.save(profile);
+
+            profileRepo.afterCommit(() => userCooldowns.set(eventType, tracker));
+
+            // Store observable audit record for Section 70 Debug XP mode
+            profileRepo.afterCommit(() => this.lastAudits.set(userId, {
                 lastEvent: eventType,
                 baseXp: rule.base,
-                cooldownStatus: `COOLDOWN (${cooldownRemaining}s)`,
-                award: 0,
+                cooldownStatus: 'PASS',
+                award: awardAmount,
+                totalXp: profile.totalXp,
+                level: profile.level,
+                nextLevel: profile.level + 1,
+                currentLevelXp: profile.currentLevelXp,
+                nextLevelReq: xpReq,
+                progressPercent: Math.min(100, Math.round((profile.currentLevelXp / Math.max(1, xpReq)) * 100)),
+                title: profile.title,
                 timestamp: now
-            });
+            }));
+
             return {
-                awarded: 0,
-                cooldownRemaining,
-                reason: 'cooldown_active'
+                awarded: awardAmount,
+                totalXp: profile.totalXp,
+                level: profile.level,
+                currentLevelXp: profile.currentLevelXp,
+                nextLevelReq: xpReq,
+                title: profile.title,
+                leveledUp,
+                rewards: grantedRewards
             };
-        }
-
-        // Anti-abuse: Check repeat diminishing returns
-        let awardAmount = rule.base;
-        if (tracker.hourlyCount >= rule.maxPerHour) {
-            awardAmount = Math.max(1, Math.floor(awardAmount * 0.25)); // Heavy penalty
-        } else if (tracker.hourlyCount >= Math.floor(rule.maxPerHour * 0.7)) {
-            awardAmount = Math.max(1, Math.floor(awardAmount * 0.5)); // Halved
-        }
-
-        tracker.lastTime = now;
-        tracker.hourlyCount++;
-
-        // Update persistent player profile
-        const profile = profileRepo.getOrCreate(userId);
-        if (!profile) return { awarded: 0, reason: 'profile_not_found' };
-
-        // Milestone 4: Apply Active Multiplier Buffs (e.g. Zen Mind +25% XP)
-        if (profile.activeBuffs && Array.isArray(profile.activeBuffs)) {
-            const validBuffs = [];
-            let totalMultiplier = 1.0;
-            for (const b of profile.activeBuffs) {
-                if (b.expiresAt > now) {
-                    validBuffs.push(b);
-                    totalMultiplier += (b.multiplier - 1.0);
-                }
-            }
-            profile.activeBuffs = validBuffs;
-            awardAmount = Math.round(awardAmount * totalMultiplier);
-        }
-
-        const oldLevel = profile.level || 1;
-        profile.totalXp = (profile.totalXp || 0) + awardAmount;
-        profile.currentLevelXp = (profile.currentLevelXp || 0) + awardAmount;
-
-        // Check Level-Up cascades
-        let leveledUp = false;
-        let xpReq = this.getXpRequiredForNextLevel(profile.level);
-
-        while (profile.currentLevelXp >= xpReq) {
-            profile.currentLevelXp -= xpReq;
-            profile.level += 1;
-            leveledUp = true;
-            xpReq = this.getXpRequiredForNextLevel(profile.level);
-        }
-
-        let grantedRewards = [];
-        if (leveledUp) {
-            profile.title = titleService.getTitleForLevel(profile.level);
-            logger.info(`[XP] Player ${profile.username} (${userId}) leveled up to Lv.${profile.level}! Rank: ${profile.title}`);
-
-            grantedRewards = this.checkAndGrantLevelRewards(profile, oldLevel, profile.level);
-
-            // Fire level up listeners
-            for (const cb of this.onLevelUpCallbacks) {
-                try {
-                    cb({
-                        userId,
-                        username: profile.username,
-                        oldLevel,
-                        newLevel: profile.level,
-                        title: profile.title,
-                        totalXp: profile.totalXp,
-                        rewards: grantedRewards
-                    });
-                } catch (e) {}
-            }
-        }
-
-        profileRepo.save(profile);
-
-        // Store observable audit record for Section 70 Debug XP mode
-        this.lastAudits.set(userId, {
-            lastEvent: eventType,
-            baseXp: rule.base,
-            cooldownStatus: 'PASS',
-            award: awardAmount,
-            totalXp: profile.totalXp,
-            level: profile.level,
-            nextLevel: profile.level + 1,
-            currentLevelXp: profile.currentLevelXp,
-            nextLevelReq: xpReq,
-            progressPercent: Math.min(100, Math.round((profile.currentLevelXp / Math.max(1, xpReq)) * 100)),
-            title: profile.title,
-            timestamp: now
         });
-
-        return {
-            awarded: awardAmount,
-            totalXp: profile.totalXp,
-            level: profile.level,
-            currentLevelXp: profile.currentLevelXp,
-            nextLevelReq: xpReq,
-            title: profile.title,
-            leveledUp,
-            rewards: grantedRewards
-        };
     }
 
     /**
      * Directly award explicit XP (e.g. from Quest completion) bypassing event cooldowns
      */
     awardDirectXp(userId, amount, reason = 'Quest Reward') {
-        const profile = profileRepo.getOrCreate(userId);
-        if (!profile) return { awarded: 0, reason: 'profile_not_found' };
+        if (!Number.isSafeInteger(amount) || amount <= 0) return { awarded: 0, reason: 'invalid_amount' };
+        return profileRepo.transaction(() => {
+            const profile = profileRepo.getOrCreate(userId);
+            if (!profile) return { awarded: 0, reason: 'profile_not_found' };
 
-        // Milestone 4: Apply Active Multiplier Buffs (e.g. Zen Mind +25% XP)
-        let finalAmount = amount;
-        if (profile.activeBuffs && Array.isArray(profile.activeBuffs)) {
-            const now = Date.now();
-            const validBuffs = [];
-            let totalMultiplier = 1.0;
-            for (const b of profile.activeBuffs) {
-                if (b.expiresAt > now) {
-                    validBuffs.push(b);
-                    totalMultiplier += (b.multiplier - 1.0);
+            // Milestone 4: Apply Active Multiplier Buffs (e.g. Zen Mind +25% XP)
+            let finalAmount = amount;
+            if (profile.activeBuffs && Array.isArray(profile.activeBuffs)) {
+                const now = Date.now();
+                const validBuffs = [];
+                let totalMultiplier = 1.0;
+                for (const b of profile.activeBuffs) {
+                    if (b.expiresAt > now) {
+                        validBuffs.push(b);
+                        totalMultiplier += (b.multiplier - 1.0);
+                    }
                 }
+                profile.activeBuffs = validBuffs;
+                finalAmount = Math.round(amount * totalMultiplier);
             }
-            profile.activeBuffs = validBuffs;
-            finalAmount = Math.round(amount * totalMultiplier);
-        }
 
-        const oldLevel = profile.level || 1;
-        profile.totalXp = (profile.totalXp || 0) + finalAmount;
-        profile.currentLevelXp = (profile.currentLevelXp || 0) + finalAmount;
+            const oldLevel = profile.level || 1;
+            profile.totalXp = (profile.totalXp || 0) + finalAmount;
+            profile.currentLevelXp = (profile.currentLevelXp || 0) + finalAmount;
 
-        let leveledUp = false;
-        let xpReq = this.getXpRequiredForNextLevel(profile.level);
+            let leveledUp = false;
+            let xpReq = this.getXpRequiredForNextLevel(profile.level);
 
-        while (profile.currentLevelXp >= xpReq) {
-            profile.currentLevelXp -= xpReq;
-            profile.level += 1;
-            leveledUp = true;
-            xpReq = this.getXpRequiredForNextLevel(profile.level);
-        }
-
-        let grantedRewards = [];
-        if (leveledUp) {
-            profile.title = titleService.getTitleForLevel(profile.level);
-            logger.info(`[XP] Player ${profile.username} leveled up to Lv.${profile.level}! Rank: ${profile.title}`);
-            grantedRewards = this.checkAndGrantLevelRewards(profile, oldLevel, profile.level);
-            for (const cb of this.onLevelUpCallbacks) {
-                try {
-                    cb({
-                        userId,
-                        username: profile.username,
-                        oldLevel,
-                        newLevel: profile.level,
-                        title: profile.title,
-                        totalXp: profile.totalXp,
-                        rewards: grantedRewards
-                    });
-                } catch (e) {}
+            while (profile.currentLevelXp >= xpReq) {
+                profile.currentLevelXp -= xpReq;
+                profile.level += 1;
+                leveledUp = true;
+                xpReq = this.getXpRequiredForNextLevel(profile.level);
             }
-        }
 
-        return {
-            awarded: finalAmount,
-            baseAmount: amount,
-            reason,
-            totalXp: profile.totalXp,
-            level: profile.level,
-            currentLevelXp: profile.currentLevelXp,
-            nextLevelReq: xpReq,
-            title: profile.title,
-            leveledUp,
-            rewards: grantedRewards
-        };
+            let grantedRewards = [];
+            if (leveledUp) {
+                profile.title = titleService.getTitleForLevel(profile.level);
+                logger.info(`[XP] Player ${profile.username} leveled up to Lv.${profile.level}! Rank: ${profile.title}`);
+                grantedRewards = this.checkAndGrantLevelRewards(profile, oldLevel, profile.level);
+                this.notifyLevelUp(profile, oldLevel, grantedRewards);
+            }
+
+            profileRepo.save(profile);
+
+            return {
+                awarded: finalAmount,
+                baseAmount: amount,
+                reason,
+                totalXp: profile.totalXp,
+                level: profile.level,
+                currentLevelXp: profile.currentLevelXp,
+                nextLevelReq: xpReq,
+                title: profile.title,
+                leveledUp,
+                rewards: grantedRewards
+            };
+        });
     }
 
     /**
@@ -306,71 +308,62 @@ class XpService {
      * Direct XP grant (bypasses cooldowns, for admin/milestones/tests)
      */
     addRawXp(userId, amount, source = 'system') {
-        const profile = profileRepo.getOrCreate(userId);
-        if (!profile) return { awarded: 0, reason: 'profile_not_found' };
+        if (!Number.isSafeInteger(amount) || amount <= 0) return { awarded: 0, reason: 'invalid_amount' };
+        return profileRepo.transaction(() => {
+            const profile = profileRepo.getOrCreate(userId);
+            if (!profile) return { awarded: 0, reason: 'profile_not_found' };
 
-        const oldLevel = profile.level || 1;
-        profile.totalXp = (profile.totalXp || 0) + amount;
-        profile.currentLevelXp = (profile.currentLevelXp || 0) + amount;
+            const oldLevel = profile.level || 1;
+            profile.totalXp = (profile.totalXp || 0) + amount;
+            profile.currentLevelXp = (profile.currentLevelXp || 0) + amount;
 
-        let leveledUp = false;
-        let xpReq = this.getXpRequiredForNextLevel(profile.level);
+            let leveledUp = false;
+            let xpReq = this.getXpRequiredForNextLevel(profile.level);
 
-        while (profile.currentLevelXp >= xpReq) {
-            profile.currentLevelXp -= xpReq;
-            profile.level += 1;
-            leveledUp = true;
-            xpReq = this.getXpRequiredForNextLevel(profile.level);
-        }
-
-        let grantedRewards = [];
-        if (leveledUp) {
-            profile.title = titleService.getTitleForLevel(profile.level);
-            logger.info(`[XP] Player ${profile.username} (${userId}) granted raw XP ${amount} -> Lv.${profile.level}! Rank: ${profile.title}`);
-            grantedRewards = this.checkAndGrantLevelRewards(profile, oldLevel, profile.level);
-
-            for (const cb of this.onLevelUpCallbacks) {
-                try {
-                    cb({
-                        userId,
-                        username: profile.username,
-                        oldLevel,
-                        newLevel: profile.level,
-                        title: profile.title,
-                        totalXp: profile.totalXp,
-                        rewards: grantedRewards
-                    });
-                } catch (e) {}
+            while (profile.currentLevelXp >= xpReq) {
+                profile.currentLevelXp -= xpReq;
+                profile.level += 1;
+                leveledUp = true;
+                xpReq = this.getXpRequiredForNextLevel(profile.level);
             }
-        }
 
-        profileRepo.save(profile);
+            let grantedRewards = [];
+            if (leveledUp) {
+                profile.title = titleService.getTitleForLevel(profile.level);
+                logger.info(`[XP] Player ${profile.username} (${userId}) granted raw XP ${amount} -> Lv.${profile.level}! Rank: ${profile.title}`);
+                grantedRewards = this.checkAndGrantLevelRewards(profile, oldLevel, profile.level);
 
-        this.lastAudits.set(userId, {
-            lastEvent: source,
-            baseXp: amount,
-            cooldownStatus: 'PASS',
-            award: amount,
-            totalXp: profile.totalXp,
-            level: profile.level,
-            nextLevel: profile.level + 1,
-            currentLevelXp: profile.currentLevelXp,
-            nextLevelReq: xpReq,
-            progressPercent: Math.min(100, Math.round((profile.currentLevelXp / Math.max(1, xpReq)) * 100)),
-            title: profile.title,
-            timestamp: Date.now()
+                this.notifyLevelUp(profile, oldLevel, grantedRewards);
+            }
+
+            profileRepo.save(profile);
+
+            profileRepo.afterCommit(() => this.lastAudits.set(userId, {
+                lastEvent: source,
+                baseXp: amount,
+                cooldownStatus: 'PASS',
+                award: amount,
+                totalXp: profile.totalXp,
+                level: profile.level,
+                nextLevel: profile.level + 1,
+                currentLevelXp: profile.currentLevelXp,
+                nextLevelReq: xpReq,
+                progressPercent: Math.min(100, Math.round((profile.currentLevelXp / Math.max(1, xpReq)) * 100)),
+                title: profile.title,
+                timestamp: Date.now()
+            }));
+
+            return {
+                awarded: amount,
+                totalXp: profile.totalXp,
+                level: profile.level,
+                currentLevelXp: profile.currentLevelXp,
+                nextLevelReq: xpReq,
+                title: profile.title,
+                leveledUp,
+                rewards: grantedRewards
+            };
         });
-
-        return {
-            awarded: amount,
-            totalXp: profile.totalXp,
-            level: profile.level,
-            currentLevelXp: profile.currentLevelXp,
-            nextLevelReq: xpReq,
-            title: profile.title,
-            leveledUp,
-            rewards: grantedRewards
-        };
     }
 
     /**

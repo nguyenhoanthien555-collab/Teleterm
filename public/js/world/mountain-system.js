@@ -1,3 +1,4 @@
+import { ALPINE_CRAGS } from './landmark-layout.js';
 import * as THREE from 'three';
 
 /**
@@ -24,9 +25,7 @@ export class MountainSystem {
 
         ctx.clearRect(0, 0, width, height);
 
-        // Crisp Angular Mountain Drawer (Preserves majestic anime peak silhouettes & cliffs!)
-        const drawMountainMassif = (points, fillStyle, strokeStyle = null, strokeW = 1.5) => {
-            // Fill polygon down to bottom
+        const traceMassif = (points) => {
             ctx.beginPath();
             ctx.moveTo(points[0].x, points[0].y);
             for (let i = 1; i < points.length; i++) {
@@ -35,20 +34,11 @@ export class MountainSystem {
             ctx.lineTo(width, height);
             ctx.lineTo(0, height);
             ctx.closePath();
+        };
+        const drawMountainMassif = (points, fillStyle) => {
+            traceMassif(points);
             ctx.fillStyle = fillStyle;
             ctx.fill();
-
-            // Stroke ONLY the upper ridgeline (Never stroke texture borders!)
-            if (strokeStyle) {
-                ctx.beginPath();
-                ctx.moveTo(points[0].x, points[0].y);
-                for (let i = 1; i < points.length; i++) {
-                    ctx.lineTo(points[i].x, points[i].y);
-                }
-                ctx.strokeStyle = strokeStyle;
-                ctx.lineWidth = strokeW;
-                ctx.stroke();
-            }
         };
 
         // --- Gemini 4 Argon Directive: Southern Ocean Opening Mask ---
@@ -63,14 +53,22 @@ export class MountainSystem {
             return t * t * (3.0 - 2.0 * t);
         };
 
-        const applyOceanOpening = (pts) => {
-            return pts.map(p => {
-                const mask = getSouthernOceanOpeningMask(p.x);
-                return {
-                    x: p.x,
-                    y: height - (height - p.y) * mask
-                };
-            });
+        const applyOceanOpening = (points, ridgeDetail) => {
+            const ridge = [];
+            for (let index = 0; index < points.length - 1; index++) {
+                const start = points[index];
+                const end = points[index + 1];
+                const segments = Math.max(1, Math.ceil((end.x - start.x) / 12));
+                for (let step = 0; step < segments; step++) {
+                    const t = step / segments;
+                    const x = THREE.MathUtils.lerp(start.x, end.x, t);
+                    const detail = (0.64 * Math.sin(x * 0.104) + 0.36 * Math.sin(x * 0.237)) * Math.sin(t * Math.PI) * ridgeDetail;
+                    const y = THREE.MathUtils.lerp(start.y, end.y, t) + detail;
+                    ridge.push({ x, y: height - (height - y) * getSouthernOceanOpeningMask(x) });
+                }
+            }
+            ridge.push({ x: width, y: height });
+            return ridge;
         };
 
         // --- LAYER 1: Colossal Snow-Capped Alpine Massif (Dãy Núi Tuyết Hùng Vĩ) ---
@@ -102,17 +100,19 @@ export class MountainSystem {
             { x: 1880, y: 490 },
             { x: 2048, y: 540 }
         ];
-        const farPoints = applyOceanOpening(rawFarPoints);
+        const farPoints = applyOceanOpening(rawFarPoints, 8.5);
 
         const farGrad = ctx.createLinearGradient(0, 95, 0, 800);
-        farGrad.addColorStop(0.0, '#1c3659'); // Deep majestic anime navy
-        farGrad.addColorStop(0.35, '#284c78'); // Rich alpine indigo
-        farGrad.addColorStop(0.70, '#537ea8'); // Atmospheric blue
-        farGrad.addColorStop(1.0, '#9cc3e6');
-        drawMountainMassif(farPoints, farGrad, 'rgba(255, 255, 255, 0.65)', 2.0);
+        farGrad.addColorStop(0.0, '#607393');
+        farGrad.addColorStop(0.35, '#7387a3');
+        farGrad.addColorStop(0.70, '#94a9be');
+        farGrad.addColorStop(1.0, '#b8cad9');
+        drawMountainMassif(farPoints, farGrad);
 
         // Sunlit Snow Caps & Cel-Shaded Glacial Facets
         ctx.save();
+        traceMassif(farPoints);
+        ctx.clip();
         // Grand Central Summit Snowcap (Brilliant Stark White with Soft Sky-Blue Shadow Facets)
         ctx.beginPath();
         ctx.moveTo(880, 310);
@@ -131,8 +131,8 @@ export class MountainSystem {
         ctx.lineTo(920, 275);
         ctx.closePath();
         const snowGradC = ctx.createLinearGradient(1024, 95, 1024, 340);
-        snowGradC.addColorStop(0.0, '#ffffff');
-        snowGradC.addColorStop(0.60, '#f0f7ff');
+        snowGradC.addColorStop(0.0, '#eaf2f6');
+        snowGradC.addColorStop(0.60, '#d3e4ee');
         snowGradC.addColorStop(1.0, 'rgba(215, 235, 255, 0.35)');
         ctx.fillStyle = snowGradC;
         ctx.fill();
@@ -158,7 +158,7 @@ export class MountainSystem {
         ctx.lineTo(480, 325);
         ctx.lineTo(450, 295);
         ctx.closePath();
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#d9e5ed';
         ctx.fill();
 
         // Eastern High Horn Snowcap
@@ -170,7 +170,7 @@ export class MountainSystem {
         ctx.lineTo(1580, 325);
         ctx.lineTo(1540, 295);
         ctx.closePath();
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#d9e5ed';
         ctx.fill();
         ctx.restore();
 
@@ -194,12 +194,12 @@ export class MountainSystem {
             { x: 1920, y: 580 },
             { x: 2048, y: 630 }
         ];
-        const midPoints = applyOceanOpening(rawMidPoints);
+        const midPoints = applyOceanOpening(rawMidPoints, 6.0);
         const midGrad = ctx.createLinearGradient(0, 350, 0, 850);
-        midGrad.addColorStop(0.0, '#1c4266');
-        midGrad.addColorStop(0.5, '#2e5f8f');
-        midGrad.addColorStop(1.0, '#6495c2');
-        drawMountainMassif(midPoints, midGrad, 'rgba(255, 255, 255, 0.35)', 1.5);
+        midGrad.addColorStop(0.0, '#536d85');
+        midGrad.addColorStop(0.5, '#6b849b');
+        midGrad.addColorStop(1.0, '#9bafbd');
+        drawMountainMassif(midPoints, midGrad);
 
         // --- LAYER 3: Verdant Forested Foothills (Đồi Thông & Rừng Bách Xanh) ---
         const rawNearPoints = [
@@ -219,19 +219,19 @@ export class MountainSystem {
             { x: 1890, y: 670 },
             { x: 2048, y: 720 }
         ];
-        const nearPoints = applyOceanOpening(rawNearPoints);
+        const nearPoints = applyOceanOpening(rawNearPoints, 4.0);
         const nearGrad = ctx.createLinearGradient(0, 490, 0, 920);
-        nearGrad.addColorStop(0.0, '#163e2c'); // Deep cypress evergreen
-        nearGrad.addColorStop(0.5, '#23573e');
-        nearGrad.addColorStop(1.0, '#3f8260');
-        drawMountainMassif(nearPoints, nearGrad, 'rgba(187, 247, 208, 0.3)', 1.2);
+        nearGrad.addColorStop(0.0, '#4b6e62');
+        nearGrad.addColorStop(0.5, '#638475');
+        nearGrad.addColorStop(1.0, '#8fa497');
+        drawMountainMassif(nearPoints, nearGrad);
 
         // Crisp Micro Pine Tree Silhouettes along foothill ridgeline (culled in southern ocean opening)
         ctx.fillStyle = '#102e21';
         for (let i = 0; i < nearPoints.length - 1; i++) {
             const p0 = nearPoints[i];
             const p1 = nearPoints[i + 1];
-            const steps = 10;
+            const steps = Math.max(1, Math.round((p1.x - p0.x) / 13));
             for (let s = 0; s < steps; s++) {
                 const px = p0.x + (p1.x - p0.x) * (s / steps);
                 const py = p0.y + (p1.y - p0.y) * (s / steps);
@@ -249,8 +249,8 @@ export class MountainSystem {
         // --- LAYER 4: Soft Horizon Valley Mist (Lớp Sương Mai Chân Núi) ---
         const mist = ctx.createLinearGradient(0, 720, 0, height);
         mist.addColorStop(0.0, 'rgba(208, 230, 248, 0)');
-        mist.addColorStop(0.45, 'rgba(208, 230, 248, 0.55)');
-        mist.addColorStop(1.0, 'rgba(208, 230, 248, 0.95)');
+        mist.addColorStop(0.45, 'rgba(189, 214, 233, 0.27)');
+        mist.addColorStop(1.0, 'rgba(189, 214, 233, 0.72)');
         ctx.fillStyle = mist;
         ctx.fillRect(0, 720, width, height - 720);
 
@@ -269,6 +269,7 @@ export class MountainSystem {
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.wrapS = THREE.RepeatWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
 
         // Panoramic Cylinder: Radius 210m, Height 88m, Position y: 26m, 128 segments for silky smooth curvature
         // At rotation.y = 0, u = 0.50 directly towers in True North (-Z), and u = 0.0/1.0 is True South (+Z ocean opening)
@@ -294,13 +295,22 @@ export class MountainSystem {
         }
     }
 
+    updateLighting(sunElevation) {
+        if (!this.mountainMesh) return;
+        const day = THREE.MathUtils.smoothstep(sunElevation, -0.12, 0.23);
+        this.mountainMesh.material.color.setRGB(0.36 + day * 0.64, 0.48 + day * 0.52, 0.69 + day * 0.31);
+        this.mountainMesh.material.opacity = 0.68 + day * 0.19;
+    }
+
     buildMidgroundAlpineCrags() {
         const cragGroup = new THREE.Group();
         cragGroup.name = 'AlpineMidgroundCrags';
 
         // Alpine Granite Cliff Material with PBR roughness and subtle moss/strata
         const graniteMat = new THREE.MeshStandardMaterial({
-            color: 0x5a544c,
+            color: 0xffffff,
+            vertexColors: true,
+            flatShading: true,
             roughness: 0.88,
             metalness: 0.05
         });
@@ -312,37 +322,28 @@ export class MountainSystem {
         });
 
         // 16 Major Alpine Massifs along the northern ridgeline z in [-78, -44]
-        const cragSpines = [
-            // Eastern Alpine Horn Massif (x: 20 to 38, z: -68 to -52)
-            { x: 26.0, z: -62.0, scale: new THREE.Vector3(7.5, 9.2, 6.5), rotY: 0.35 },
-            { x: 32.0, z: -58.0, scale: new THREE.Vector3(6.8, 8.4, 5.8), rotY: -0.22 },
-            { x: 21.0, z: -55.0, scale: new THREE.Vector3(5.5, 6.8, 5.2), rotY: 0.78 },
-            { x: 38.0, z: -64.0, scale: new THREE.Vector3(8.2, 11.0, 7.0), rotY: 0.15 },
-
-            // Western Alpine Sentinel Massif (x: -38 to -18, z: -68 to -52)
-            { x: -25.0, z: -62.0, scale: new THREE.Vector3(7.2, 8.8, 6.4), rotY: -0.42 },
-            { x: -32.0, z: -58.0, scale: new THREE.Vector3(6.5, 8.2, 5.6), rotY: 0.31 },
-            { x: -19.0, z: -54.0, scale: new THREE.Vector3(5.4, 6.5, 4.8), rotY: -0.65 },
-            { x: -37.0, z: -65.0, scale: new THREE.Vector3(8.0, 10.5, 7.2), rotY: -0.18 },
-
-            // Central Alpine Pass & Overlook Shoulders (x: -12 to 14, z: -74 to -60)
-            { x: -8.0, z: -68.0, scale: new THREE.Vector3(6.2, 7.5, 5.5), rotY: 0.52 },
-            { x: 9.0, z: -68.0, scale: new THREE.Vector3(6.2, 7.5, 5.5), rotY: -0.45 },
-            { x: -2.0, z: -72.0, scale: new THREE.Vector3(5.8, 7.0, 5.0), rotY: 0.12 },
-            { x: 5.0, z: -74.0, scale: new THREE.Vector3(6.5, 8.0, 5.2), rotY: 0.88 },
-
-            // Foreground Rocky Bluffs overlooking the Valley (z: -46 to -40)
-            { x: 16.0, z: -44.0, scale: new THREE.Vector3(4.2, 4.8, 3.8), rotY: 0.28 },
-            { x: -14.0, z: -44.0, scale: new THREE.Vector3(4.0, 4.6, 3.6), rotY: -0.35 },
-            { x: 42.0, z: -48.0, scale: new THREE.Vector3(5.2, 6.2, 4.5), rotY: 0.65 },
-            { x: -42.0, z: -48.0, scale: new THREE.Vector3(5.0, 6.0, 4.2), rotY: -0.55 }
-        ];
-
-        cragSpines.forEach(c => {
+        ALPINE_CRAGS.forEach(c => {
             const gy = this.terrain ? this.terrain.getTerrainHeight(c.x, c.z) : 6.0;
-            const cragMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 1), graniteMat);
-            cragMesh.position.set(c.x, gy + c.scale.y * 0.42, c.z);
-            cragMesh.scale.copy(c.scale);
+            const granite = new THREE.DodecahedronGeometry(1, 2);
+            const vertices = granite.attributes.position;
+            const colors = [];
+            const foot = new THREE.Color(0x53624d);
+            const peak = new THREE.Color(0x999aa1);
+            const color = new THREE.Color();
+            for (let i = 0; i < vertices.count; i++) {
+                const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+                const strata = Math.sin(y * 27 + x * 6 + z * 3) * 0.08;
+                const taper = 0.96 - y * 0.085 + strata * 0.48;
+                vertices.setXYZ(i, x * taper, y, z * taper);
+                color.lerpColors(foot, peak, THREE.MathUtils.smoothstep(y, -0.44, 0.85));
+                color.multiplyScalar(0.9 + strata);
+                colors.push(color.r, color.g, color.b);
+            }
+            granite.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            granite.computeVertexNormals();
+            const cragMesh = new THREE.Mesh(granite, graniteMat);
+            cragMesh.position.set(c.x, gy + c.sy * 0.42, c.z);
+            cragMesh.scale.set(c.sx, c.sy, c.sz);
             cragMesh.rotation.set(0.12, c.rotY, -0.08);
             cragMesh.castShadow = false; // Distant alpine mountain crags (z: -120 to -180m) do not cast dynamic shadow
             cragMesh.receiveShadow = true;
@@ -351,10 +352,10 @@ export class MountainSystem {
             cragGroup.add(cragMesh);
 
             // Snow-dusted cap for crags above 9.0m elevation
-            if (gy + c.scale.y * 0.85 > 9.0) {
+            if (gy + c.sy * 0.85 > 9.0) {
                 const cap = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.45, 6), snowCapMat);
-                cap.position.set(c.x, gy + c.scale.y * 0.88, c.z);
-                cap.scale.set(c.scale.x * 0.85, c.scale.y * 0.35, c.scale.z * 0.85);
+                cap.position.set(c.x, gy + c.sy * 0.88, c.z);
+                cap.scale.set(c.sx * 0.85, c.sy * 0.35, c.sz * 0.85);
                 cap.rotation.y = c.rotY;
                 cap.castShadow = false;
                 cap.matrixAutoUpdate = false;

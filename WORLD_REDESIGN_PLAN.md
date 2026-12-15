@@ -1,0 +1,100 @@
+# Kế hoạch thiết kế lại thế giới TeleTerm 3D
+
+Hướng đề xuất là thung lũng miền quê Nhật cách điệu, với Hub công nghệ làm điểm nhấn. Giữ độ mềm của phong cảnh và Sakura Alice, dùng màu và silhouette để phân biệt nơi chốn. Gỗ dầu, đá phong hóa, đồng sẫm và giấy đèn tạo nền chung. Cyan, cam và ánh màn hình tập trung ở Hub, kiosk và bảng thông tin. [Audit bản RC1](WORLD_AUDIT.md)
+
+## Bản đồ trải nghiệm
+
+| Tuyến | Thay đổi bố cục | Điểm dừng chính |
+| --- | --- | --- |
+| Spawn → Hub | Đưa lối vào và Lumina vào trục nhìn đầu tiên. Tách luồng qua cầu thang với đường vòng, ghế và cổng dịch chuyển. Dọn khoảng đứng nói chuyện đủ cho nhóm nhỏ. | Mái pergola, đèn dẫn lối, bảng công cộng, khu bàn yên tĩnh, quầy trà và sân ngồi. |
+| Hub → Làng → Ruộng | Tạo nền đá nhận ra từ xa, mở lối đi cạnh các vật thể tương tác. Chuyển dần từ đường nén sang bờ ruộng và nền lội nông. | Bảng làng, xe đạp, máy bán trà, cống, cầu nhỏ và ruộng có tuyến đi rõ. |
+| Làng → Rừng Tre → Onsen | Bố trí tre thành cụm quanh hành lang đủ cho camera. Dùng đèn đá và cổng nhỏ để báo lối trà đình. Mở khoảng tĩnh quanh hồ tắm. | Mái trà đình, hai chiếu, đài nước, cầu đỏ, hồ ngâm và khu vực thay đổi âm thanh. |
+| Hub → Sakura → Maple | Tách silhouette và mặt nền của Sakura và Maple. Dời hoặc hiệu chỉnh điểm đáp Zen để phục vụ đúng hồ/khu Maple. Đường có các khoảng mở giữa cụm cây để thấy hồ và thác. | Ghế Sakura, cầu suối, bãi picnic, hồ koi, thác và Pomodoro. |
+| Maple → Overlook → Deep Forest | Mở tầm nhìn chủ đích tại kính viễn vọng. Định hình đường leo và bậc từ độ dốc, dùng đá hướng đường và giới hạn camera trong các đoạn hẹp. | Kính, nền ngắm cảnh, sống núi, khe rừng, cây cedar và nơi dừng. |
+| Hub → River Valley → Coast | Để cầu vòm và cổng biển làm mốc định hướng. Tách điểm ngồi, lửa trại, khu câu và đường xuyên qua. Chuyển vật liệu liên tục từ bờ sỏi qua cồn cát đến mép ướt. | Cầu, bậc đá, lửa trại, boombox, cồn cát, dù, cầu tàu và bến câu. |
+
+## Hợp đồng dữ liệu thế giới
+
+Mỗi địa điểm có định nghĩa tác giả chỉnh được cho `id`, vùng, transform, footprint, surface, collider, điểm tiếp cận, điểm tương tác và nhóm hiển thị. Các biến thể mesh, VFX và âm thanh tham chiếu định nghĩa này. Các anchor dùng ID ổn định. Ví dụ, dời kính viễn vọng là sửa cùng một placement để thân kính, bệ, collider, prompt, vị trí người chơi và điểm quest dịch chuyển đồng bộ.
+
+- Địa hình, đường, mặt cầu và sàn cung cấp cùng một API lấy độ cao và bề mặt cho avatar, NPC, pet và camera. Đánh dấu miền đi được, đá cản, nước nông/sâu và điểm tiếp đất.
+- Mỗi cổng khai báo ID đích và polygon đáp an toàn. Hệ thống kiểm tra vùng mong đợi, độ dốc, va chạm, nước và tầm nhìn khi spawn gần cổng. Nếu tải vùng đích lỗi, giữ người chơi ở bệ xuất phát và trả quyền điều khiển.
+- Cây, cỏ và đá được rải theo seed ổn định. Footprint của kiến trúc, đường đi, bridge span, vùng tương tác, camera và quest waypoint trở thành vùng loại trừ.
+- Phần render từng ô có thể giảm LOD hoặc gỡ khỏi scene. Tọa độ, collider và trạng thái gameplay vẫn sẵn khi nhân vật hoặc NPC cần chúng. Dùng hysteresis và cache ở ranh giới ô khi chạy nhanh hoặc teleport.
+- Quest, ghế, Torii, đồ đã lưu và thao tác multiplayer giữ hợp đồng ID. Với điểm được dời, cập nhật vị trí client, điều kiện server và lịch NPC trong cùng thay đổi. Với hồ sơ cũ, kiểm thử điểm spawn mặc định, nhiệm vụ đang làm và những ghế đang được đồng bộ.
+
+## Trình tự thực hiện
+
+| Mốc | Công việc | Điều kiện chuyển mốc |
+| --- | --- | --- |
+| 0 · Chuẩn hóa bài đo | Lưu snapshot ngày/đêm theo góc cố định, phân tích cold start và GPU/CPU, đo High/Max/Low ở Hub, Maple, Coast, rừng dày và Hub đông. Ghi preset, DPR, browser, driver, số avatar, giờ, route và asset tải. | Ba lượt lặp cho từng cấu hình chuẩn. Báo cáo median, p95, draw call, tam giác, long task, thời gian điều khiển được và bộ nhớ. Giữ số liệu RC1 để so trực tiếp. |
+| 1 · Vật lý, camera và địa lý | Sửa điểm sai vùng, cao độ kính/Pomodoro và ID bề mặt. Ghép mesh với colliders và anchor cho cầu, bậc và ghế. Cố định vùng cấm rải cây. Thêm camera sweep với proxy collider, thu gần nhanh khi vướng và giãn ra có độ trễ. Điều chỉnh camera làm việc trong mái thấp và chạy giữa cây. | Cả 6 cổng đáp đúng vùng có chủ đích, 35 anchor kiểm được từ lối đi, 10 vùng và đường biên đều có test. Không xuyên mái ở trà đình, che avatar toàn khung ở các góc Deep Forest đã ghi, hoặc sai cao độ ở kính/Pomodoro. |
+| 2 · Dựng mẫu Hub và đường sang làng | Chốt bảng màu, vật liệu, ánh sáng, nét biển chỉ đường và tỷ lệ công trình. Dựng kit gỗ, đá, mái, lan can, bậc, đèn và các module nội thất. Giữ silhouette cửa vào khi nhìn từ spawn. Tạo mẫu gần, trung và xa cho một cổng, một bàn, một tán cây và một bộ đá. | Các ảnh trước/sau từ spawn, bậc Hub, ghế, kiosk, làng ở ngày và đêm, PC và mobile. Đi từ spawn tới Lumina và kiosk bằng prompt thật. Chủ dự án chốt hướng nhìn ở mốc này trước khi nhân rộng. |
+| 3 · Địa hình và mạng đường | Chia theo ô render, giữ biên chung để tránh nứt. Kit đường ướt/khô, bờ ruộng, suối, cồn cát, taluy và đá dùng lại vật liệu theo vùng. Tạo lối rõ ràng cho bờ sâu, bề mặt trơn và các đoạn dốc. Hạ mật độ ở khoảng mở, tăng chi tiết trong foreground. | Đi bộ, chạy, nhảy và quay camera liên tục từ làng tới bến câu và từ Hub qua Maple tới đỉnh. Không lọt qua biên ô, đi xuyên lan can, chìm sàn hoặc kẹt sau teleport. Texture không tạo đường nối rõ ở ngã ba và cầu. |
+| 4 · Dựng lại 10 vùng và prop | Làm theo cụm Hub/Làng, Rice/River/Coast, Bamboo/Onsen, Cherry/Maple/Alpine/Forest. Kit tĩnh dùng vật liệu chia sẻ, prop chính có detail gần, mesh đơn giản ở khoảng xa. Mở các hành lang nhìn cần thiết và phân bố các landmark theo tuyến đi. | Mỗi vùng có ít nhất một landmark nhận ra từ lối vào và một góc ảnh chuẩn. Các props hero có bóng tiếp xúc đúng tỷ lệ người. Các vị trí đồ tương tác và đường NPC được đối chiếu với bản đồ mới. |
+| 5 · Lighting, nước, VFX và ambient | Hiệu chỉnh một nguồn ánh sáng chính theo đồng hồ, giảm đèn phụ bên ngoài tầm nhìn. Thống nhất fog và màu chân trời nước/trời. Cân bloom ở biển, Onsen và Torii. Phân mức particles, motion, bóng, độ trong nước và âm thanh theo vùng, thời điểm và preset. | So sáng sớm, trưa, chiều, đêm và mưa ở Hub, River, Forest, Onsen và biển. Mặt đất, silhouette nhân vật, ghế và bậc vẫn đọc được trong preset thấp. Tránh hiệu ứng nháy mạnh khi chọn giảm chuyển động. |
+| 6 · Entity sống và animation | Dùng Sakura Alice gốc làm chuẩn tỷ lệ và bóng. Canh chân dốc, cầu, bậc; lấy mẫu chạy, dừng, đổi hướng, tiếp đất, ngồi và thoát hành động. Tách update của NPC, thú, chim và cá theo khoảng cách. Cải thiện dáng Shiba và hoạt ảnh theo sau, quay đầu, dừng và nằm. Cho NPC nghỉ, nói chuyện và nhìn về điểm có chủ đích. | Giữ checksum model. Chân tiếp xúc đúng ở các bề mặt cứng, không trượt thấy rõ khi dừng, và thay đổi hướng không giật yaw. Người xem từ xa thấy animation tương ứng với vận tốc và hành động sau reconnect. |
+| 7 · Hiệu năng, tương thích và phát hành | Tách build Hub và vùng xa, làm nóng shader dùng ngay, giữ ngân sách asset và cấp phát. So hình ảnh và hiệu năng với RC1. Chạy route desktop, touch, multiplayer, cold start, stress teleport và staging. | Qua ngân sách bên dưới, qua smoke gameplay và thiết bị, chạy ổn trên VPS trong bản thử riêng. Đưa lên link game sau khi chủ dự án duyệt hình và kết quả. |
+
+Các mốc 1 và 2 tạo bản chơi thử Hub → Làng → Cầu. Bản thử này là mốc duyệt đầu tiên. Các vùng khác áp dụng cùng kit, tiêu chuẩn collider và quy tắc vật liệu sau khi hướng này được chốt.
+
+## Hiệu năng theo loại công việc
+
+- **Geometry tĩnh.** Gom phần kiến trúc tĩnh cùng vật liệu trong một ô nhỏ. Instance cây, cột, ray, ván và đá lặp theo ô và LOD. Giữ bản đặc trưng có silhouette tốt ở foreground. Đo số instance thật sự được vẽ, shader pass và độ ổn định khi qua biên. [InstancedMesh](https://threejs.org/docs/pages/InstancedMesh.html) · [Tối ưu nhiều đối tượng](https://threejs.org/manual/pages/optimize-lots-of-objects.html)
+- **Mô phỏng và occlusion.** Chạy logic nhanh cho nhân vật, camera, thao tác gần và NPC quan trọng. Hạ tần số hoặc tạm dừng update với đối tượng xa. Bóng đổ chỉ do vật lớn hoặc đối tượng có ý nghĩa. Dọn tài nguyên khi stream out và giữ cache vừa đủ cho việc đi lui. [Chi phí shadow map](https://threejs.org/manual/pages/shadows.html) · [Vòng đời tài nguyên GPU](https://threejs.org/manual/pages/how-to-dispose-of-objects.html)
+- **Asset mới.** Giữ nguồn thiết kế và bản xuất riêng. Đặt pivot tại mặt lắp ráp, thống nhất đơn vị mét, dùng atlas ở các kit. Thử Meshopt và KTX2 cho asset môi trường sau khi có số đo thời gian tải và giải mã. Kiểm tra vật liệu, màu, alpha và fallback trên Safari, Android và Chrome trước khi chọn. [Skill Three.js Asset Pipeline trên GitHub](https://github.com/CloudAI-X/threejs-skills/blob/main/skills/threejs-asset-pipeline/SKILL.md) · [glTF Transform](https://github.com/donmccurdy/glTF-Transform)
+- **Khởi động.** Cho tải tài nguyên Hub, collider và avatar cần thiết trước khi dựng nội thất xa. Giảm công việc đồng bộ từ `buildAll()` và tránh tải lại asset chỉ vì nhảy giữa cổng. Đo thời điểm điều khiển được lần đầu, thay cho chỉ đo lúc trang launcher hiện.
+
+## Ngân sách đề xuất
+
+| Thước đo | Baseline có bằng chứng | Mục tiêu nghiệm thu |
+| --- | --- | --- |
+| Draw call Hub, Max | 489 trung bình ở route hiện tại | ≤ 360 ở cùng góc, độ phân giải, preset và số player. |
+| Tam giác Hub, Max | 895 nghìn ở đỉnh route | ≤ 700 nghìn ở đỉnh route tương đương. |
+| Frame time p95 Hub, Max | 21,1 ms trên RTX 4060 Laptop | ≤ 19 ms. Maple và Coast giữ ≤ 21 ms. So cùng phần cứng và test lặp. |
+| Mobile | Cảm ứng đã chơi được trong Chromium giả lập. Số liệu máy thật cần đo ở mốc 0. | Mobile Low trên thiết bị chuẩn giữ ≥ 30 FPS trung bình và p95 ≤ 40 ms sau 15 phút. Máy tham chiếu cần có Android tầm trung và iPhone thật. |
+| Khởi động | Terrain và vùng xa cùng khởi tạo trong lần đầu. Chưa có số liệu cold-start theo mạng cố định trong audit. | Giảm ít nhất 20% thời gian đến lúc điều khiển được ở cấu hình cold-load đã ghi. Duy trì chất lượng hiển thị Sakura Alice. |
+| Chuyển vùng | Streaming registry trống ở RC1. | Sau 20 lần qua lại giữa các cổng, không mất collider/anchor và bộ nhớ hình học, texture ổn định ở các chu kỳ cuối. Biến động cần giữ trong 10% sau warm-up. |
+| Gameplay | 35 anchor, 6 cổng, 10 vùng và 5 NPC kịch bản trên RC1. | Danh tính và điều kiện hành vi được kiểm lại theo danh mục. Sai số mặt đi trong đường tiếp cận cứng dưới 5 cm so với mesh thiết kế. |
+
+Mục tiêu dùng để chọn giải pháp và phát hiện hồi quy. Khi một góc đẹp hơn nhưng vượt ngân sách, chỉnh mật độ, số pass, bóng và khoảng cách hiển thị trước khi giảm chất lượng toàn map.
+
+## Ma trận nghiệm thu
+
+- **Đường đi và camera.** Từ spawn đến Lumina và kiosk, từ Làng qua Ruộng sang cầu nhỏ, Maple qua cầu tới Pomodoro, Hub qua cầu sông tới bến câu, Bamboo qua trà đình tới Onsen, Overlook qua rừng dày. Chạy ở cả hai hướng, kiểm từ ba cao độ camera và thêm lượt đêm.
+- **Tương tác.** Thử toàn bộ danh sách anchor bằng phím E, click hoặc touch theo nền tảng. Kiểm ngồi/đứng, giữ hoặc hủy action, mua/cầm/uống trà, câu/nấu, pet, kính, chụp ảnh, đổi decor, vào/ra Onsen, Pomodoro, boombox và kiosk Guest. Kiểm khoảng đứng, hướng camera và phím Escape tương ứng.
+- **Multiplayer.** So tọa độ hai người, ghế chung, warp, đồng hồ và thời tiết, reconnect, audio ở vùng gần và độ ổn định tài nguyên khi rời nhóm. Load test đầu cuối chạy ở VPS fixture với 30 người và đỉnh 60 theo bài có sẵn.
+- **Thiết bị và khả năng đọc.** Chrome, Edge, Opera GX, Firefox, Safari iPhone và Chrome Android thật. So PC High, Max và Mobile Low. Ghi tỷ lệ khung hình, chế độ ngang/dọc, mất WebGL context, lỗi shader và độ dễ thấy của prompt.
+
+## Tiến độ bản chơi thử Hub → Làng → Cầu
+
+Lối vào Hub có bảng dẫn hướng và khung gỗ. Làng có sân đá và lối tiếp cận máy bán trà. Cầu sông dùng chung footprint và cao độ cho ván, lan can, va chạm và âm thanh bước chân. Cọc cầu nằm dưới mặt ván. Nội thất tĩnh ở Hub được gom theo vật liệu trong cùng cụm, ván cầu và phiến đá lát được vẽ bằng instancing.
+
+Tre được dời khỏi mái trà đình và lối chính. Cổng Zen đáp trong Maple Valley. Kính viễn vọng và Pomodoro dùng cao độ mặt sàn tại anchor. Camera thu ngắn khi đá, cây hoặc địa hình chắn điểm nhìn. Một số góc sát vách Deep Forest còn cần tinh chỉnh độ thoáng của camera.
+
+Lượt Max 1440×900 trên RTX 4060 Laptop ghi khoảng 395 draw call ở Hub, so với 466 ở baseline cục bộ. Tam giác đỉnh từ 819 nghìn xuống 741 nghìn. Hai lượt ngắn giữ xấp xỉ 60 FPS và p95 quanh 22 ms. Mục tiêu 360 draw call và 19 ms p95 vẫn thuộc tiêu chí nghiệm thu.
+
+Lượt chơi Guest xác nhận có thể đi từ spawn tới Lumina, leo bậc lên Hub, mở kiosk, mua trà và đi hết cầu sông. Lan can chặn di chuyển ngang ở giữa cầu. Lượt Chromium giả lập cảm ứng chạy qua joystick, nhảy, hủy hành động và mua, trang bị, uống trà. Đo hiệu năng trên điện thoại thật thuộc mốc kiểm thử thiết bị.
+
+Theo phản hồi khi chơi bản mẫu, lượt chỉnh animation đã làm mềm xoay người, đánh tay, dồn trọng lượng và tiếp đất. Chân trụ giữ điểm tiếp xúc ngang trong phần giữa nhịp bước. Bốn preset và năm NPC dùng cùng mô phỏng váy theo xương, với lò xo riêng cho phần trên và gấu váy. Mô phỏng đáp ứng gia tốc, xoay người và chuyển động hông, đồng thời giảm chi tiết ở khoảng xa.
+
+Lượt kiểm tra tiếp theo tập trung vào đảo hướng và tiếp đất. Khi đảo chiều chạy trên đoạn thử, độ trượt ngang giảm từ 1,05 m xuống 0,25 m. Nhân vật phanh, đổi trọng tâm qua chân và tăng tốc khi đã xoay sang hướng mới. Tư thế tiếp đất bắt đầu khi người chơi đang hạ xuống, chọn chân theo nhịp chạy trước cú nhảy. Bộ test release kiểm tra thêm cú đảo chiều ở 30, 60 và 120 FPS.
+
+Bản chơi thử cục bộ dùng để duyệt hướng hình ảnh. Sau mốc duyệt, các vùng còn lại tiếp tục theo thứ tự địa hình và mạng đường, kit vùng, lighting và VFX, animation, rồi kiểm thử trước khi cập nhật VPS.
+
+## Lượt sửa theo ảnh chơi thử
+
+- Đài quan sát hướng kính và ghế về hồ Koi. Bấm E để nhìn qua kính, rồi bấm Escape hoặc nút rời kính để quay lại. Cổng Alpine đặt ở lối đồi mở với hai chân đế tự lấy cao độ đất.
+- Nền onsen và hồ Koi được khoét xuống dưới nước. Đá viền onsen bám mặt đất và chừa lối vào. Hồ onsen có tư thế thư giãn, vòi hơi nhẹ hơn và cầu đỏ dùng cùng mặt bước với collider.
+- Chín ô ruộng, mương và cầu ruộng chia chung dữ liệu bố trí. Lưới địa hình dày hơn quanh các mép nước. Sông dùng dải sỏi tô trực tiếp trên địa hình, giảm dải sáng lặp trong mặt nước. Đá bước qua sông có cao độ đứng khớp mặt đá.
+- Tư thế ban đầu của avatar và NPC áp dụng ngay khi nạp rig. Cánh tay thả gần thân khi đi, tay đặt lên đùi ở các tư thế ngồi nghỉ. NPC đánh nhịp theo quãng đường đã đi và giữ ô mưa tại bàn tay. Shiba dùng mặt đi chung của thế giới, có khớp gối và tư thế chèo khi qua đoạn sông sâu.
+
+## Bản đồ thung lũng và lối đi ngày 16/12/2026
+
+Nhấn **B** hoặc dùng **E** tại biển chỉ đường. Trên màn hình cảm ứng, mở **Tools → Bản đồ thung lũng**. Chọn một trong 14 ghim hoặc tên trong danh sách. Chỉ dẫn hiển thị hướng theo camera và khoảng cách đường chim bay. Chạm vào chỉ dẫn để hủy. Khi đến gần đích trong phạm vi 2,1 m, chỉ dẫn tự đóng.
+
+Đường đất được chia nhỏ theo chiều dài và chiều ngang để bám địa hình. Các nhánh mới dẫn tới ruộng, rừng tuyết tùng và lửa trại. Hệ thống đặt cây, chọn tiếng bước chân và vẽ bản đồ dùng cùng dữ liệu đường. Mặt bờ ruộng, ván cầu, đá bước và cầu tàu có kiểm thử riêng trong `test/release-landscape.test.cjs`.
+
+Các mảng màu theo vùng và bóng tiếp đất được tính một lần khi dựng cảnh. Vật thể tĩnh nhỏ được ẩn theo khoảng cách đến camera. Khi kiểm tra hiệu năng, so cùng vị trí, hướng máy và thời gian trong game. Đo riêng thời gian mỗi khung hình vì số lệnh vẽ chỉ phản ánh một phần chi phí dựng hình.
+
+Lượt kiểm tra trên Chrome cục bộ gồm 15 góc nhìn, sáu cổng dịch chuyển, camera, bảng làng, bản đồ, ngồi, nhảy, mua đồ uống, suối nóng, máy nghe nhạc và Pomodoro. Kiểm tra cảm ứng dùng mô phỏng thiết bị của Chrome. Vẫn cần kiểm tra trực tiếp trên điện thoại và đo khi có đông người cùng chơi.

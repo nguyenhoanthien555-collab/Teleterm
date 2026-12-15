@@ -31,6 +31,9 @@ export class PhotoModeSystem {
 
         this.isActive = false;
         this.activeFilter = 'none';
+        this.dragPointerId = null;
+        this.dragX = 0;
+        this.dragY = 0;
 
         // Drone Camera 6-DOF transform state
         this.dronePos = new THREE.Vector3();
@@ -217,11 +220,17 @@ export class PhotoModeSystem {
 
     bindEvents() {
         window.addEventListener('keydown', (e) => {
+            const overlay = this.world?.getGameplayOverlay();
+            if (this.isActive && overlay?.id === 'photo-studio-modal' && e.code === 'Escape') {
+                e.preventDefault();
+                this.world.photoStudio?.close();
+                return;
+            }
+            const active = document.activeElement;
+            if (e.defaultPrevented || overlay || active?.isContentEditable || active?.closest('input, textarea, select, .xterm')) return;
+
             if (e.code === 'KeyP' && !e.repeat) {
-                const tag = document.activeElement?.tagName;
-                if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.classList?.contains('xterm-helper-textarea')) {
-                    return;
-                }
+                if (!this.isActive && !this.world?.canControlPlayer()) return;
                 e.preventDefault();
                 this.toggle();
                 return;
@@ -253,15 +262,33 @@ export class PhotoModeSystem {
             }
         });
 
-        // Mouse look during photo mode
-        window.addEventListener('mousemove', (e) => {
-            if (!this.isActive || !this.world?.isPointerDown) return;
-            const deltaX = e.clientX - this.world.previousPointer.x;
-            const deltaY = e.clientY - this.world.previousPointer.y;
+        this.canvas?.addEventListener('pointerdown', (e) => {
+            if (!this.isActive || this.world?.getGameplayOverlay() || this.dragPointerId !== null || e.button !== 0) return;
+            this.dragPointerId = e.pointerId;
+            this.dragX = e.clientX;
+            this.dragY = e.clientY;
+            this.canvas.setPointerCapture(e.pointerId);
+        });
+        this.canvas?.addEventListener('pointermove', (e) => {
+            if (!this.isActive || this.dragPointerId !== e.pointerId) return;
+            const deltaX = e.clientX - this.dragX;
+            const deltaY = e.clientY - this.dragY;
+            this.dragX = e.clientX;
+            this.dragY = e.clientY;
 
             this.droneYaw -= deltaX * 0.004;
             this.dronePitch = Math.max(-1.4, Math.min(1.4, this.dronePitch - deltaY * 0.0035));
         });
+        this.canvas?.addEventListener('lostpointercapture', () => { this.dragPointerId = null; });
+        window.addEventListener('blur', () => this.clearInput());
+    }
+
+    clearInput() {
+        for (const key in this.keys) this.keys[key] = false;
+        if (this.dragPointerId !== null && this.canvas?.hasPointerCapture(this.dragPointerId)) {
+            this.canvas.releasePointerCapture(this.dragPointerId);
+        }
+        this.dragPointerId = null;
     }
 
     applyFilter(filterId) {
@@ -289,6 +316,7 @@ export class PhotoModeSystem {
         if (this.isActive) return;
         this.isActive = true;
         window.isPhotoModeActive = true;
+        this.world?.clearPlayerInput();
 
         // Save current camera transform & FOV
         if (this.camera) {
@@ -311,6 +339,7 @@ export class PhotoModeSystem {
         if (!this.isActive) return;
         this.isActive = false;
         window.isPhotoModeActive = false;
+        this.clearInput();
 
         // Reset filter
         if (this.canvas) {
@@ -350,6 +379,10 @@ export class PhotoModeSystem {
 
     update(delta) {
         if (!this.isActive || !this.camera) return;
+        if (this.world?.getGameplayOverlay()) {
+            this.clearInput();
+            return;
+        }
 
         // Compute drone forward, right, and up directions from yaw and pitch
         const forward = new THREE.Vector3(

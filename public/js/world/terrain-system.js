@@ -1,4 +1,25 @@
 import * as THREE from 'three';
+import { HUB_DECK } from './hub-layout.js';
+import { ONSEN_POOL, RICE_CANAL, RICE_PADDIES, ZEN_POND, mapleStreamX, riverCenterZ } from './landmark-layout.js';
+
+function terrainAxis(ranges) {
+    const coords = new Set(Array.from({ length: 181 }, (_, i) => -225 + i * 2.5));
+    for (const [from, to, step] of ranges) {
+        for (let i = 0; from + i * step <= to; i++) coords.add(Number((from + i * step).toFixed(2)));
+    }
+    return [...coords].sort((a, b) => a - b);
+}
+
+function terrainInterval(axis, value) {
+    let lower = 0;
+    let upper = axis.length - 1;
+    while (upper - lower > 1) {
+        const mid = (lower + upper) >> 1;
+        if (axis[mid] <= value) lower = mid;
+        else upper = mid;
+    }
+    return lower;
+}
 
 /**
  * TERRAIN SYSTEM — EXPANDED REGIONAL GEOGRAPHY & TOPOGRAPHY
@@ -17,6 +38,7 @@ export class TerrainSystem {
     constructor(scene) {
         this.scene = scene;
         this.groundMesh = null;
+        this.zenPondWaterY = this.sampleTerrainHeight(ZEN_POND.x, ZEN_POND.z) - 0.27;
     }
 
     /**
@@ -32,18 +54,39 @@ export class TerrainSystem {
      * Mathematically verified: 0 discontinuous jumps across entire 450m x 450m world.
      */
     getTerrainHeight(x, z) {
+        const grid = this.heightGrid;
+        if (!grid || !Number.isFinite(x) || !Number.isFinite(z)) return this.sampleTerrainHeight(x, z);
+        if (Math.abs(x) > 225 || Math.abs(z) > 225) return this.sampleTerrainHeight(x, z);
+        const { xs, zs } = grid;
+        const col = terrainInterval(xs, x);
+        const row = terrainInterval(zs, z);
+        const dx = (x - xs[col]) / (xs[col + 1] - xs[col]);
+        const dz = (z - zs[row]) / (zs[row + 1] - zs[row]);
+        const top = (row * xs.length + col) * 3 + 1;
+        const bottom = top + xs.length * 3;
+        const points = grid.positions;
+        const h00 = points[top];
+        const h10 = points[top + 3];
+        const h01 = points[bottom];
+        const h11 = points[bottom + 3];
+        // Match the two triangles in PlaneGeometry so collisions follow the rendered ground.
+        if (dx + dz <= 1) return h00 + (h10 - h00) * dx + (h01 - h00) * dz;
+        return h11 + (h01 - h11) * (1 - dx) + (h10 - h11) * (1 - dz);
+    }
+
+    sampleTerrainHeight(x, z) {
         // 1. Subtle domain warping to break rigid grid alignment
         const wx = x + Math.sin(z * 0.04) * 1.5;
         const wz = z + Math.sin(x * 0.04) * 1.5;
         let h = Math.sin(wx * 0.025) * 0.22 + Math.cos(wz * 0.022) * 0.24 + Math.sin(wx * 0.065 + wz * 0.055) * 0.08;
+        const riverMeanderZ = riverCenterZ(x);
+        const distToRiver = Math.abs(z - riverMeanderZ);
 
         // 2. Rolling Hillside & Hilltop Overlook on the East
         // Hermite smoothstep transition from x = 12.0 to x = 20.0 prevents cliff edge at x = 14
         const eastWeight = this.smoothstep(12.0, 20.0, x);
         if (eastWeight > 0.0) {
-            const riverMeanderZ = 27.0 + Math.sin(x * 0.05) * 3.2 + Math.sin(x * 0.12) * 0.6;
-            const riverDist = Math.abs(z - riverMeanderZ);
-            const riverAtten = this.smoothstep(4.5, 9.0, riverDist);
+            const riverAtten = this.smoothstep(4.5, 9.0, distToRiver);
 
             const eastFactor = (x - 12.0) * 0.065 * riverAtten;
             // Hilltop Panorama Viewpoint in North-East (smooth transition in Z)
@@ -93,15 +136,13 @@ export class TerrainSystem {
         }
 
         // 3c. Far West slope (attenuates in river valley to allow natural gorge drainage)
-        const riverMeanderZ = 27.0 + Math.sin(x * 0.05) * 3.2 + Math.sin(x * 0.12) * 0.6;
-        const westRiverAtten = this.smoothstep(4.5, 9.0, Math.abs(z - riverMeanderZ));
-        const westWeight = this.smoothstep(-22.0, -35.0, x) * (1.0 - riceWeight) * westRiverAtten;
+        const westWeight = this.smoothstep(-22.0, -35.0, x) * (1.0 - riceWeight);
         if (westWeight > 0.0) {
-            h += westWeight * Math.min(4.0, (-22.0 - x) * 0.052);
+            const westRise = westWeight * this.smoothstep(4.5, 9.0, distToRiver);
+            h += westRise * Math.min(4.0, (-22.0 - x) * 0.052);
         }
 
         // 4. Meandering River Valley Channel (Synchronized with river sinuous curve)
-        const distToRiver = Math.abs(z - riverMeanderZ);
         if (distToRiver < 7.5) {
             const t = distToRiver / 7.5;
             const trough = Math.cos(t * Math.PI * 0.5) * 1.15;
@@ -111,7 +152,7 @@ export class TerrainSystem {
         // 4b. Autumn Maple Valley Stony Stream Bed Channel
         if (z >= -52.0 && z <= -12.0) {
             const streamZWeight = this.smoothstep(-12.0, -16.0, z) * this.smoothstep(-52.0, -46.0, z);
-            const streamCenter = 32.0 + Math.sin(z * 0.18) * 3.5;
+            const streamCenter = mapleStreamX(z);
             const distToStream = Math.abs(x - streamCenter);
             if (distToStream < 2.6) {
                 const st = distToStream / 2.6;
@@ -120,18 +161,16 @@ export class TerrainSystem {
             }
         }
 
-        // 5. Coastal Shoreline & Deep Seabed Descent
-        if (z > 45.0) {
-            // Smooth slope from meadow (z=45) down to beach tide level (z=74)
-            const duneT = Math.min(1.0, (z - 45.0) / 29.0);
-            h -= duneT * 0.48;
-
-            // Submerged coastal shelf and deep ocean bed (z > 74)
-            if (z > 74.0) {
-                const oceanT = Math.min(1.0, (z - 74.0) / 36.0);
-                const oceanEase = oceanT * oceanT * (3.0 - 2.0 * oceanT);
-                h -= oceanEase * 2.2;
-            }
+        // Dunes and the seabed share the same mesh and collision height.
+        if (z > 43) {
+            const coastX = x - 10;
+            const dunes = 0.02 + Math.sin(coastX * 0.118) * 0.16 +
+                Math.cos((z - 61) * 0.21 + Math.sin(coastX * 0.10) * 0.8) * 0.10;
+            const shoreline = -0.12 - this.smoothstep(72, 83, z) * 0.36 - this.smoothstep(85, 114, z) * 1.9;
+            const shoreHeight = THREE.MathUtils.lerp(dunes, shoreline, this.smoothstep(68, 75, z));
+            const duneWidth = 1 - this.smoothstep(68, 118, Math.abs(coastX));
+            const spread = this.smoothstep(43, 51, z) * THREE.MathUtils.lerp(duneWidth, 1, this.smoothstep(82, 126, z));
+            h = THREE.MathUtils.lerp(h, shoreHeight, spread);
         }
 
         // 6. Alpine Foothills & Mountain Ridge in the Far North (z < -30 with smooth ease-in)
@@ -143,6 +182,36 @@ export class TerrainSystem {
             h += ease * Math.min(14.5, (ridgeBase + ridgeHarmonics * 0.5));
         }
 
+        // Grade the hillside under the terrace and blend into the surrounding slope.
+        const underDeck = HUB_DECK.surfaceY - 0.27;
+        if (h > underDeck) {
+            const deckDistance = Math.max(Math.abs(x - HUB_DECK.x) - HUB_DECK.width / 2,
+                Math.abs(z - HUB_DECK.z) - HUB_DECK.depth / 2);
+            h = THREE.MathUtils.lerp(underDeck, h, this.smoothstep(1.6, 3.2, deckDistance));
+        }
+        if (x > -42.4 && x < -29.6 && z > -43 && z < -33) {
+            const pool = ONSEN_POOL;
+            const radius = Math.hypot((x - pool.x) / pool.radiusX, (z - pool.z) / pool.radiusZ);
+            const bed = pool.waterY - 0.72 + 0.56 * this.smoothstep(0.65, 0.98, radius);
+            h = THREE.MathUtils.lerp(bed, h, this.smoothstep(1.04, 1.28, radius));
+        }
+        if (x > -37 && x < -12 && z > -8 && z < 18) {
+            for (const field of RICE_PADDIES) {
+                const edge = Math.max(Math.abs(x - field.x) - field.w / 2, Math.abs(z - field.z) - field.d / 2);
+                if (edge >= 0.35) continue;
+                h = THREE.MathUtils.lerp(field.yWater - 0.14, h, this.smoothstep(-0.4, 0.35, edge));
+            }
+        }
+        if (Math.abs(z - RICE_CANAL.z) < RICE_CANAL.length / 2 + 0.8 && Math.abs(x - RICE_CANAL.x) < 1.08) {
+            const cross = 1 - this.smoothstep(0.51, 1.08, Math.abs(x - RICE_CANAL.x));
+            const length = 1 - this.smoothstep(RICE_CANAL.length / 2, RICE_CANAL.length / 2 + 0.8, Math.abs(z - RICE_CANAL.z));
+            h = THREE.MathUtils.lerp(h, RICE_CANAL.waterY - 0.18, cross * length);
+        }
+        if (this.zenPondWaterY !== undefined && Math.abs(x - ZEN_POND.x) < 6.4 && Math.abs(z - ZEN_POND.z) < 5.1) {
+            const r = Math.hypot((x - ZEN_POND.x) / ZEN_POND.radiusX, (z - ZEN_POND.z) / ZEN_POND.radiusZ);
+            const bed = this.zenPondWaterY - 0.71 + 0.57 * this.smoothstep(0.58, 1.0, r);
+            h = THREE.MathUtils.lerp(bed, h, this.smoothstep(1.0, 1.22, r));
+        }
         return h;
     }
 
@@ -170,19 +239,23 @@ export class TerrainSystem {
     build() {
         // Encompassing world terrain mesh: 450m x 450m
         const size = 450;
-        const segs = 160;
-        const groundGeo = new THREE.PlaneGeometry(size, size, segs, segs);
+        const xs = terrainAxis([[-42, -29, 0.8], [-13, -10.5, 0.25], [31.5, 44, 0.8]]);
+        const zs = terrainAxis([[-43, -33, 0.65], [-31, -21, 0.8], [-7.5, 17.5, 1.25]]);
+        const groundGeo = new THREE.PlaneGeometry(size, size, xs.length - 1, zs.length - 1);
         groundGeo.rotateX(-Math.PI / 2);
 
         // Deform vertices according to organic terrain height
         const pos = groundGeo.attributes.position;
+        const uv = groundGeo.attributes.uv;
         for (let i = 0; i < pos.count; i++) {
-            const vx = pos.getX(i);
-            const vz = pos.getZ(i);
-            const vy = this.getTerrainHeight(vx, vz);
-            pos.setY(i, vy);
+            const vx = xs[i % xs.length];
+            const vz = zs[Math.floor(i / xs.length)];
+            const vy = this.sampleTerrainHeight(vx, vz);
+            pos.setXYZ(i, vx, vy, vz);
+            uv.setXY(i, (vx + size / 2) / size, 1 - (vz + size / 2) / size);
         }
         groundGeo.computeVertexNormals();
+        this.heightGrid = { xs, zs, positions: pos.array };
 
         // High-Quality Seamless Watercolor Meadow Canvas
         const canvas = document.createElement('canvas');
@@ -191,7 +264,7 @@ export class TerrainSystem {
         const ctx = canvas.getContext('2d');
 
         // Pastoral spring meadow green base
-        ctx.fillStyle = '#558e2a';
+        ctx.fillStyle = '#91b674';
         ctx.fillRect(0, 0, 512, 512);
 
         // Radially wrapped watercolor washes for seamless tiling
@@ -221,16 +294,16 @@ export class TerrainSystem {
             if (r < 0.45) {
                 // Sunlit warm chartreuse highlight
                 drawToroidalWash(cx, cy, radius, [
-                    [0.0, 'rgba(142, 212, 38, 0.24)'],
-                    [0.7, 'rgba(142, 212, 38, 0.08)'],
-                    [1.0, 'rgba(142, 212, 38, 0)']
+                    [0.0, 'rgba(201, 211, 115, 0.24)'],
+                    [0.7, 'rgba(201, 211, 115, 0.08)'],
+                    [1.0, 'rgba(201, 211, 115, 0)']
                 ]);
             } else if (r < 0.82) {
                 // Deep cool mossy emerald shadow
                 drawToroidalWash(cx, cy, radius, [
-                    [0.0, 'rgba(45, 85, 22, 0.22)'],
-                    [0.7, 'rgba(45, 85, 22, 0.06)'],
-                    [1.0, 'rgba(45, 85, 22, 0)']
+                    [0.0, 'rgba(44, 115, 86, 0.22)'],
+                    [0.7, 'rgba(44, 115, 86, 0.06)'],
+                    [1.0, 'rgba(44, 115, 86, 0)']
                 ]);
             } else {
                 // Warm pastoral golden soil accent
@@ -243,6 +316,7 @@ export class TerrainSystem {
         }
 
         const groundTex = new THREE.CanvasTexture(canvas);
+        groundTex.colorSpace = THREE.SRGBColorSpace;
         groundTex.wrapS = THREE.RepeatWrapping;
         groundTex.wrapT = THREE.RepeatWrapping;
         groundTex.repeat.set(18, 18);
@@ -259,9 +333,9 @@ export class TerrainSystem {
         let seed = 43758;
         for (let i = 0; i < nd.length; i += 4) {
             seed = (seed * 1664525 + 1013904223) >>> 0;
-            const nx = ((seed & 0xFF) / 255.0 - 0.5) * 0.45;
+            const nx = ((seed >>> 24) / 255.0 - 0.5) * 0.45;
             seed = (seed * 1664525 + 1013904223) >>> 0;
-            const ny = ((seed & 0xFF) / 255.0 - 0.5) * 0.45;
+            const ny = ((seed >>> 24) / 255.0 - 0.5) * 0.45;
             nd[i] = Math.floor((nx * 0.5 + 0.5) * 255);
             nd[i + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
             nd[i + 2] = 238;
@@ -291,6 +365,34 @@ export class TerrainSystem {
         rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping;
         rockTex.repeat.set(12, 12);
         rockTex.anisotropy = 8;
+        rockTex.colorSpace = THREE.SRGBColorSpace;
+
+        const sandCanvas = document.createElement('canvas');
+        sandCanvas.width = sandCanvas.height = 256;
+        const sand = sandCanvas.getContext('2d');
+        sand.fillStyle = '#c8ac82';
+        sand.fillRect(0, 0, 256, 256);
+        for (let y = 8; y < 256; y += 16) {
+            sand.beginPath();
+            for (let x = 0; x <= 256; x += 4) {
+                sand.lineTo(x, y + 3 * Math.sin(x / 256 * Math.PI * 4 + y * 0.064));
+            }
+            sand.strokeStyle = y % 32 === 8 ? '#ae8e671f' : '#ecce9f32';
+            sand.lineWidth = 2.0;
+            sand.stroke();
+        }
+        for (let index = 0; index < 1900; index++) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const x = seed >>> 24;
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const y = seed >>> 24;
+            sand.fillStyle = index % 3 === 0 ? '#92755470' : '#fce9c68a';
+            sand.fillRect(x, y, 1.1, 1.1);
+        }
+        const sandTex = new THREE.CanvasTexture(sandCanvas);
+        sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping;
+        sandTex.colorSpace = THREE.SRGBColorSpace;
+        sandTex.anisotropy = 4;
 
         // 3. PBR Ground Material with Triplanar Slope Blending & Micro-Normal Details
         const groundMat = new THREE.MeshStandardMaterial({
@@ -303,7 +405,9 @@ export class TerrainSystem {
 
         // Inject Triplanar Slope Blending: Flat -> Lush Grass, Steep -> Cliff Rock
         groundMat.onBeforeCompile = (shader) => {
+            shader.uniforms.tLandscape = { value: this.landscapeTint };
             shader.uniforms.tRockAlbedo = { value: rockTex };
+            shader.uniforms.tSandAlbedo = { value: sandTex };
             shader.uniforms.uSlopeThreshold = { value: 0.72 };
             shader.uniforms.uSlopeFalloff = { value: 0.12 };
 
@@ -317,7 +421,7 @@ export class TerrainSystem {
             shader.vertexShader = shader.vertexShader.replace(
                 '#include <defaultnormal_vertex>',
                 `#include <defaultnormal_vertex>
-                 vWorldNormal = normalize(mat3(modelMatrix) * transformedNormal);`
+                 vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
             );
 
             shader.vertexShader = shader.vertexShader.replace(
@@ -331,7 +435,9 @@ export class TerrainSystem {
                 `#include <common>
                  varying vec3 vWorldNormal;
                  varying vec3 vWorldPosition;
+                 uniform sampler2D tLandscape;
                  uniform sampler2D tRockAlbedo;
+                 uniform sampler2D tSandAlbedo;
                  uniform float uSlopeThreshold;
                  uniform float uSlopeFalloff;`
             );
@@ -340,13 +446,30 @@ export class TerrainSystem {
                 '#include <map_fragment>',
                 `#include <map_fragment>
                  float slope = dot(vWorldNormal, vec3(0.0, 1.0, 0.0));
-                 float rockFactor = smoothstep(uSlopeThreshold + uSlopeFalloff, uSlopeThreshold - uSlopeFalloff, slope);
+                 float rockFactor = 1.0 - smoothstep(uSlopeThreshold - uSlopeFalloff, uSlopeThreshold + uSlopeFalloff, slope);
                  vec4 rockColor = texture2D(tRockAlbedo, vWorldPosition.xz * 0.12);
-                 diffuseColor.rgb = mix(diffuseColor.rgb, rockColor.rgb, rockFactor);`
+                 vec3 inland = mix(diffuseColor.rgb, rockColor.rgb, rockFactor);
+                 float riverZ = 27.0 + sin(vWorldPosition.x * 0.05) * 3.2 + sin(vWorldPosition.x * 0.12) * 0.6;
+                 float shore = abs(vWorldPosition.z - riverZ);
+                 float irregular = sin(vWorldPosition.x * 1.4) * 0.22 + sin(vWorldPosition.x * 3.7) * 0.08;
+                 float gravel = 1.0 - smoothstep(5.2, 7.35 + irregular, shore);
+                 vec3 riverGravel = mix(vec3(0.19, 0.145, 0.11), rockColor.rgb, 0.35);
+                 inland = mix(inland, riverGravel, gravel * 0.90);
+                 float duneLine = 48.0 + sin(vWorldPosition.x * 0.13) * 1.6 + sin(vWorldPosition.x * 0.49) * 0.36;
+                 float coastline = smoothstep(duneLine - 3.3, duneLine + 3.3, vWorldPosition.z)
+                     * (1.0 - smoothstep(69.0, 116.0, abs(vWorldPosition.x - 10.0)));
+                 vec2 sandCoords = vWorldPosition.xz * vec2(0.39, 0.42);
+                 sandCoords.y += sin(vWorldPosition.x * 0.86 + vWorldPosition.z * 0.19) * 0.071;
+                 vec3 sandColor = texture2D(tSandAlbedo, sandCoords).rgb;
+                 float wet = smoothstep(70.0, 80.0, vWorldPosition.z);
+                 vec3 wetSand = sandColor * vec3(0.61, 0.60, 0.59);
+                 vec2 tintUV = (vWorldPosition.xz + vec2(80., 90.)) / vec2(160., 200.);
+                 diffuseColor.rgb = mix(inland, mix(sandColor, wetSand, wet), coastline) * texture2D(tLandscape, tintUV).rgb;`
             );
         };
 
         this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
+        this.groundMesh.name = 'WorldTerrain';
         this.groundMesh.receiveShadow = true;
         this.scene.add(this.groundMesh);
     }

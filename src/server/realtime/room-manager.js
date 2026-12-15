@@ -5,6 +5,10 @@
 
 const VISIBILITY_RADIUS = 65; // 65 meters visibility threshold
 
+function clampCoordinate(value, previous, min, max) {
+    return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : previous;
+}
+
 class RoomManager {
     constructor() {
         this.players = new Map(); // Map<userId, PlayerState>
@@ -124,10 +128,10 @@ class RoomManager {
         const p = this.players.get(userId);
         if (!p) return;
 
-        // Expanded server bounds: Alpine peaks (-85) to South Beach pier (+95)
-        p.position.x = Math.max(-65, Math.min(65, pos.x || p.position.x));
-        p.position.y = Math.max(-5, Math.min(35, pos.y || p.position.y));
-        p.position.z = Math.max(-85, Math.min(95, pos.z || p.position.z));
+        // Include the end of the southern pier at z = 100.5.
+        p.position.x = clampCoordinate(pos.x, p.position.x, -65, 65);
+        p.position.y = clampCoordinate(pos.y, p.position.y, -5, 35);
+        p.position.z = clampCoordinate(pos.z, p.position.z, -85, 101);
         if (typeof yaw === 'number') p.yaw = yaw;
         if (anim) p.anim = anim;
         if (holoTool) p.activeTool = holoTool;
@@ -137,8 +141,7 @@ class RoomManager {
         if (extra.seatAnchorId !== undefined) {
             const requestedSeat = extra.seatAnchorId ? String(extra.seatAnchorId).slice(0, 64) : null;
             if (requestedSeat) {
-                const claim = this.claimSeatAnchor(requestedSeat, userId);
-                p.seatAnchorId = claim.success ? requestedSeat : null;
+                this.claimSeatAnchor(requestedSeat, userId);
             } else {
                 this.releasePlayerSeat(userId);
                 p.seatAnchorId = null;

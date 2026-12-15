@@ -16,6 +16,7 @@ export class HudWidgets {
     }
 
     init() {
+        if (!this.terminalManager) return;
         this.bindModalEvents();
         this.startTelemetryPolling();
         this.refreshSessions();

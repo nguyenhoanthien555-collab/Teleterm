@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { HUB_DECK } from './hub-layout.js';
+import { ALPINE_OVERLOOK, CAMPFIRE, CEDAR_WOODS, SUMMIT, TEA_PAVILION, MAPLE_TRAIL, RICE_BRIDGE, isOnMapleBridge, isInVillageCourt, isOnRiverBridge } from './landmark-layout.js';
 
 /**
  * PATH SYSTEM — INTERCONNECTED RURAL PATH NETWORK
@@ -15,7 +17,19 @@ export class PathSystem {
         this.terrainSystem = terrainSystem;
         this.pathCurve = null;
         this.branchCurves = [];
-        this.pathMesh = null;
+        this.trails = [];
+    }
+
+    distanceToEdge(x, z) {
+        let nearest = Infinity;
+        for (const segment of this.trails) {
+            if (x < segment.minX || x > segment.maxX || z < segment.minZ || z > segment.maxZ) continue;
+            const dx = x - segment.x;
+            const dz = z - segment.z;
+            const t = Math.max(0, Math.min(1, (dx * segment.dx + dz * segment.dz) / segment.lengthSq));
+            nearest = Math.min(nearest, Math.hypot(dx - t * segment.dx, dz - t * segment.dz) - segment.half);
+        }
+        return nearest;
     }
 
     build() {
@@ -72,46 +86,47 @@ export class PathSystem {
         const hillCurve = new THREE.CatmullRomCurve3(hillCurvePoints);
         this.branchCurves.push(hillCurve);
 
-        // 3. Bamboo Meditation Forest Branch: Branches from Village Road (1.2, -22) -> (-8, -23) -> Tea Pavilion (-20.5, -23.5) -> Bamboo Trail (-26, -28) -> (-31, -33.5) -> Onsen (-34, -37.5)
+        const stairsZ = (HUB_DECK.stairs.minZ + HUB_DECK.stairs.maxZ) / 2;
+        const approach = new THREE.CatmullRomCurve3([[11.1, -11.6], [12.3, -11.9], [HUB_DECK.stairs.minX + 0.08, stairsZ]]
+            .map(([x, z]) => new THREE.Vector3(x, this.terrainSystem.getTerrainHeight(x, z) + 0.042, z)));
+        this.branchCurves.push(approach);
+
+        // Approach the south entrance stones, then skirt the fountain on the west.
         const bambooWaypoints = [
             new THREE.Vector3(1.2, 0, -22.0),
             new THREE.Vector3(-8.0, 0, -23.0),
-            new THREE.Vector3(-20.5, 0, -23.5),
+            new THREE.Vector3(-17, 0, -20.65),
+            new THREE.Vector3(TEA_PAVILION.x, 0, TEA_PAVILION.z + 4.5),
+            new THREE.Vector3(-26.5, 0, -23.4),
             new THREE.Vector3(-26.0, 0, -28.0),
             new THREE.Vector3(-31.0, 0, -33.5),
-            new THREE.Vector3(-34.0, 0, -37.5)
+            new THREE.Vector3(-36.0, 0, -33.7)
         ];
         const bambooCurvePoints = bambooWaypoints.map(pt => {
             const y = this.terrainSystem.getTerrainHeight(pt.x, pt.z) + 0.045;
             return new THREE.Vector3(pt.x, y, pt.z);
         });
         const bambooCurve = new THREE.CatmullRomCurve3(bambooCurvePoints);
+        this.bambooCurve = bambooCurve;
         this.branchCurves.push(bambooCurve);
 
-        // 4. Maple Valley Branch: Branches from Hill Trail (26, -22) -> (31, -25.5) -> (34.5, -28) -> (37.5, -28) -> (44, -28)
-        const mapleWaypoints = [
-            new THREE.Vector3(26.0, 0, -22.0),
-            new THREE.Vector3(31.0, 0, -25.5),
-            new THREE.Vector3(34.5, 0, -28.0),
-            new THREE.Vector3(37.5, 0, -28.0),
-            new THREE.Vector3(44.0, 0, -28.0)
-        ];
-        const mapleCurvePoints = mapleWaypoints.map(pt => {
-            const y = this.terrainSystem.getTerrainHeight(pt.x, pt.z) + 0.045;
-            return new THREE.Vector3(pt.x, y, pt.z);
+        // 4. Maple Valley Branch follows the dry approach to the footbridge and picnic glade.
+        const mapleCurvePoints = MAPLE_TRAIL.map(({ x, z }) => {
+            const y = this.terrainSystem.getTerrainHeight(x, z) + 0.045;
+            return new THREE.Vector3(x, y, z);
         });
         const mapleCurve = new THREE.CatmullRomCurve3(mapleCurvePoints);
         this.branchCurves.push(mapleCurve);
 
         // 5. Alpine Trail Ascent to Mountain Summit Overlook:
-        // Village (0, -32) -> Foothills (6, -42) -> Glacial stream crossing (14, -50) -> High Pass (2, -58) -> Summit Ridge (0, -68)
         const alpineWaypoints = [
             new THREE.Vector3(0.0, 0, -32.0),
             new THREE.Vector3(4.5, 0, -40.0),
-            new THREE.Vector3(12.0, 0, -48.0),
-            new THREE.Vector3(8.0, 0, -56.0),
+            new THREE.Vector3(10.0, 0, -48.0),
+            new THREE.Vector3(4.0, 0, -54.0),
+            new THREE.Vector3(2.0, 0, -58.0),
             new THREE.Vector3(1.5, 0, -62.0),
-            new THREE.Vector3(0.0, 0, -68.0)
+            new THREE.Vector3(SUMMIT.x, 0, SUMMIT.z)
         ];
         const alpineCurvePoints = alpineWaypoints.map(pt => {
             const y = this.terrainSystem.getTerrainHeight(pt.x, pt.z) + 0.055;
@@ -125,24 +140,24 @@ export class PathSystem {
         canvas.width = 512;
         canvas.height = 512;
         const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#b38a5b';
+        ctx.fillStyle = '#bc9d77';
         ctx.fillRect(0, 0, 512, 512);
 
         const rutGrad = ctx.createLinearGradient(0, 0, 512, 0);
-        rutGrad.addColorStop(0.0, 'rgba(84, 138, 38, 0.75)');
-        rutGrad.addColorStop(0.12, 'rgba(179, 138, 91, 0)');
-        rutGrad.addColorStop(0.30, 'rgba(138, 98, 60, 0.35)');
-        rutGrad.addColorStop(0.50, 'rgba(202, 162, 118, 0.32)');
-        rutGrad.addColorStop(0.70, 'rgba(138, 98, 60, 0.35)');
-        rutGrad.addColorStop(0.88, 'rgba(179, 138, 91, 0)');
-        rutGrad.addColorStop(1.0, 'rgba(84, 138, 38, 0.75)');
+        rutGrad.addColorStop(0.0, 'rgba(92, 111, 69, 0.68)');
+        rutGrad.addColorStop(0.12, 'rgba(171, 145, 109, 0)');
+        rutGrad.addColorStop(0.29, 'rgba(105, 78, 54, 0.23)');
+        rutGrad.addColorStop(0.50, 'rgba(201, 176, 139, 0.34)');
+        rutGrad.addColorStop(0.71, 'rgba(105, 78, 54, 0.23)');
+        rutGrad.addColorStop(0.88, 'rgba(171, 145, 109, 0)');
+        rutGrad.addColorStop(1.0, 'rgba(92, 111, 69, 0.68)');
         ctx.fillStyle = rutGrad;
         ctx.fillRect(0, 0, 512, 512);
 
-        for (let i = 0; i < 600; i++) {
-            ctx.fillStyle = (Math.random() > 0.45) ? 'rgba(92, 67, 45, 0.42)' : 'rgba(235, 215, 185, 0.52)';
+        for (let i = 0; i < 430; i++) {
+            ctx.fillStyle = (Math.random() > 0.45) ? 'rgba(92, 67, 45, 0.42)' : 'rgba(235, 215, 185, 0.34)';
             ctx.beginPath();
-            ctx.arc(Math.random() * 512, Math.random() * 512, 1.2 + Math.random() * 2.8, 0, Math.PI * 2);
+            ctx.arc(Math.random() * 512, Math.random() * 512, 0.6 + Math.random() * 2.0, 0, Math.PI * 2);
             ctx.fill();
         }
 
@@ -150,6 +165,7 @@ export class PathSystem {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.anisotropy = 8;
+        tex.colorSpace = THREE.SRGBColorSpace;
 
         const pathMat = new THREE.MeshStandardMaterial({
             map: tex,
@@ -168,6 +184,7 @@ export class PathSystem {
         // Generate Ribbon Mesh for Hilltop Branch
         const hillMesh = this.generateRibbonMesh(hillCurve, 60, 2.2, pathMat);
         pathGroup.add(hillMesh);
+        pathGroup.add(this.generateRibbonMesh(approach, 12, 2.12, pathMat));
 
         // Generate Ribbon Mesh for Bamboo Forest Branch
         const bambooMesh = this.generateRibbonMesh(bambooCurve, 45, 2.0, pathMat);
@@ -181,8 +198,21 @@ export class PathSystem {
         const alpineMesh = this.generateRibbonMesh(alpineCurve, 50, 2.0, pathMat);
         pathGroup.add(alpineMesh);
 
+        const links = [
+            [[-26, -28], [-26.9, -34], [-26.2, -40], [CEDAR_WOODS.x, CEDAR_WOODS.z]],
+            [[2.56, 1], [-1, 0.4], [-5, 2], [-8, RICE_BRIDGE.z], [RICE_BRIDGE.x + RICE_BRIDGE.span / 2, RICE_BRIDGE.z]],
+            [[3.2, 14], [6, 15.5], [9, 15.6], [11.5, 16.55], [CAMPFIRE.x - 1.1, CAMPFIRE.z - 1.25]]
+        ];
+        for (const link of links) {
+            const branch = new THREE.CatmullRomCurve3(link.map(([x, z]) =>
+                new THREE.Vector3(x, this.terrainSystem.getTerrainHeight(x, z), z)));
+            this.branchCurves.push(branch);
+            pathGroup.add(this.generateRibbonMesh(branch, 24, 1.65, pathMat));
+        }
+
         // Generate Round Level Gravel Viewing Pad before the bench
-        const padMesh = this.buildHilltopViewingPad(33.2, -46.5, 2.6, pathMat);
+        const pad = ALPINE_OVERLOOK.gravelPad;
+        const padMesh = this.buildHilltopViewingPad(pad.x, pad.z, pad.radius, pathMat);
         pathGroup.add(padMesh);
 
         this.scene.add(pathGroup);
@@ -250,51 +280,49 @@ export class PathSystem {
     }
 
     generateRibbonMesh(curve, segments, width, mat) {
+        const length = curve.getLength();
+        const steps = Math.max(segments, Math.ceil(length / 0.4));
+        const slices = 6;
+        const positions = [], uvs = [], indices = [];
+        let prev;
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const pt = curve.getPointAt(t);
+            const tangent = curve.getTangentAt(t);
+            const lateral = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+            const half = width / 2 + 0.045 * Math.sin(pt.x * 3 + pt.z * 2.8);
+            if (prev) {
+                const dx = pt.x - prev.x, dz = pt.z - prev.z;
+                const pad = half + 2;
+                this.trails.push({
+                    x: prev.x, z: prev.z, dx, dz, lengthSq: Math.max(1e-8, dx * dx + dz * dz), half,
+                    minX: Math.min(prev.x, pt.x) - pad, maxX: Math.max(prev.x, pt.x) + pad,
+                    minZ: Math.min(prev.z, pt.z) - pad, maxZ: Math.max(prev.z, pt.z) + pad
+                });
+            }
+            prev = pt;
+            for (let j = 0; j <= slices; j++) {
+                const u = j / slices;
+                const offset = (1 - 2 * u) * half;
+                const x = pt.x + lateral.x * offset, z = pt.z + lateral.z * offset;
+                const b = positions.length / 3;
+                positions.push(x, this.terrainSystem.getTerrainHeight(x, z) + 0.022, z);
+                uvs.push(u, length * t / 3.25);
+                if (!i || !j) continue;
+                const a = b - slices - 2;
+                const cx = (x + positions[a * 3]) / 2, cz = (z + positions[a * 3 + 2]) / 2;
+                if (isInVillageCourt(cx, cz) || isOnRiverBridge(cx, cz) || isOnMapleBridge(cx, cz)) continue;
+                indices.push(a, b - 1, a + 1, a + 1, b - 1, b);
+            }
+        }
         const geo = new THREE.BufferGeometry();
-        const positions = [];
-        const uvs = [];
-        const normals = [];
-
-        for (let i = 0; i <= segments; i++) {
-            const t = i / segments;
-            const pt = curve.getPoint(t);
-            const tangent = curve.getTangent(t);
-            const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-
-            const leftX = pt.x + normal.x * (width / 2);
-            const leftZ = pt.z + normal.z * (width / 2);
-            const leftY = this.terrainSystem.getTerrainHeight(leftX, leftZ) + 0.045;
-
-            const rightX = pt.x - normal.x * (width / 2);
-            const rightZ = pt.z - normal.z * (width / 2);
-            const rightY = this.terrainSystem.getTerrainHeight(rightX, rightZ) + 0.045;
-
-            positions.push(leftX, leftY, leftZ);
-            positions.push(rightX, rightY, rightZ);
-
-            uvs.push(0, t * 24);
-            uvs.push(1, t * 24);
-
-            normals.push(0, 1, 0);
-            normals.push(0, 1, 0);
-        }
-
-        const indices = [];
-        for (let i = 0; i < segments; i++) {
-            const base = i * 2;
-            indices.push(base, base + 2, base + 1);
-            indices.push(base + 1, base + 2, base + 3);
-        }
-
         geo.setIndex(indices);
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
         geo.computeVertexNormals();
-
         const mesh = new THREE.Mesh(geo, mat);
-        mesh.renderOrder = 2;
         mesh.receiveShadow = true;
+        mesh.renderOrder = 2;
         return mesh;
     }
 }

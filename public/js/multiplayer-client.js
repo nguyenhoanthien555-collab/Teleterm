@@ -50,6 +50,8 @@ class MultiplayerClient {
         this.isConnected = false;
         this.myUserId = null;
         this.myProfile = null;
+        this.pendingInventoryActions = new Map();
+        this.inventoryOperationSequence = 0;
 
         // Map<userId, RemotePlayerState>
         this.remotePlayers = new Map();
@@ -217,10 +219,14 @@ class MultiplayerClient {
             } catch (e) {}
         };
 
-        this.ws.onclose = async () => {
+        this.ws.onclose = async (event) => {
             this.isConnected = false;
             if (this.sendTickTimer) clearInterval(this.sendTickTimer);
             if (this.timeSyncInterval) clearInterval(this.timeSyncInterval);
+            if (event.code === 4409) {
+                window.openWorld3D?.onToast?.('This account is active in another tab.', 'info');
+                return;
+            }
 
             try {
                 const session = await fetch('/api/auth/desktop/session', { credentials: 'same-origin' });
@@ -253,8 +259,30 @@ class MultiplayerClient {
     }
 
     send(packet) {
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(JSON.stringify(packet));
+        if (this.ws?.readyState !== WebSocket.OPEN) return false;
+        this.ws.send(JSON.stringify(packet));
+        return true;
+    }
+
+    createInventoryOperationId() {
+        return globalThis.crypto?.randomUUID?.() ||
+            `${Date.now()}-${++this.inventoryOperationSequence}-${Math.random().toString(36).slice(2)}`;
+    }
+
+    sendInventoryAction(packet) {
+        const operationId = packet.operationId || this.createInventoryOperationId();
+        const request = { ...packet, operationId };
+        if (!this.myUserId || !this.send(request)) return null;
+        this.pendingInventoryActions.set(operationId, { userId: this.myUserId, request, sentAt: Date.now() });
+        return operationId;
+    }
+
+    confirmInventoryAction(packet) {
+        this.pendingInventoryActions.delete(packet.operationId);
+        window.playerInventory?.applyServerInventory(packet);
+        if (packet.xp && this.myProfile) {
+            Object.assign(this.myProfile, packet.xp);
+            window.xpHud?.updateProgression(this.myProfile);
         }
     }
 
@@ -274,13 +302,9 @@ class MultiplayerClient {
 
         const ow = window.openWorld3D;
         const player = ow.player;
-        const keys = ow.keys || {};
-        const isMoving = keys.forward || keys.backward || keys.left || keys.right || 
-                         Math.abs(ow.joystickVector?.x || 0) > 0.1 ||
-                         Math.abs(ow.joystickVector?.y || 0) > 0.1;
-
-        const isSprinting = Boolean(keys.sprint);
-        const speedNorm = isMoving ? (isSprinting ? 1.0 : (ow.retargeter?.speedNorm || 0.5)) : 0.0;
+        const speedNorm = ow.isSitting ? 0 : (ow.retargeter?.speedNorm ?? 0);
+        const isMoving = speedNorm > 0.04;
+        const isSprinting = speedNorm > 0.70;
 
         const activeHolo = window.inworldHologramSystem?.currentTool || 'NONE';
 
@@ -308,7 +332,7 @@ class MultiplayerClient {
         let anim = 'idle';
         if (ow.isSitting && ow.currentSeatAnchor) {
             anim = ow.currentSeatAnchor.defaultAnim || 'SitIdle';
-        } else if (ow.jumpState && ow.jumpState !== 'GROUNDED') {
+        } else if (ow.jumpState === 'ANTICIPATION' || ow.jumpState === 'AIRBORNE') {
             anim = 'jump';
         } else if (isMoving) {
             anim = isSprinting ? 'run' : 'walk';
@@ -343,9 +367,11 @@ class MultiplayerClient {
         }
     }
 
-    sendFishCast(bobberPos) {
-        this.send({
+    sendFishCast(bobberPos, operationId, rodId) {
+        return this.send({
             type: 'fish_cast',
+            operationId,
+            rodId,
             bobberPos: {
                 x: Number(bobberPos.x.toFixed(3)),
                 y: Number(bobberPos.y.toFixed(3)),
@@ -365,49 +391,45 @@ class MultiplayerClient {
         });
     }
 
-    sendFishCatch(fish, weight) {
-        this.send({
-            type: 'fish_catch',
-            fish: {
-                id: fish.id,
-                name: fish.name,
-                vi: fish.vi,
-                tier: fish.tier,
-                color: fish.color,
-                value: fish.value
-            },
-            weight: Number(weight)
-        });
+    sendFishCatch(operationId, activeReel) {
+        return this.sendInventoryAction({ type: 'fish_catch', operationId, activeReel });
     }
 
-    sendFishCancel() {
-        this.send({ type: 'fish_cancel' });
+    sendFishCancel(operationId) {
+        this.send({ type: 'fish_cancel', operationId });
     }
 
     sendCookStart(slotIndex) {
-        this.send({
+        const operationId = this.createInventoryOperationId();
+        return this.send({
             type: 'cook_start',
-            slotIndex: Number(slotIndex)
-        });
+            slotIndex,
+            operationId
+        }) ? operationId : null;
     }
 
-    sendCookFinish() {
-        this.send({
-            type: 'cook_finish'
-        });
+    sendCookFinish(operationId) {
+        return this.sendInventoryAction({ type: 'cook_finish', operationId });
+    }
+
+    sendCookCancel(operationId) {
+        this.send({ type: 'cook_cancel', operationId });
     }
 
     sendTradeBuy(itemId) {
-        this.send({
+        return this.sendInventoryAction({
             type: 'trade_buy',
             itemId: String(itemId)
         });
     }
 
-    sendTradeSell(slotIndex) {
-        this.send({
+    async sendTradeSell(slotIndex, allFish = false) {
+        await window.playerInventory?.inventoryWriteQueue;
+        return this.sendInventoryAction({
             type: 'trade_sell',
-            slotIndex: Number(slotIndex)
+            slotIndex,
+            allFish,
+            inventoryRevision: window.playerInventory?.inventoryRevision
         });
     }
 
@@ -497,12 +519,13 @@ class MultiplayerClient {
     }
 
     sendPetInteract(action, petId, pos) {
-        this.send({
+        const packet = {
             type: 'pet_interact',
             action,
             petId,
             position: pos
-        });
+        };
+        return action === 'feed' ? this.sendInventoryAction(packet) : this.send(packet);
     }
 
     handlePacket(packet) {
@@ -521,8 +544,17 @@ class MultiplayerClient {
                 this.myProfile = packet.profile;
                 this.myUserId = packet.profile?.id || null;
                 if (window.xpHud) window.xpHud.updateProgression(this.myProfile);
-                if (window.playerInventory && typeof packet.profile?.teleCoins === 'number') {
-                    window.playerInventory.setTeleCoins(packet.profile.teleCoins);
+                if (packet.profile?.inventory) {
+                    window.playerInventory?.applyServerInventory(packet.profile);
+                } else if (typeof packet.profile?.teleCoins === 'number') {
+                    window.playerInventory?.setTeleCoins(packet.profile.teleCoins);
+                }
+                for (const [operationId, pending] of this.pendingInventoryActions) {
+                    if (pending.userId === this.myUserId && Date.now() - pending.sentAt < 60000) {
+                        this.send(pending.request);
+                    } else {
+                        this.pendingInventoryActions.delete(operationId);
+                    }
                 }
                 if (packet.boomboxState && window.spatialBoomboxManager) {
                     window.spatialBoomboxManager.syncState(packet.boomboxState);
@@ -578,6 +610,17 @@ class MultiplayerClient {
                         }
                     });
                 }
+                break;
+            }
+
+            case 'fish_cast_ack': {
+                window.zenFishing?.handleServerCast(packet);
+                break;
+            }
+
+            case 'fish_catch_ack': {
+                this.confirmInventoryAction(packet);
+                window.zenFishing?.handleServerCatch(packet);
                 break;
             }
 
@@ -698,6 +741,7 @@ class MultiplayerClient {
                 if (rp) {
                     rp.customColors = packet.customColors;
                     rp.presetId = packet.presetId;
+                    window.openWorld3D?.applyAvatarAppearance(rp.avatarMesh, rp.presetId);
                 }
                 break;
             }
@@ -731,20 +775,13 @@ class MultiplayerClient {
             }
 
             case 'cook_finish_ack': {
-                if (window.campfireCookingSystem) {
-                    window.campfireCookingSystem.handleServerCookFinish(packet);
-                }
-                if (packet.inventory && window.playerInventory) {
-                    window.playerInventory.slots = packet.inventory;
-                    window.playerInventory.renderHotbar();
-                }
-                if (typeof packet.teleCoins === 'number' && window.playerInventory) {
-                    window.playerInventory.setTeleCoins(packet.teleCoins);
-                }
+                this.confirmInventoryAction(packet);
+                window.campfireCookingSystem?.handleServerCookFinish(packet);
                 break;
             }
 
             case 'cook_finish_err': {
+                this.confirmInventoryAction(packet);
                 if (window.campfireCookingSystem) {
                     window.campfireCookingSystem.handleServerCookError(packet);
                 }
@@ -752,26 +789,14 @@ class MultiplayerClient {
             }
 
             case 'trade_buy_ack': {
-                if (window.cyberShopSystem) {
-                    window.cyberShopSystem.handleBuyAck(packet);
-                }
-                if (packet.success && packet.inventory && window.playerInventory) {
-                    window.playerInventory.slots = packet.inventory;
-                    window.playerInventory.renderHotbar();
-                    window.playerInventory.setTeleCoins(packet.teleCoins);
-                }
+                this.confirmInventoryAction(packet);
+                window.cyberShopSystem?.handleBuyAck(packet);
                 break;
             }
 
             case 'trade_sell_ack': {
-                if (window.cyberShopSystem) {
-                    window.cyberShopSystem.handleSellAck(packet);
-                }
-                if (packet.success && packet.inventory && window.playerInventory) {
-                    window.playerInventory.slots = packet.inventory;
-                    window.playerInventory.renderHotbar();
-                    window.playerInventory.setTeleCoins(packet.teleCoins);
-                }
+                this.confirmInventoryAction(packet);
+                window.cyberShopSystem?.handleSellAck(packet);
                 break;
             }
 
@@ -784,16 +809,8 @@ class MultiplayerClient {
 
             case 'emote_broadcast': {
                 const { playerId, emoteId } = packet;
-                if (playerId === this.myUserId) {
-                    if (window.openWorld3D?.retargeter) {
-                        window.openWorld3D.retargeter.setAnimation(emoteId);
-                    }
-                } else {
-                    const rp = this.remotePlayers.get(playerId);
-                    if (rp && rp.retargeter) {
-                        rp.retargeter.setAnimation(emoteId);
-                    }
-                }
+                if (playerId === this.myUserId) break;
+                this.remotePlayers.get(playerId)?.retargeter?.setAnimation(emoteId);
                 break;
             }
 
@@ -848,6 +865,7 @@ class MultiplayerClient {
             }
 
             case 'pet_feed_ack': {
+                this.confirmInventoryAction(packet);
                 if (window.petCompanionSystem) {
                     window.petCompanionSystem.onPetFeedAck(packet);
                 }
@@ -876,7 +894,8 @@ class MultiplayerClient {
         let isClonedMaster = false;
         const master = window.openWorld3D?.characterMeshMaster || (window.openWorld3D?.playerMesh?.userData?.isAvatar ? window.openWorld3D.playerMesh : null);
         if (master) {
-            avatarMesh = master.clone(true);
+            avatarMesh = window.openWorld3D.cloneAnimeModelSafely(master);
+            window.openWorld3D.applyAvatarAppearance(avatarMesh, playerData.presetId);
             isClonedMaster = true;
         } else {
             const bodyGeo = new THREE.CylinderGeometry(0.24, 0.28, 1.45, 16);
@@ -1059,7 +1078,8 @@ class MultiplayerClient {
                 if (rp.avatarMesh) {
                     rp.group.remove(rp.avatarMesh);
                 }
-                const newAvatarMesh = masterMesh.clone(true);
+                const newAvatarMesh = window.openWorld3D.cloneAnimeModelSafely(masterMesh);
+                window.openWorld3D.applyAvatarAppearance(newAvatarMesh, rp.presetId);
                 rp.group.add(newAvatarMesh);
                 rp.avatarMesh = newAvatarMesh;
 
@@ -1496,6 +1516,9 @@ class MultiplayerClient {
             rp.derivedSpeedNorm = speedNorm;
 
             // 2. PROCEDURAL GAIT & RETARGETER KINEMATICS
+            const holograms = window.inworldHologramSystem;
+            const holo = holograms?.remoteHolos.get(id);
+            if (holo) holo.retargeter = rp.retargeter;
             if (rp.retargeter) {
                 const isMoving = speedNorm > 0.05;
                 const isSprinting = speedNorm > 0.7;
@@ -1515,7 +1538,7 @@ class MultiplayerClient {
                     rp.retargeter.update(delta, true, isSprinting, { physicsWeight });
                 } else {
                     rp.retargeter.setAnimation(rp.anim || 'Idle');
-                    rp.retargeter.update(delta, false, false, { physicsWeight });
+                    rp.retargeter.update(delta, false, false, { physicsWeight, hologramTyping: holograms?.enabled && holo?.visible });
                 }
 
                 // 3. FACE RIG UPDATE (Close camera LOD < 20m)

@@ -3,7 +3,7 @@
  * TeleTerm 3D World Exploration System
  * 
  * Spawns 4 Cyberpunk Vermillion & Neon Torii Shrines at key world destinations:
- * 1. Developer Cyber Hub (x: -4.5, z: 2.0)
+ * 1. Developer Cyber Hub west trail
  * 2. Zen Koi Pond & Maple Valley (x: 23.0, z: -16.0)
  * 3. Alpine Snow Summit Overlook (x: 18.0, z: -60.0)
  * 4. South Beach & Ocean Pier (x: 8.5, z: 72.0)
@@ -21,17 +21,19 @@ import * as THREE from 'three';
 export const TORII_DESTINATIONS = [
     {
         id: 'hub',
+        region: 'developer_hub',
         title: 'Developer Cyber Hub Waystone',
         vi: 'Cổng Dịch Chuyển Trụ Sở Hub',
         desc: 'West entrance approach to the central Developer Co-working Deck',
         descVi: 'Lối vào phía Tây dẫn lên sàn làm việc trung tâm Hub',
         icon: 'laptop',
-        pos: { x: 14.5, y: 0.85, z: -11.0 },
-        rotY: Math.PI * 0.5,
-        spawnOffset: { x: 2.5, z: 0.0 }
+        pos: { x: 11.6, z: -15.0 },
+        rotY: 0.1,
+        spawnOffset: { x: 0.0, z: 2.8 }
     },
     {
         id: 'village',
+        region: 'village_plaza',
         title: 'Village Plaza Waystone',
         vi: 'Cổng Dịch Chuyển Làng Quê',
         desc: 'Peaceful Japanese countryside square with stone lanterns & paths',
@@ -43,6 +45,7 @@ export const TORII_DESTINATIONS = [
     },
     {
         id: 'zen_pond',
+        region: 'maple_valley',
         title: 'Zen Koi Pond & Maple Valley',
         vi: 'Hồ Cá Koi & Thung Lũng Phong',
         desc: 'Scenic open path entrance overlooking cascading waterfall & koi pond',
@@ -50,21 +53,23 @@ export const TORII_DESTINATIONS = [
         icon: 'wind',
         pos: { x: 28.0, y: 1.2, z: -25.0 },
         rotY: -0.3,
-        spawnOffset: { x: 0, z: 2.8 }
+        spawnOffset: { x: 4.3, z: 0.3 }
     },
     {
         id: 'alpine_summit',
+        region: 'hill_overlook',
         title: 'Alpine Snow Summit',
         vi: 'Đỉnh Núi Tuyết Alpine',
         desc: 'Panoramic standalone alpine overlook with open mountain vistas',
         descVi: 'Đỉnh đồi tuyết đứng độc lập nhìn toàn cảnh thế giới và núi tuyết',
         icon: 'compass',
-        pos: { x: 26.0, y: 3.8, z: -55.0 },
-        rotY: 0.2,
-        spawnOffset: { x: 0, z: 3.0 }
+        pos: { x: 25.8, z: -47.2 },
+        rotY: -0.12,
+        spawnOffset: { x: 0, z: 2.8 }
     },
     {
         id: 'south_pier',
+        region: 'coastal_beach',
         title: 'South Beach Dune Waystone',
         vi: 'Cổng Biển Bãi Cát Phía Nam',
         desc: 'Open golden sand dunes facing the ocean surf, clear of the pier deck',
@@ -76,6 +81,7 @@ export const TORII_DESTINATIONS = [
     },
     {
         id: 'arashiyama_onsen',
+        region: 'bamboo_forest',
         title: 'Arashiyama Onsen Retreat',
         vi: 'Suối Nước Nóng Rừng Trúc',
         desc: 'Secluded bamboo hot spring sanctuary with steaming mineral pools & zen vibe',
@@ -125,6 +131,21 @@ export class ToriiWarpSystem {
             wireframe: false
         });
 
+        const moteCanvas = document.createElement('canvas');
+        moteCanvas.width = moteCanvas.height = 32;
+        const context = moteCanvas.getContext('2d');
+        const shape = context.createRadialGradient(16, 16, 0, 16, 16, 16);
+        shape.addColorStop(0, 'rgba(255,255,255,1)');
+        shape.addColorStop(.27, 'rgba(255,255,255,.76)');
+        shape.addColorStop(.58, 'rgba(255,255,255,.23)');
+        shape.addColorStop(1, 'rgba(255,255,255,0)');
+        context.fillStyle = shape;
+        context.fillRect(0, 0, 32, 32);
+        const moteMaterial = new THREE.PointsMaterial({
+            map: new THREE.CanvasTexture(moteCanvas), color: 0xfab176, size: .10,
+            transparent: true, opacity: .75, depthWrite: false, blending: THREE.AdditiveBlending
+        });
+
         TORII_DESTINATIONS.forEach((dest) => {
             const shrineRoot = new THREE.Group();
             shrineRoot.userData = { destination: dest };
@@ -143,7 +164,7 @@ export class ToriiWarpSystem {
             const yC = getH(dest.pos.x, dest.pos.z);
             const yL = getH(dest.pos.x - r * Math.cos(rotY), dest.pos.z + r * Math.sin(rotY));
             const yR = getH(dest.pos.x + r * Math.cos(rotY), dest.pos.z - r * Math.sin(rotY));
-            const groundY = (yC + yL + yR) / 3;
+            const groundY = Math.max(yC, yL, yR);
 
             shrineRoot.position.set(dest.pos.x, groundY, dest.pos.z);
 
@@ -160,16 +181,12 @@ export class ToriiWarpSystem {
             shrineRoot.add(pillarRight);
 
             // Pillar Bases (Extended Black stone plinths to prevent air gaps on slopes)
-            const baseHeight = 0.8;
-            const baseGeo = new THREE.CylinderGeometry(0.35, 0.40, baseHeight, 12);
-            baseGeo.translate(0, baseHeight / 2 - 0.35, 0);
-            const baseLeft = new THREE.Mesh(baseGeo, blackLacqueredMat);
-            baseLeft.position.set(-1.8, 0.2, 0);
-            shrineRoot.add(baseLeft);
-
-            const baseRight = new THREE.Mesh(baseGeo, blackLacqueredMat);
-            baseRight.position.set(1.8, 0.2, 0);
-            shrineRoot.add(baseRight);
+            for (const [pillarX, terrainY] of [[-r, yL], [r, yR]]) {
+                const height = groundY - terrainY + 0.61;
+                const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.43, height, 12), blackLacqueredMat);
+                base.position.set(pillarX, 0.35 - height / 2, 0);
+                shrineRoot.add(base);
+            }
 
             // 2. Horizontal Beams (Kasagi & Shimaki)
             const topBeamGeo = new THREE.BoxGeometry(4.8, 0.32, 0.45);
@@ -203,13 +220,21 @@ export class ToriiWarpSystem {
             shrineRoot.add(ringMesh);
 
             // 4. Ground Teleportation Ring (Pedestal)
-            const groundRingGeo = new THREE.RingGeometry(1.6, 1.9, 24);
+            const groundRingGeo = new THREE.RingGeometry(1.68, 1.75, 64);
             groundRingGeo.rotateX(-Math.PI / 2);
+            const ring = groundRingGeo.attributes.position;
+            for (let i = 0; i < ring.count; i++) {
+                const x = ring.getX(i), z = ring.getZ(i);
+                const wx = dest.pos.x + x * Math.cos(rotY) + z * Math.sin(rotY);
+                const wz = dest.pos.z + z * Math.cos(rotY) - x * Math.sin(rotY);
+                ring.setY(i, getH(wx, wz) - groundY);
+            }
             const groundRingMat = new THREE.MeshBasicMaterial({
                 color: 0xda7756,
                 side: THREE.DoubleSide,
                 transparent: true,
-                opacity: 0.6
+                opacity: 0.24,
+                depthWrite: false
             });
             const groundRing = new THREE.Mesh(groundRingGeo, groundRingMat);
             groundRing.position.set(0, 0.05, 0);
@@ -221,24 +246,20 @@ export class ToriiWarpSystem {
             shrineRoot.add(shrineLight);
 
             // 6. Ethereal Particles Beacon
-            const particleCount = 28;
+            const particleCount = 24;
             const particleGeo = new THREE.BufferGeometry();
             const positions = new Float32Array(particleCount * 3);
             for (let i = 0; i < particleCount; i++) {
                 positions[i * 3 + 0] = (Math.random() - 0.5) * 2.8;
-                positions[i * 3 + 1] = Math.random() * 4.5;
+                positions[i * 3 + 1] = Math.random() * 4.0;
                 positions[i * 3 + 2] = (Math.random() - 0.5) * 1.5;
             }
-            particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-            const particleMat = new THREE.PointsMaterial({
-                color: 0xda7756,
-                size: 0.12,
-                transparent: true,
-                opacity: 0.75,
-                blending: THREE.AdditiveBlending
-            });
-            const particles = new THREE.Points(particleGeo, particleMat);
-            particles.userData = { speeds: new Float32Array(particleCount).map(() => 0.4 + Math.random() * 0.6) };
+            particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+            const particles = new THREE.Points(particleGeo, moteMaterial);
+            particles.userData = {
+                startingPositions: positions.slice(),
+                speeds: new Float32Array(particleCount).map(() => 0.25 + Math.random() * 0.42)
+            };
             shrineRoot.add(particles);
 
             toriiGroup.add(shrineRoot);
@@ -283,9 +304,9 @@ export class ToriiWarpSystem {
         if (!document.getElementById('modal-torii-warp')) {
             const modalHTML = `
                 <div id="modal-torii-warp" class="cyber-modal-overlay hidden">
-                    <div class="cyber-modal-card torii-warp-card">
+                    <div class="cyber-modal-card torii-warp-card" role="dialog" aria-modal="true" aria-labelledby="torii-warp-title">
                         <div class="modal-header">
-                            <span class="modal-title"><span class="tt-icon tt-icon-20" data-icon="orbit"></span> Fast-Travel Spatial Warp Network</span>
+                            <span id="torii-warp-title" class="modal-title"><span class="tt-icon tt-icon-20" data-icon="orbit"></span> Fast Travel</span>
                             <button id="btn-close-torii-modal" class="modal-close-btn" title="Close"><span class="tt-icon tt-icon-16" data-icon="x"></span></button>
                         </div>
                         <div class="torii-warp-body">
@@ -333,7 +354,8 @@ export class ToriiWarpSystem {
                     cursor: pointer; text-align: left;
                     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
                 }
-                .torii-dest-card:hover {
+                .torii-dest-card:not(:disabled):hover,
+                .torii-dest-card:focus-visible {
                     background: rgba(0, 240, 255, 0.14);
                     border-color: #00f0ff;
                     box-shadow: 0 0 16px rgba(0, 240, 255, 0.25);
@@ -383,45 +405,48 @@ export class ToriiWarpSystem {
     update(delta, playerPos) {
         if (!playerPos) return;
 
-        // Animate particles & pulsing rings
         const time = performance.now() * 0.001;
         this.shrines.forEach((shrine) => {
-            if (shrine.groundRing) {
-                shrine.groundRing.rotation.z += delta * 0.4;
-                shrine.groundRing.material.opacity = 0.4 + Math.sin(time * 2.5) * 0.2;
-            }
+            const visible = shrine.root.position.distanceToSquared(playerPos) < 40 ** 2;
+            shrine.particles.visible = visible;
+            shrine.groundRing.visible = visible;
+            if (!visible) return;
 
-            if (shrine.particles) {
-                const positions = shrine.particles.geometry.attributes.position.array;
-                const speeds = shrine.particles.userData.speeds;
-                for (let i = 0; i < speeds.length; i++) {
-                    positions[i * 3 + 1] += speeds[i] * delta;
-                    if (positions[i * 3 + 1] > 4.5) {
-                        positions[i * 3 + 1] = 0.1;
-                    }
-                }
-                shrine.particles.geometry.attributes.position.needsUpdate = true;
+            shrine.groundRing.material.opacity = .23 + Math.sin(time * 2) * .075;
+            const positions = shrine.particles.geometry.attributes.position;
+            const { startingPositions, speeds } = shrine.particles.userData;
+            for (let i = 0; i < speeds.length; i++) {
+                const offset = i * 3;
+                positions.setXYZ(i, startingPositions[offset] + Math.sin(time * 1.05 + i * 2.1) * .16,
+                    (startingPositions[offset + 1] + speeds[i] * time) % 4.0,
+                    startingPositions[offset + 2] + Math.cos(time * .9 + i * 2.1) * .12);
             }
+            positions.needsUpdate = true;
         });
 
-        // Proximity detection for interaction
+        this.updateNearbyShrine(playerPos);
+    }
+
+    updateNearbyShrine(playerPos) {
         let closest = null;
-        let closestDist = 999;
+        let closestDistanceSq = 3.5 ** 2;
         this.shrines.forEach((shrine) => {
             const dx = playerPos.x - shrine.destination.pos.x;
             const dz = playerPos.z - shrine.destination.pos.z;
-            const dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < 3.5 && dist < closestDist) {
+            const dy = playerPos.y - shrine.groundY;
+            const distanceSq = dx * dx + dz * dz + dy * dy;
+            if (distanceSq < closestDistanceSq) {
                 closest = shrine;
-                closestDist = dist;
+                closestDistanceSq = distanceSq;
             }
         });
 
         this.nearbyShrine = closest;
     }
 
-    getNearbyPrompt() {
-        if (!this.nearbyShrine) return null;
+    getNearbyPrompt(playerPos) {
+        if (playerPos) this.updateNearbyShrine(playerPos);
+        if (!this.nearbyShrine || this.isWarping) return null;
         const i18n = window.TeleTermI18n;
         const isVi = i18n && i18n.getLanguage() === 'vi';
         const name = isVi ? this.nearbyShrine.destination.vi : this.nearbyShrine.destination.title;
@@ -434,7 +459,7 @@ export class ToriiWarpSystem {
     openWarpModal() {
         const modal = document.getElementById('modal-torii-warp');
         const list = document.getElementById('torii-destinations-list');
-        if (!modal || !list) return;
+        if (!modal || !list || this.isWarping) return;
 
         const i18n = window.TeleTermI18n;
         const isVi = i18n && i18n.getLanguage() === 'vi';
@@ -454,17 +479,19 @@ export class ToriiWarpSystem {
                 : (window.TeleTermIcons ? window.TeleTermIcons.render('zap', { size: 12, className: 'tt-icon-accent' }) : '');
             const badgeText = isCurrent
                 ? (isVi ? 'Vị trí hiện tại (Current Location)' : 'Current Location')
-                : (isVi ? 'Nhấp để dịch chuyển' : 'Click to warp');
+                : (isVi ? 'Dịch chuyển' : 'Warp');
 
-            const card = document.createElement('div');
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.disabled = !!isCurrent;
             card.className = `torii-dest-card ${isCurrent ? 'current' : ''}`;
             card.innerHTML = `
-                <div class="torii-dest-icon">${iconHtml}</div>
-                <div class="torii-dest-info">
-                    <div class="torii-dest-title">${title}</div>
-                    <div class="torii-dest-desc">${desc}</div>
+                <span class="torii-dest-icon">${iconHtml}</span>
+                <span class="torii-dest-info">
+                    <span class="torii-dest-title">${title}</span>
+                    <span class="torii-dest-desc">${desc}</span>
                     <span class="torii-dest-badge">${badgeIcon} <span>${badgeText}</span></span>
-                </div>
+                </span>
             `;
 
             if (!isCurrent) {
@@ -482,16 +509,20 @@ export class ToriiWarpSystem {
         }
 
         modal.classList.remove('hidden');
+        list.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
     }
 
     closeWarpModal() {
         const modal = document.getElementById('modal-torii-warp');
         if (modal) modal.classList.add('hidden');
+        window.openWorld3D?.canvas?.focus({ preventScroll: true });
     }
 
     executeWarp(destination) {
         if (this.isWarping || !destination) return;
         this.isWarping = true;
+        const world = window.openWorld3D;
+        world?.clearPlayerInput();
 
         // Play warp chord audio
         this.playWarpSound();
@@ -509,55 +540,50 @@ export class ToriiWarpSystem {
         }
 
         setTimeout(() => {
-            // Calculate target position with forward offset
-            const targetX = destination.pos.x + (destination.spawnOffset?.x || 0);
-            const targetZ = destination.pos.z + (destination.spawnOffset?.z || 2.5);
-            const targetY = this.terrain && typeof this.terrain.getHeightAt === 'function'
-                ? this.terrain.getHeightAt(targetX, targetZ)
-                : 0;
-
-            // Teleport Player
-            if (this.onWarp) {
-                this.onWarp({ x: targetX, y: targetY, z: targetZ });
-            } else if (window.openWorld3D?.player) {
-                window.openWorld3D.player.position.set(targetX, targetY, targetZ);
-            }
-
-            // Sync with multiplayer room manager
-            if (window.teletermNetwork?.sendPlayerMove) {
-                window.teletermNetwork.sendPlayerMove({ x: targetX, y: targetY, z: targetZ });
-            }
-
-            // Toast feedback
-            const i18n = window.TeleTermI18n;
-            const isVi = i18n && i18n.getLanguage() === 'vi';
-            const toastMsg = isVi ? `Đã dịch chuyển thành công đến ${name}!` : `Warped successfully to ${name}!`;
-            this.onToast(toastMsg, 'success');
-
-            // Fade out flash overlay
-            if (this.flashOverlay) {
-                this.flashOverlay.style.opacity = '0';
-            }
-
-            // Restore Camera FOV smoothly
-            let elapsed = 0;
-            const restoreInterval = setInterval(() => {
-                elapsed += 0.05;
-                if (window.openWorld3D?.camera) {
-                    const current = window.openWorld3D.camera.fov;
-                    window.openWorld3D.camera.fov = THREE.MathUtils.lerp(current, origFov, 0.25);
-                    window.openWorld3D.camera.updateProjectionMatrix();
+            try {
+                const x = destination.pos.x + (destination.spawnOffset?.x ?? 0);
+                const z = destination.pos.z + (destination.spawnOffset?.z ?? 2.5);
+                const y = world?.getTerrainHeight(x, z) ?? this.terrain?.getTerrainHeight?.(x, z) ?? 0;
+                const region = world?.worldComposition.regions.getRegionAt(x, z).id;
+                const clear = world?.collisionSystem.resolveCollision(x, z, x, z);
+                const surface = world?.surfaceDetector.detectSurface(x, z);
+                if (!Number.isFinite(y) || (region && region !== destination.region) ||
+                    (clear && Math.hypot(clear.x - x, clear.z - z) > 0.1) ||
+                    (surface && !surface.walkable)) {
+                    throw new Error('Landing is unavailable');
                 }
-                if (elapsed >= 0.5) {
-                    clearInterval(restoreInterval);
-                    if (window.openWorld3D?.camera) {
-                        window.openWorld3D.camera.fov = origFov;
-                        window.openWorld3D.camera.updateProjectionMatrix();
-                    }
-                    this.isWarping = false;
-                }
-            }, 30);
+                if (this.onWarp) this.onWarp({ x, y, z });
+                else world?.teleportPlayer(x, z);
+                window.teletermNetwork?.sendPlayerMove?.({ x, y, z });
+
+                const isVi = window.TeleTermI18n?.getLanguage() === 'vi';
+                const name = isVi ? destination.vi : destination.title;
+                this.onToast(isVi ? `Đã dịch chuyển đến ${name}!` : `Warped to ${name}!`, 'success');
+            } catch (error) {
+                console.error('[ToriiWarpSystem] Could not warp to', destination.id, error);
+                const isVi = window.TeleTermI18n?.getLanguage() === 'vi';
+                this.onToast(isVi ? 'Không thể dịch chuyển.' : 'Could not travel to this destination.', 'error');
+            } finally {
+                this.restoreWarpView(origFov);
+            }
         }, 320);
+    }
+
+    restoreWarpView(originalFov) {
+        if (this.flashOverlay) this.flashOverlay.style.opacity = '0';
+        const camera = window.openWorld3D?.camera;
+        const startFov = camera?.fov ?? originalFov;
+        const start = performance.now();
+        const restore = () => {
+            const progress = Math.min(1, (performance.now() - start) / 300);
+            if (camera) {
+                camera.fov = THREE.MathUtils.lerp(startFov, originalFov, 1 - (1 - progress) ** 3);
+                camera.updateProjectionMatrix();
+            }
+            if (progress < 1) requestAnimationFrame(restore);
+            else this.isWarping = false;
+        };
+        requestAnimationFrame(restore);
     }
 
     playWarpSound() {

@@ -1,4 +1,14 @@
-import * as THREE from 'three';
+import {
+    HUB_DECK, HUB_DESKS, HUB_DESK, HUB_BAR, HUB_KIOSK, HUB_LOUNGE, HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS,
+    hubPosition, hubStepHeight, isOnHubDeck, isOnHubStairs
+} from './hub-layout.js';
+import { ALPINE_CRAGS, PIER, VILLAGE_BOARD, isOnFootbridge, isOnPier, pierHalfWidth, riceBermHeight, riverStoneAt, MAPLE_PONDSIDE, ONSEN_BRIDGE, RICE_BRIDGE, RIVER_BRIDGE, TEA_PAVILION, teaStepAt, onTeaPaver, VILLAGE_COURT, ZEN_POND,
+    getMapleBridgeFloor, getOnsenBridgeFloor, getOverlookFloor, getRiceBridgeFloor, isInVillageCourt, isOnMapleBridge, isOnRiverBridge, riverBridgeHeight } from './landmark-layout.js';
+
+function hubObstacle(x, z, width, depth) {
+    const pos = hubPosition(x, z);
+    return { minX: pos.x - width / 2, maxX: pos.x + width / 2, minZ: pos.z - depth / 2, maxZ: pos.z + depth / 2 };
+}
 
 /**
  * WORLD COLLISION & WALKABLE SURFACE SYSTEM
@@ -7,142 +17,134 @@ import * as THREE from 'three';
  * through bridge decks, handrails, or furniture.
  */
 export class WorldCollisionSystem {
-    constructor(terrainSystem) {
+    constructor(terrainSystem, world = null) {
         this.terrain = terrainSystem;
 
-        // Solid obstacle bounding boxes [minX, minZ, maxX, maxZ]
+        const hubObstacles = [
+            ...HUB_DESKS.map(({ x, z }) => hubObstacle(x, z, HUB_DESK.width, HUB_DESK.depth)),
+            hubObstacle(HUB_BAR.x, HUB_BAR.z, HUB_BAR.width, HUB_BAR.length),
+            hubObstacle(HUB_BAR.x + 1.88, HUB_BAR.z, 0.43, 4.03),
+            hubObstacle(HUB_KIOSK.x, HUB_KIOSK.z, HUB_KIOSK.width, HUB_KIOSK.depth),
+            hubObstacle(HUB_LOUNGE.table.x, HUB_LOUNGE.table.z, HUB_LOUNGE.table.width, HUB_LOUNGE.table.depth),
+            ...HUB_RAILS.map(({ x, z, width, depth }) => hubObstacle(x, z, width, depth)),
+            ...HUB_PLANTERS.map(({ x, z }) => hubObstacle(x, z, 0.77, 0.55)),
+            ...[HUB_PERGOLA.left, HUB_PERGOLA.right].flatMap(x =>
+                [HUB_PERGOLA.back, HUB_PERGOLA.front].map(z => hubObstacle(x, z, 0.21, 0.21)))
+        ];
+        this.hubObstacleCount = hubObstacles.length;
+        const { bowl, lantern } = MAPLE_PONDSIDE;
         this.obstacles = [
-            // Expanded cafe coffee bar counter (Sakura Hillside Hub)
-            { minX: 25.1, minZ: -11.4, maxX: 26.1, maxZ: -7.8 },
-            // Desk #1 (Lumina's desk)
-            { minX: 19.8, minZ: -12.0, maxX: 21.4, maxZ: -11.2 },
-            // Desk #2 (Ren's desk)
-            { minX: 22.4, minZ: -12.0, maxX: 24.0, maxZ: -11.2 },
-            // Desk #3 (Hot Desk)
-            { minX: 17.4, minZ: -13.2, maxX: 19.0, maxZ: -12.4 },
-            // Public Hologram Terminal Kiosk Pedestal
-            { minX: 17.4, minZ: -8.6, maxX: 18.2, maxZ: -7.8 },
+            ...hubObstacles,
+            { minX: TEA_PAVILION.x - 0.35, maxX: TEA_PAVILION.x + 0.35,
+                minZ: TEA_PAVILION.z - 0.25, maxZ: TEA_PAVILION.z + 0.25 },
             // Village Vending Machine (Roadside Rest Stop)
             { minX: 3.10, minZ: -22.0, maxX: 4.10, maxZ: -21.0 },
             // Village Notice Board
-            { minX: 0.60, minZ: -23.80, maxX: 1.80, maxZ: -23.20 },
+            { minX: VILLAGE_BOARD.x - 1.03, minZ: VILLAGE_BOARD.z - 0.14, maxX: VILLAGE_BOARD.x + 1.03, maxZ: VILLAGE_BOARD.z + 0.14 },
             // Parked Vintage Bicycle in Village Roadside Rest Stop
             { minX: 3.20, minZ: -20.10, maxX: 4.40, maxZ: -18.90 },
             // Maple Stream Rest Stop: Round Timber Picnic Tea Table (Solid obstacle)
-            { minX: 41.15, minZ: -32.85, maxX: 42.85, maxZ: -31.15 }
+            { minX: 41.15, minZ: -32.85, maxX: 42.85, maxZ: -31.15 },
+            { minX: bowl.x - 0.8, minZ: bowl.z - 0.45, maxX: bowl.x + 0.8, maxZ: bowl.z + 0.45 }
         ];
 
         // 3D Physical Rocks & Alpine Crag Massifs (Cylinder / Circle Colliders for smooth sliding)
-        this.rockColliders = [
-            // Eastern Alpine Horn Massif (x: 20 to 38, z: -68 to -52)
-            { x: 26.0, z: -62.0, radius: 4.8 },
-            { x: 32.0, z: -58.0, radius: 4.4 },
-            { x: 21.0, z: -55.0, radius: 3.8 },
-            { x: 38.0, z: -64.0, radius: 5.5 },
-
-            // Western Alpine Sentinel Massif (x: -38 to -18, z: -68 to -52)
-            { x: -25.0, z: -62.0, radius: 4.6 },
-            { x: -32.0, z: -58.0, radius: 4.2 },
-            { x: -19.0, z: -54.0, radius: 3.5 },
-            { x: -37.0, z: -65.0, radius: 5.4 },
-
-            // Central Alpine Pass & Overlook Shoulders (x: -12 to 14, z: -74 to -60)
-            { x: -8.0, z: -68.0, radius: 4.2 },
-            { x: 9.0, z: -68.0, radius: 4.2 },
-            { x: -2.0, z: -72.0, radius: 3.8 },
-            { x: 5.0, z: -74.0, radius: 4.2 },
-
-            // Foreground Rocky Bluffs overlooking the Valley (z: -46 to -40)
-            { x: 16.0, z: -44.0, radius: 2.8 },
-            { x: -14.0, z: -44.0, radius: 2.6 },
-            { x: 42.0, z: -48.0, radius: 3.4 },
-            { x: -42.0, z: -48.0, radius: 3.2 },
-
-            // River Boulders (Natural bank & shallow boulders)
+        const foothillRocks = ALPINE_CRAGS;
+        const riverBoulders = [
             { x: -8.0, z: 25.41, radius: 1.1 },
             { x: -5.0, z: 30.91, radius: 1.0 },
             { x: 12.0, z: 24.71, radius: 1.2 },
             { x: 16.0, z: 30.71, radius: 1.1 },
-            { x: -16.0, z: 26.11, radius: 1.2 },
             { x: 22.0, z: 29.41, radius: 1.0 }
         ];
+        const koiLantern = [{ ...lantern, radius: 0.44 }];
+        this.rockColliders = [...foothillRocks, ...riverBoulders, ...koiLantern];
+        const rows = new Map();
+        const solid = (x, z, radius) => {
+            const row = Math.floor(z / 6);
+            if (!rows.has(row)) rows.set(row, []);
+            rows.get(row).push({ x, z, radius });
+        };
+        for (const dx of [-2.1, 2.1]) {
+            for (const dz of [-2.1, 2.1]) solid(TEA_PAVILION.x + dx, TEA_PAVILION.z + dz, 0.1);
+        }
+        for (const tree of world?.trees?.trees ?? []) {
+            solid(tree.position.x, tree.position.z, tree.scale * 0.43);
+        }
+        // Forest instances are rooted at their local origins. Read their
+        // placement once at build time, then only visit nearby rows.
+        for (const [mesh, radius] of [[world?.pineForest?.trunkMesh, 0.26],
+            [world?.pineForest?.boulderMesh, 0.68], [world?.mapleForest?.trunkMesh, 0.24],
+            [world?.bambooForest?.stalkMesh, 0.1]]) {
+            if (!mesh) continue;
+            const data = mesh.instanceMatrix.array;
+            for (let i = 0; i < mesh.count * 16; i += 16) {
+                solid(data[i + 12], data[i + 14], radius * Math.hypot(data[i], data[i + 1], data[i + 2]));
+            }
+        }
+        for (const gate of world?.toriiWarp?.group?.children ?? []) {
+            for (const offset of [-1.8, 1.8]) {
+                solid(gate.position.x + Math.cos(gate.rotation.y) * offset,
+                    gate.position.z - Math.sin(gate.rotation.y) * offset, 0.32);
+            }
+        }
+        for (const sign of world?.scene?.children ?? []) {
+            if (sign.name === 'TrailSign') solid(sign.position.x, sign.position.z, 0.12);
+        }
+        this.rockRegions = [foothillRocks, riverBoulders, koiLantern, ...rows.values()].map(rocks => ({
+            rocks,
+            minZ: Math.min(...rocks.map(rock => rock.z - rock.radius)),
+            maxZ: Math.max(...rocks.map(rock => rock.z + rock.radius))
+        }));
     }
 
     /**
      * Compute true grounded elevation including bridges, timber decks, and platforms
      */
     getWalkableHeight(x, z) {
+        if (isOnHubDeck(x, z)) {
+            return HUB_DECK.surfaceY;
+        }
+        if (isOnHubStairs(x, z)) {
+            const { minX, maxX, steps } = HUB_DECK.stairs;
+            const index = Math.min(steps - 1, Math.floor((maxX - x) / ((maxX - minX) / steps)));
+            return hubStepHeight(index);
+        }
         const rawY = this.terrain ? this.terrain.getTerrainHeight(x, z) : 0;
+        if (isInVillageCourt(x, z)) return rawY + VILLAGE_COURT.surfaceLift;
 
         // 1. ARCHED TIMBER RIVER BRIDGE (Connecting Hub/Village to Beach)
         // Bridge center is at x = 4.0, z = 27.91. Width = 3.6m (x: 2.2 to 5.8), Span = 14.2m (z: 20.81 to 35.01)
-        if (x >= 2.2 && x <= 5.8 && z >= 20.81 && z <= 35.01) {
-            const spanLen = 14.2;
-            const t = (z - 20.81) / spanLen;
-            const archY = Math.sin(t * Math.PI) * 0.68 + 0.24;
-            return Math.max(rawY, archY);
+        if (isOnRiverBridge(x, z)) {
+            const t = (z - RIVER_BRIDGE.z) / RIVER_BRIDGE.span + 0.5;
+            return Math.max(rawY, riverBridgeHeight(t));
         }
 
-        // 2. RICE FIELD CANAL FOOTBRIDGE (Southwest Plain connecting farm path to central ridge at z = 5.0)
-        // Bridge center is at x = -11.8, z = 5.0. Width = 1.4m (z: 4.3 to 5.7), Span = 2.0m (x: -12.8 to -10.8)
-        if (z >= 4.3 && z <= 5.7 && x >= -12.8 && x <= -10.8) {
-            const bankY = this.terrain ? this.terrain.getTerrainHeight(-10.8, 5.0) : 0.05;
-            return Math.max(rawY, bankY + 0.04);
-        }
-
-        // 3. EXPANDED RAISED TIMBER DECK AT DEVELOPER HUB (Sakura Grove Hillside at 22.0, -11.0)
-        // Deck bounds: x: [15.75, 28.25], z: [-16.0, -6.0] (12.5m x 10.0m)
-        if (x >= 15.75 && x <= 28.25 && z >= -16.0 && z <= -6.0) {
-            const deckBaseY = this.terrain ? this.terrain.getTerrainHeight(22.0, -11.0) : 0.85;
-            const deckTopY = deckBaseY + 0.13;
-            return Math.max(rawY, deckTopY);
-        }
-
-        // 3b. RECONSTRUCTED SOLID TIMBER STAIRS AT DEVELOPER HUB (Sakura Grove Hillside)
-        // West access stairs spanning from trail (x = 13.65) flush up to deck platform (x = 15.75)
-        // 5 solid steps of run = 0.42m each, riser drop = 0.145m per step.
-        // Step 0 is flush with deck platform at deckTopY (x in [15.33, 15.75])
-        // Step 4 is bottom step (x in [13.65, 14.07])
-        // Width: z in [-13.2, -10.8] (2.4m wide flight centered at z = -12.0)
-        if (x >= 13.65 && x < 15.75 && z >= -13.2 && z <= -10.8) {
-            const deckBaseY = this.terrain ? this.terrain.getTerrainHeight(22.0, -11.0) : 0.85;
-            const deckTopY = deckBaseY + 0.13;
-            const stepIndex = Math.min(4, Math.max(0, Math.floor((15.75 - x) / 0.42)));
-            const stepY = deckTopY - stepIndex * 0.145;
-            return Math.max(rawY, stepY);
-        }
-
-        // 4. RUSTIC WOODEN FISHING PIER & DOCK PLATFORM (Beach extending into ocean)
-        // Main walkway: x: [8.6, 12.4], z: [75.5, 100.5]
-        // Terminal T-platform at sea end: x: [7.4, 13.6], z: [95.5, 100.5]
-        const isPierWalkway = (x >= 8.6 && x <= 12.4 && z >= 75.5 && z <= 100.5);
-        const isPierTerminal = (x >= 7.4 && x <= 13.6 && z >= 95.5 && z <= 100.5);
-        if (isPierWalkway || isPierTerminal) {
-            const pierPlankY = 0.20;
-            return Math.max(rawY, pierPlankY);
-        }
+        if (isOnFootbridge(x, z, RICE_BRIDGE)) return Math.max(rawY, getRiceBridgeFloor(this.terrain));
+        if (isOnFootbridge(x, z, ONSEN_BRIDGE)) return Math.max(rawY, getOnsenBridgeFloor(this.terrain, x));
+        if (x < -12 && z > -8 && z < 18) return Math.max(rawY, riceBermHeight(x, z));
+        const stone = riverStoneAt(x, z);
+        if (stone) return Math.max(rawY, stone.topY);
+        if (isOnPier(x, z)) return Math.max(rawY, PIER.top);
 
         // 5. ZEN TEA PAVILION TIMBER DECK (Bamboo Forest: x in [-24.4, -19.6], z in [-27.4, -22.6])
-        if (x >= -24.4 && x <= -19.6 && z >= -27.4 && z <= -22.6) {
-            const pavBaseY = this.terrain ? this.terrain.getTerrainHeight(-22.0, -25.0) : 0.85;
-            const pavDeckY = pavBaseY + 0.24;
+        if (Math.abs(x - TEA_PAVILION.x) <= TEA_PAVILION.deckSize / 2 &&
+            Math.abs(z - TEA_PAVILION.z) <= TEA_PAVILION.deckSize / 2) {
+            const pavBaseY = this.terrain ? this.terrain.getTerrainHeight(TEA_PAVILION.x, TEA_PAVILION.z) : 0.85;
+            const pavDeckY = pavBaseY + TEA_PAVILION.deckTop;
             return Math.max(rawY, pavDeckY);
         }
 
-        // 6. MAPLE VALLEY STREAM FOOTBRIDGE (x in [33.6, 36.8], z in [-28.8, -27.2])
-        if (x >= 33.6 && x <= 36.8 && z >= -28.8 && z <= -27.2) {
-            const bridgeBaseY = this.terrain ? this.terrain.getTerrainHeight(35.2, -28.0) : 1.35;
-            const bridgeDeckY = bridgeBaseY + 0.18;
-            return Math.max(rawY, bridgeDeckY);
+        const step = teaStepAt(x, z);
+        if (step) return Math.max(rawY, (this.terrain?.getTerrainHeight(TEA_PAVILION.x, TEA_PAVILION.z) ?? 0) + step.top);
+        if (onTeaPaver(x, z)) return rawY + 0.10;
+
+        if (isOnMapleBridge(x, z)) {
+            return Math.max(rawY, getMapleBridgeFloor(this.terrain, x));
         }
 
         // 7. ALPINE MOUNTAIN OVERLOOK PLATFORM (x in [31.5, 36.5], z in [-50.5, -45.5])
-        if (x >= 31.5 && x <= 36.5 && z >= -50.5 && z <= -45.5) {
-            const lookBaseY = this.terrain ? this.terrain.getTerrainHeight(34.0, -48.0) : 4.58;
-            return Math.max(rawY, lookBaseY + 0.06);
-        }
-
-        return rawY;
+        return this.terrain ? getOverlookFloor(this.terrain, x, z, rawY) : rawY;
     }
 
     /**
@@ -160,40 +162,37 @@ export class WorldCollisionSystem {
         let resZ = newZ;
 
         // 1. Constrain to bridge deck when on the river bridge
-        if (newZ >= 20.8 && newZ <= 34.4) {
-            if (oldX >= 2.2 && oldX <= 5.8) {
-                // Keep player within the bridge deck planks so they cannot walk through the handrails
-                resX = Math.max(2.35 + radius, Math.min(5.65 - radius, resX));
+        if (isOnRiverBridge(oldX, newZ)) {
+            const railClearance = RIVER_BRIDGE.width / 2 - RIVER_BRIDGE.railInset - 0.065 - radius;
+            resX = Math.max(RIVER_BRIDGE.x - railClearance, Math.min(RIVER_BRIDGE.x + railClearance, resX));
+        } else if (Math.abs(newZ - RIVER_BRIDGE.z) < RIVER_BRIDGE.span / 2 - 0.42) {
+            const left = RIVER_BRIDGE.x - RIVER_BRIDGE.width / 2;
+            const right = RIVER_BRIDGE.x + RIVER_BRIDGE.width / 2;
+            if (oldX < left && newX > left - radius) resX = Math.min(oldX, left - radius);
+            if (oldX > right && newX < right + radius) resX = Math.max(oldX, right + radius);
+        }
+
+        const stairs = HUB_DECK.stairs;
+        if (resX >= stairs.minX && resX <= stairs.maxX) {
+            if (oldZ >= stairs.minZ && oldZ <= stairs.maxZ) {
+                resZ = Math.max(stairs.minZ + radius, Math.min(stairs.maxZ - radius, resZ));
+            } else if (oldZ < stairs.minZ) {
+                resZ = Math.min(stairs.minZ - radius, resZ);
+            } else {
+                resZ = Math.max(stairs.maxZ + radius, resZ);
             }
         }
 
-        // 1b. Constrain player between Developer Hub stairs handrails & solid side stringers
-        if (resX >= 13.65 && resX <= 15.75) {
-            if (oldZ >= -13.2 && oldZ <= -10.8) {
-                // Inside stairs flight: keep within wooden handrails
-                resZ = Math.max(-13.2 + radius, Math.min(-10.8 - radius, resZ));
-            } else if (oldZ < -13.2) {
-                // Approaching from north outside: block clipping through stringer
-                resZ = Math.min(-13.2 - radius, resZ);
-            } else if (oldZ > -10.8) {
-                // Approaching from south outside: block clipping through stringer
-                resZ = Math.max(-10.8 + radius, resZ);
-            }
-        }
-
-        // 2. Constrain to pier walkway when extending out into the ocean (z >= 76.5)
-        if (newZ >= 76.5 && newZ <= 100.5) {
-            const isAtTee = (newZ >= 95.5);
-            const minPierX = isAtTee ? 7.55 : 8.8;
-            const maxPierX = isAtTee ? 13.45 : 12.2;
-            if (oldX >= minPierX - 0.4 && oldX <= maxPierX + 0.4) {
-                resX = Math.max(minPierX + radius, Math.min(maxPierX - radius, resX));
-            }
-            resZ = Math.min(100.0 - radius, resZ);
+        if (isOnPier(oldX, oldZ) && newZ >= PIER.start) {
+            resZ = Math.min(PIER.start + PIER.length - radius, newZ);
+            const half = pierHalfWidth(resZ) - radius;
+            resX = Math.max(PIER.x - half, Math.min(PIER.x + half, resX));
         }
 
         // 2. Solid obstacle boxes
-        for (const box of this.obstacles) {
+        const obstacleStart = isOnHubDeck(resX, resZ, radius) ? 0 : this.hubObstacleCount;
+        for (let index = obstacleStart; index < this.obstacles.length; index++) {
+            const box = this.obstacles[index];
             // Check if (resX, resZ) inside expanded box
             const minX = box.minX - radius;
             const maxX = box.maxX + radius;
@@ -216,26 +215,38 @@ export class WorldCollisionSystem {
         }
 
         // 3. Physical Rocks & Alpine Crag Massifs (Smooth circle-vs-circle sliding response)
-        for (const rock of this.rockColliders) {
-            let dx = resX - rock.x;
-            let dz = resZ - rock.z;
-            let distSq = dx * dx + dz * dz;
-            const minDist = rock.radius + radius;
-            if (distSq < minDist * minDist) {
+        for (const region of this.rockRegions) {
+            if (resZ <= region.minZ - radius || resZ >= region.maxZ + radius) continue;
+            for (const rock of region.rocks) {
+                let dx = resX - rock.x;
+                let dz = resZ - rock.z;
+                const distSq = dx * dx + dz * dz;
+                const minDist = rock.radius + radius;
+                if (distSq >= minDist * minDist) continue;
+
                 let dist = Math.sqrt(distSq);
                 if (dist < 0.001) {
-                    dx = (oldX !== rock.x) ? (oldX - rock.x) : 0.0;
-                    dz = (oldZ !== rock.z) ? (oldZ - rock.z) : 1.0;
-                    const dLen = Math.hypot(dx, dz) || 1.0;
-                    dx /= dLen;
-                    dz /= dLen;
-                    dist = 0;
-                } else {
-                    dx /= dist;
-                    dz /= dist;
+                    dx = oldX - rock.x;
+                    dz = oldZ !== rock.z ? oldZ - rock.z : 1;
+                    dist = Math.hypot(dx, dz);
                 }
-                resX = rock.x + dx * minDist;
-                resZ = rock.z + dz * minDist;
+                resX = rock.x + dx / dist * minDist;
+                resZ = rock.z + dz / dist * minDist;
+            }
+        }
+
+        // Keep players and pets on the outside of the koi pond's stone rim.
+        const dxPond = resX - ZEN_POND.x;
+        const dzPond = resZ - ZEN_POND.z;
+        const pondX = ZEN_POND.radiusX + 0.26 + radius;
+        const pondZ = ZEN_POND.radiusZ + 0.26 + radius;
+        if (Math.abs(dxPond) < pondX && Math.abs(dzPond) < pondZ) {
+            const dist = Math.hypot(dxPond / pondX, dzPond / pondZ);
+            if (dist > 1e-6 && dist < 1) {
+                resX = ZEN_POND.x + dxPond / dist;
+                resZ = ZEN_POND.z + dzPond / dist;
+            } else if (dist <= 1e-6) {
+                resZ = ZEN_POND.z - pondZ;
             }
         }
 

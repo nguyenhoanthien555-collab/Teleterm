@@ -1,3 +1,4 @@
+import { CAMPFIRE } from './landmark-layout.js';
 import * as THREE from '/vendor/three/build/three.module.js';
 
 /**
@@ -30,7 +31,7 @@ export class CampfireSocialSystem {
         this.onReward = options.onReward || null;
 
         // Spatial Center (North river terrace glade)
-        this.center = new THREE.Vector3(14.0, 0, 18.5);
+        this.center = new THREE.Vector3(CAMPFIRE.x, 0, CAMPFIRE.z);
         this.groundY = 0.5;
 
         // Scene Graph
@@ -441,33 +442,20 @@ export class CampfireSocialSystem {
             const logGeo = new THREE.CylinderGeometry(0.20, 0.20, 1.65, 8);
             logGeo.rotateZ(Math.PI / 2);
             const logMesh = new THREE.Mesh(logGeo, logWoodMat);
-            logMesh.position.y = 0.38;
+            logMesh.position.y = 0.24;
             logMesh.castShadow = false;
             logMesh.receiveShadow = true;
             benchGroup.add(logMesh);
 
             // 2 rustic stump supports under ends
             [-0.58, 0.58].forEach(offsetX => {
-                const stumpGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.38, 6);
+                const stumpGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.2, 6);
                 const stump = new THREE.Mesh(stumpGeo, stumpWoodMat);
-                stump.position.set(offsetX, 0.19, 0);
+                stump.position.set(offsetX, 0.09, 0);
                 stump.castShadow = false;
                 stump.receiveShadow = true;
                 benchGroup.add(stump);
             });
-
-            // Contact shadow decal for the bench
-            const shadowGeo = new THREE.PlaneGeometry(1.8, 0.65);
-            shadowGeo.rotateX(-Math.PI / 2);
-            const shadowMat = new THREE.MeshBasicMaterial({
-                color: 0x0a0a0a,
-                transparent: true,
-                opacity: 0.45,
-                depthWrite: false
-            });
-            const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-            shadowMesh.position.y = 0.012;
-            benchGroup.add(shadowMesh);
 
             this.group.add(benchGroup);
         });
@@ -491,10 +479,10 @@ export class CampfireSocialSystem {
                 capacity: 2, // 2-seater side-by-side
                 labelKey: bData.labelKey,
                 label: bData.label,
-                position: { x: bData.x, y: by + 0.38, z: bData.z },
+                position: { x: bData.x, y: by, z: bData.z },
                 rotationY: bData.rotY,
                 interactionRadius: 2.2,
-                sitHeightOffset: 0.42,
+                sitHeightOffset: 0.44,
                 defaultAnim: 'SitRelaxed',
                 allowedAnims: ['SitRelaxed', 'SitVibing', 'SitThinking', 'SitIdle'],
                 exitOffset: { x: Math.sin(bData.rotY) * 0.65, z: Math.cos(bData.rotY) * 0.65 }
@@ -627,6 +615,7 @@ export class CampfireSocialSystem {
         if (!badge) {
             badge = document.createElement('div');
             badge.id = 'campfire-lofi-badge';
+            badge.inert = true;
             badge.style.cssText = `
                 position: fixed;
                 bottom: 84px;
@@ -645,7 +634,7 @@ export class CampfireSocialSystem {
                 font-family: 'JetBrains Mono', monospace, sans-serif;
                 font-size: 11px;
                 font-weight: 500;
-                pointer-events: auto;
+                pointer-events: none;
                 opacity: 0;
                 transition: opacity 0.3s ease, transform 0.3s ease;
                 z-index: 990;
@@ -663,6 +652,7 @@ export class CampfireSocialSystem {
                     padding: 2px 6px;
                     font-size: 10px;
                     cursor: pointer;
+                    pointer-events: auto;
                     transition: all 0.2s ease;
                 ">[M] Mute</button>
             `;
@@ -858,6 +848,7 @@ export class CampfireSocialSystem {
 
             // HUD Badge visibility
             if (this.hudBadgeEl) {
+                if (this.hudBadgeEl.inert === this.isNearCampfire) this.hudBadgeEl.inert = !this.isNearCampfire;
                 if (this.isNearCampfire) {
                     this.hudBadgeEl.style.opacity = '1';
                     this.hudBadgeEl.style.transform = 'translateX(-50%) translateY(0)';

@@ -21,7 +21,7 @@ export class PineForestSystem {
         this.count = 75;
     }
 
-    build() {
+    build(path) {
         const pineGroup = new THREE.Group();
         pineGroup.name = 'PineForestSystem';
 
@@ -107,27 +107,6 @@ export class PineForestSystem {
 
         const dummy = new THREE.Object3D();
 
-        // Path clearance helper for Alpine Ascent Trail
-        const isNearAlpineTrail = (x, z) => {
-            const waypoints = [
-                { x: 0.0, z: -32.0 },
-                { x: 6.0, z: -42.0 },
-                { x: 18.0, z: -50.0 },
-                { x: 28.0, z: -49.0 },
-                { x: 33.2, z: -46.5 }
-            ];
-            for (let p = 0; p < waypoints.length - 1; p++) {
-                const p1 = waypoints[p];
-                const p2 = waypoints[p + 1];
-                const l2 = (p2.x - p1.x) ** 2 + (p2.z - p1.z) ** 2;
-                const t = Math.max(0, Math.min(1, ((x - p1.x) * (p2.x - p1.x) + (z - p1.z) * (p2.z - p1.z)) / l2));
-                const px = p1.x + t * (p2.x - p1.x);
-                const pz = p1.z + t * (p2.z - p1.z);
-                if (Math.hypot(x - px, z - pz) < 2.5) return true;
-            }
-            return false;
-        };
-
         // 4. Distribution across Alpine Foothills (z < -45, x in [-45, 45])
         let seed = 9991;
         const rnd = () => {
@@ -149,7 +128,7 @@ export class PineForestSystem {
             }
 
             // Exclude Alpine Ascent trail corridor (2.5m buffer)
-            if (isNearAlpineTrail(px, pz)) {
+            if (path?.distanceToEdge(px, pz) < 1.7) {
                 continue;
             }
 
@@ -194,7 +173,7 @@ export class PineForestSystem {
             this.crownTier3Mesh.setMatrixAt(placed, dummy.matrix);
 
             // Occasional boulder beside tree root
-            if (bPlaced < boulderCount && rnd() < 0.42) {
+            if (bPlaced < boulderCount && rnd() < 0.42 && path?.distanceToEdge(px, pz) > 2.1) {
                 const bx = px + (rnd() - 0.5) * 2.2;
                 const bz = pz + (rnd() - 0.5) * 2.2;
                 const by = this.terrain.getTerrainHeight(bx, bz) + 0.2;

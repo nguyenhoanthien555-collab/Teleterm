@@ -146,6 +146,17 @@ export class DesktopLauncher {
                     <h2 class="modal-title">TeleTerm</h2>
                     <p class="modal-subtitle">Welcome back.<br>Your developer world is waiting.</p>
 
+                    <div class="guest-auth-box">
+                        <input id="input-guest-username" class="guest-name-input" type="text" maxlength="32" placeholder="Nhập tên nhân vật (mặc định: Traveler)" autocomplete="nickname">
+                        <button id="btn-login-guest" type="button" class="btn-guest-play">
+                            <span>Play as Guest</span>
+                            <span aria-hidden="true">→</span>
+                        </button>
+                    </div>
+                    <div id="login-auth-error" class="auth-error-msg" aria-live="polite"></div>
+
+                    <div class="auth-divider"><span>or sign in with</span></div>
+
                     <div class="auth-btn-stack">
                         <button id="btn-login-google" class="btn-auth-provider">
                             <svg viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.3 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.6 7.2C.6 9.2 0 11.5 0 12s.6 2.8 1.6 4.8l3.7-2.1z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.3-6.7-5.3L1.6 15.9C3.5 19.7 7.4 23 12 23z"/></svg>
@@ -190,6 +201,9 @@ export class DesktopLauncher {
 
         // Login Modal
         this.dom.loginModal = document.getElementById('launcher-login-modal');
+        this.dom.inputGuestUsername = document.getElementById('input-guest-username');
+        this.dom.btnLoginGuest = document.getElementById('btn-login-guest');
+        this.dom.loginAuthError = document.getElementById('login-auth-error');
         this.dom.btnLoginGoogle = document.getElementById('btn-login-google');
         this.dom.btnLoginGithub = document.getElementById('btn-login-github');
         this.dom.btnDeleteAccount = document.getElementById('btn-delete-account');
@@ -210,6 +224,13 @@ export class DesktopLauncher {
         this.dom.accountCapsule.addEventListener('click', openLogin);
         this.dom.btnCloseLogin.addEventListener('click', () => this.dom.loginModal.classList.add('hidden'));
 
+        this.dom.btnLoginGuest?.addEventListener('click', () => this.handleGuestLogin());
+        this.dom.inputGuestUsername?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                this.handleGuestLogin();
+            }
+        });
         this.dom.btnLoginGoogle.addEventListener('click', () => this.handleOAuthLogin('google'));
         this.dom.btnLoginGithub.addEventListener('click', () => this.handleOAuthLogin('github'));
         this.dom.btnDeleteAccount?.addEventListener('click', () => this.deleteAccount());
@@ -395,6 +416,37 @@ export class DesktopLauncher {
             }
         } catch (e) {}
         return false;
+    }
+
+    async handleGuestLogin() {
+        if (!this.dom.btnLoginGuest || this.dom.btnLoginGuest.disabled) return;
+        const username = (this.dom.inputGuestUsername?.value || '').trim() || 'Traveler';
+        this.dom.btnLoginGuest.disabled = true;
+        if (this.dom.loginAuthError) this.dom.loginAuthError.textContent = '';
+        try {
+            const res = await fetch('/api/auth/desktop/guest', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || 'Không thể đăng nhập Guest.');
+            }
+            if (data.profile) {
+                this.currentUser = data.profile;
+                this.updateProfileUI(data.profile);
+            }
+            if (this.dom.btnDeleteAccount) this.dom.btnDeleteAccount.hidden = false;
+            if (this.dom.btnLogoutAccount) this.dom.btnLogoutAccount.hidden = false;
+            this.dom.loginModal.classList.add('hidden');
+            await this.handleStartVibing();
+        } catch (err) {
+            if (this.dom.loginAuthError) this.dom.loginAuthError.textContent = err.message || 'Lỗi kết nối máy chủ.';
+        } finally {
+            this.dom.btnLoginGuest.disabled = false;
+        }
     }
 
     async handleOAuthLogin(provider) {

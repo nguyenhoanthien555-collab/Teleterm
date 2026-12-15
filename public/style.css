@@ -3673,7 +3673,7 @@ body.mode-focus:not(.terminal-hidden) #open-world-canvas {
 @media (max-width: 900px) {
     .mobile-rpg-actions {
         display: flex;
-        bottom: 20px;
+        bottom: calc(62px + env(safe-area-inset-bottom, 0px));
         right: 16px;
     }
     .btn-toggle-terminal {
@@ -3696,6 +3696,19 @@ body.mode-focus:not(.terminal-hidden) #open-world-canvas {
 }
 .mobile-action-btn:active {
     transform: scale(0.92);
+}
+
+.mobile-action-btn.btn-jump {
+    min-height: 44px;
+    justify-content: center;
+    color: var(--claude-text-primary);
+    background: var(--claude-surface);
+    border: 1px solid var(--claude-border);
+    touch-action: manipulation;
+}
+
+body:not(.mode-explore) .mobile-rpg-actions .btn-jump {
+    display: none;
 }
 .mobile-action-btn.btn-orient {
     background: rgba(15, 23, 42, 0.85);
@@ -3742,6 +3755,7 @@ body.mode-focus:not(.terminal-hidden) #open-world-canvas {
 /* Proximity 3D-Anchored Interaction Prompt (Floats directly beside/above closest 3D object in screen space) */
 .world-interact-prompt {
     position: fixed;
+    max-width: calc(100% - 24px);
     top: 0;
     left: 0;
     transform: translate(-50%, -100%);
@@ -3812,8 +3826,56 @@ body.mode-focus:not(.terminal-hidden) #open-world-canvas {
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7) !important;
 }
 
+body:has(#campfire-lofi-badge:not([inert])) .world-interact-prompt.docked-bottom {
+    bottom: 135px !important;
+}
+
 .world-interact-prompt.docked-bottom::after {
     display: none !important;
+}
+
+.world-interact-prompt.touch-prompt {
+    min-height: 44px;
+}
+
+.telescope-view {
+    position: fixed;
+    z-index: 1500;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 65px 16px 26px;
+    background: radial-gradient(ellipse at center, transparent 37%, rgba(6, 10, 15, 0.86) 68%, #060a0f 91%);
+    color: #fff5df;
+    font-weight: 600;
+}
+
+.telescope-view button {
+    min-height: 44px;
+    padding: 8px 18px;
+    border: 1px solid #a88b65;
+    border-radius: 20px;
+    background: #25221e;
+    color: inherit;
+    cursor: pointer;
+}
+
+.telescope-active #mmo-chat-container,
+.telescope-active #genshin-quest-tracker,
+.telescope-active #player-inventory-hotbar,
+.telescope-active #world-overhead-badges-container,
+.telescope-active .tod-quest-toast,
+.telescope-active .mobile-rpg-actions,
+.telescope-active .virtual-joystick-zone {
+    display: none !important;
+}
+
+.touch-prompt .interact-prompt-prefix,
+.touch-prompt .interact-key-pill,
+.touch-prompt .interact-prompt-to {
+    display: none;
 }
 
 .interact-prompt-prefix,
@@ -3849,6 +3911,9 @@ body.mode-focus:not(.terminal-hidden) #open-world-canvas {
 }
 
 .interact-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-family: var(--font-sans);
     font-size: 12px;
     font-weight: 700;
@@ -9797,7 +9862,6 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 /* =========================================================================
    LOW-POWER & MOBILE PERFORMANCE GOVERNANCE (Zero-Cost Backdrop Blur Bypass)
    ========================================================================= */
-body.profile-mobile *,
 @media (prefers-reduced-motion: reduce) {
     .cyber-modal-overlay,
     .cyber-modal-card,
@@ -9811,6 +9875,113 @@ body.profile-mobile *,
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
+}
+
+.game-only-control { display: none !important; }
+.game-only .game-only-control { display: flex !important; }
+.game-only .nav-view-tabs,
+.game-only .tele-chip-sys,
+.game-only .host-tools-only,
+.game-only .cyber-thumb-deck,
+.game-only .mobile-drawer-badge,
+.game-only #btn-download-desktop,
+.game-only #btn-nav-mode,
+.game-only #btn-mobile-mode,
+.game-only #btn-toggle-terminal,
+.game-only #hud-sessions-deck,
+.game-only [data-mob-action="toggle-viet-dock"],
+.game-only [data-mob-action="desktop-peek"],
+.game-only [data-mob-action="open-files"],
+.game-only [data-mob-action="open-processes"],
+.game-only [data-mob-action="open-keys"],
+.game-only [data-mob-action="open-preview"],
+.game-only [data-mob-action="get-clipboard"],
+.game-only [data-mob-action="send-clipboard"],
+.game-only [data-mob-action="screen-off"],
+.game-only [data-mob-action="lock-pc"] { display: none !important; }
+
+#private-host-dialog {
+    width: min(440px, calc(100vw - 32px));
+    color: var(--claude-text-primary);
+    background: var(--claude-surface);
+    border: 1px solid var(--claude-border);
+    border-radius: 16px;
+    padding: 24px;
+}
+#private-host-dialog::backdrop { background: rgb(0 0 0 / 62%); }
+#private-host-form { display: grid; gap: 12px; }
+#private-host-form h2 { font-size: 1.25rem; }
+#private-host-form p { line-height: 1.5; }
+#private-host-url {
+    min-height: 44px;
+    width: 100%;
+    background: var(--claude-bg);
+    color: inherit;
+    padding: 0 10px;
+    border: 1px solid var(--claude-border);
+    border-radius: 7px;
+    font-size: 1rem;
+}
+#private-host-error { color: #e78275; }
+.private-host-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.hub-kiosk-panel {
+    position: fixed;
+    inset: auto 0 max(18px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    width: min(420px, calc(100% - 28px));
+    margin: 0 auto;
+    padding: 16px;
+    border: 1px solid var(--claude-border, #4e4a43);
+    border-radius: 14px;
+    background: var(--bg-elevated, #23211f);
+    color: var(--text-primary, #f5f0e7);
+    box-shadow: 0 10px 30px #0008;
+}
+
+.hub-kiosk-panel::backdrop { background: #090d1726; }
+.hub-kiosk-header, .hub-kiosk-actions { display: flex; gap: 8px; align-items: center; }
+.hub-kiosk-header { justify-content: space-between; }
+.hub-kiosk-header h2 { margin: 0; font-size: 16px; }
+.hub-kiosk-actions { margin-top: 12px; flex-wrap: wrap; }
+.hub-kiosk-panel button {
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 1px solid var(--claude-border, #4e4a43);
+    border-radius: 8px;
+    background: var(--bg-hover, #39342d);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.hub-kiosk-panel button:focus-visible { outline: 2px solid var(--claude-accent, #e28d6a); outline-offset: 2px; }
+.hub-kiosk-result { margin: 10px 0 0; line-height: 1.4; }
+.hub-kiosk-result:empty { display: none; }
+
+.tod-quest-toast {
+    position: fixed;
+    top: 72px;
+    right: 16px;
+    z-index: 9999;
+    box-sizing: border-box;
+    width: min(335px, calc(100vw - 32px));
+    padding: 12px 16px;
+    border: 1px solid var(--claude-border, #4e4a43);
+    border-left: 3px solid var(--claude-accent, #e28d6a);
+    border-radius: 10px;
+    background: var(--bg-elevated, #23211f);
+    color: var(--text-primary, #f5f0e7);
+    box-shadow: 0 10px 30px #0006;
+    pointer-events: none;
+}
+.tod-quest-phase { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.tod-quest-toast p { margin: 4px 0 0; color: var(--text-muted, #b9b3a9); font-size: 12px; line-height: 1.4; }
+
+@media (max-width: 640px) {
+    .game-only #btn-open-private-host { display: none !important; }
+    .tod-quest-toast { top: auto; bottom: max(155px, 23dvh); z-index: 500; padding: 9px 12px; }
+    body:has(#modal-mobile-full-tools:not(.hidden)) .tod-quest-toast { display: none; }
+    body:has(#trail-bearing:not([hidden])) .genshin-quest-tracker { top: 114px; }
 }
 
 

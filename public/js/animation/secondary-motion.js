@@ -31,6 +31,7 @@ export class SecondaryMotionSolver {
         this.acceleration = new THREE.Vector3();
         this.prevRotY = 0;
         this.angularVelocityY = 0;
+        this.hasRootSample = false;
         
         // Fixed-timestep physics accumulator (steps < 3)
         this.physicsAccumulator = 0;
@@ -90,16 +91,21 @@ export class SecondaryMotionSolver {
         if (!this.initialized || delta <= 0.0001) return;
         
         // 1. Calculate linear avatar velocity and acceleration for inertia
-        const dtEst = Math.min(delta, 0.05);
+        const dtEst = Math.min(delta, 0.10);
         if (currentPos) {
-            const dx = (currentPos.x - this.prevPos.x) / dtEst;
-            const dz = (currentPos.z - this.prevPos.z) / dtEst;
-            
-            const ax = (dx - this.velocity.x) / dtEst;
-            const az = (dz - this.velocity.z) / dtEst;
-
-            this.acceleration.set(ax, 0, az);
-            this.velocity.set(dx, 0, dz);
+            const reset = !this.hasRootSample || this.prevPos.distanceToSquared(currentPos) > (0.26 + dtEst * 7) ** 2;
+            if (reset) {
+                this.velocity.set(0, 0, 0);
+                this.acceleration.set(0, 0, 0);
+                this.prevRotY = currentRotY;
+                this.angularVelocityY = 0;
+                this.hasRootSample = true;
+            } else {
+                const ease = 1 - Math.exp(-18 * dtEst);
+                this.acceleration.subVectors(currentPos, this.prevPos).multiplyScalar(1 / dtEst);
+                this.acceleration.sub(this.velocity).multiplyScalar(ease / dtEst);
+                this.velocity.addScaledVector(this.acceleration, dtEst);
+            }
             this.prevPos.copy(currentPos);
         }
 

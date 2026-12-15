@@ -20,26 +20,19 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
             uNormalMap: { value: normalMap },
             uFoamMap: { value: foamMap },
             uCausticMap: { value: causticMap },
-            uShallowColor: { value: new THREE.Color(0x22d3ee) }, // Vibrant Anime Turquoise
-            uMidColor: { value: new THREE.Color(0x0284c7) },     // Cerulean Azure
-            uDeepColor: { value: new THREE.Color(0x082f49) },    // Deep Oceanic Indigo
-            uFoamColor: { value: new THREE.Color(0xffffff) },
-            uSssGlowColor: { value: new THREE.Color(0x38f9d7) }, // Shinkai Emerald/Turquoise SSS
+            uShallowColor: { value: new THREE.Color(0x56bcb5) },
+            uMidColor: { value: new THREE.Color(0x31889b) },
+            uDeepColor: { value: new THREE.Color(0x16475d) },
+            uFoamColor: { value: new THREE.Color(0xe0f1ea) },
+            uSssGlowColor: { value: new THREE.Color(0x79d8ce) },
             uSunPosition: { value: new THREE.Vector3(30.0, 45.0, -80.0) },
             uSunColor: { value: new THREE.Color(0xffedd5) },     // Warm Golden Sun
             uSkyColor: { value: new THREE.Color(0xbae6fd) },     // Pale Horizon Sky
-            uWaterLevel: { value: -0.28 },
-            uWaveSpeed: { value: 1.0 },
-            uWaveHeightScale: { value: 1.0 }
+            uDaylight: { value: 1 }
         },
         vertexShader: `
             precision highp float;
             uniform float uTime;
-            uniform float uWaveSpeed;
-            uniform float uWaveHeightScale;
-            uniform vec3 uSunPosition;
-
-            varying vec2 vUv;
             varying vec3 vWorldPosition;
             varying vec3 vNormal;
             varying vec3 vViewDir;
@@ -51,28 +44,25 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 float c = sqrt(9.8 / k);
                 vec2 d = normalize(dir);
                 float f = k * (dot(d, pos.xz) - c * speed * uTime * 0.45);
-                float a = (steepness / k) * uWaveHeightScale;
+                float a = steepness / k;
+                float sine = sin(f);
+                float cosine = cos(f);
 
                 tangent += vec3(
-                    -d.x * d.x * (steepness * sin(f)),
-                    d.x * (steepness * cos(f)),
-                    -d.x * d.y * (steepness * sin(f))
+                    -d.x * d.x * steepness * sine,
+                    d.x * steepness * cosine,
+                    -d.x * d.y * steepness * sine
                 );
                 binormal += vec3(
-                    -d.x * d.y * (steepness * sin(f)),
-                    d.y * (steepness * cos(f)),
-                    -d.y * d.y * (steepness * sin(f))
+                    -d.x * d.y * steepness * sine,
+                    d.y * steepness * cosine,
+                    -d.y * d.y * steepness * sine
                 );
 
-                return vec3(
-                    d.x * (a * cos(f)),
-                    a * sin(f),
-                    d.y * (a * cos(f))
-                );
+                return a * vec3(d.x * cosine, sine, d.y * cosine);
             }
 
             void main() {
-                vUv = uv;
                 vec4 worldPos = modelMatrix * vec4(position, 1.0);
                 vec3 gridPoint = worldPos.xyz;
 
@@ -80,14 +70,11 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 vec3 binormal = vec3(0.0, 0.0, 1.0);
                 vec3 p = gridPoint;
 
-                // Harmonics 1: Primary Southern Coastal Swell (Moving toward shore: Z-)
-                p += gerstnerWave(vec2(0.05, -0.99), 0.18, 22.0, 1.0 * uWaveSpeed, gridPoint, tangent, binormal);
-
-                // Harmonics 2: Oblique Crossing Swell
-                p += gerstnerWave(vec2(0.32, -0.95), 0.12, 11.5, 1.15 * uWaveSpeed, gridPoint, tangent, binormal);
-
-                // Harmonics 3: Shoreline Coastal Chop
-                p += gerstnerWave(vec2(-0.25, -0.97), 0.08, 5.2, 1.35 * uWaveSpeed, gridPoint, tangent, binormal);
+                // Full swell stays below the pier's 0.12 m underside. Inshore waves lose amplitude.
+                float swell = mix(0.34, 1.0, smoothstep(77.0, 112.0, gridPoint.z));
+                p += gerstnerWave(vec2(0.05, -0.99), 0.075 * swell, 19.0, 1.0, gridPoint, tangent, binormal);
+                p += gerstnerWave(vec2(0.32, -0.95), 0.060 * swell, 9.5, 1.15, gridPoint, tangent, binormal);
+                p += gerstnerWave(vec2(-0.25, -0.97), 0.045 * swell, 5.8, 1.35, gridPoint, tangent, binormal);
 
                 vec3 normal = normalize(cross(binormal, tangent));
                 vNormal = normal;
@@ -113,9 +100,7 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
             uniform vec3 uSunPosition;
             uniform vec3 uSunColor;
             uniform vec3 uSkyColor;
-            uniform float uWaterLevel;
-
-            varying vec2 vUv;
+            uniform float uDaylight;
             varying vec3 vWorldPosition;
             varying vec3 vNormal;
             varying vec3 vViewDir;
@@ -124,41 +109,40 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
             // Analytical Coastal Bed Elevation (Matching Terrain System)
             float getCoastalBedHeight(vec3 worldPos) {
                 float z = worldPos.z;
-                float x = worldPos.x;
-                // Shoreline starts at z=74 (elev: 0.0), drops smoothly to -1.85m at z=130
-                float coastT = clamp((z - 74.0) / 46.0, 0.0, 1.0);
-                float bed = mix(0.02, -1.85, coastT * coastT);
-                // Subtle underwater sandbar undulating harmonics
-                bed += sin(x * 0.15) * 0.12 * (1.0 - coastT);
-                return bed;
+                float dunes = 0.02 + sin((worldPos.x - 10.0) * 0.118) * 0.16
+                    + cos((z - 61.0) * 0.21 + sin((worldPos.x - 10.0) * 0.10) * 0.8) * 0.10;
+                float shore = -0.12 - smoothstep(72.0, 83.0, z) * 0.36 - smoothstep(85.0, 114.0, z) * 1.9;
+                return mix(dunes, shore, smoothstep(68.0, 75.0, z));
             }
 
             void main() {
                 vec3 viewDir = normalize(vViewDir);
-                vec3 sunDir = normalize(uSunPosition - vWorldPosition);
+                vec3 sunDir = normalize(uSunPosition);
+                float camDist = length(vViewDir);
 
                 // 1. Dual-Harmonic Tangent Normal Perturbation (Counter-scrolling)
-                vec2 uvScroll1 = vUv * 8.0 + vec2(0.015, 0.035) * uTime * 0.6;
-                vec2 uvScroll2 = vUv * 14.0 - vec2(0.028, 0.018) * uTime * 0.5;
-                vec3 n1 = texture2D(uNormalMap, uvScroll1).rgb * 2.0 - 1.0;
-                vec3 n2 = texture2D(uNormalMap, uvScroll2).rgb * 2.0 - 1.0;
-                vec3 perturbedNormal = normalize(vNormal + (n1 + n2) * 0.35);
+                vec2 uvScroll1 = vWorldPosition.xz * vec2(0.025, 0.043) + vec2(0.007, 0.018) * uTime;
+                vec2 uvScroll2 = vWorldPosition.zx * vec2(0.053, 0.037) - vec2(0.019, 0.009) * uTime;
+                vec2 n1 = texture2D(uNormalMap, uvScroll1).rg * 2.0 - 1.0;
+                vec2 n2 = texture2D(uNormalMap, uvScroll2).rg * 2.0 - 1.0;
+                vec2 ripple = (n1 + n2.yx) * 0.27;
+                vec3 perturbedNormal = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y));
 
                 // 2. Optical Depth Evaluation (Beer-Lambert Law & Synthesized Sandbed)
                 float bedHeight = getCoastalBedHeight(vWorldPosition);
-                float waterDepth = max(0.01, vWorldPosition.y - bedHeight);
+                float waterDepth = max(0.0, vWorldPosition.y - bedHeight);
 
                 // Beer-Lambert Exponential Attenuation
                 float depthFactor = 1.0 - exp(-waterDepth * 0.85);
 
                 // Warm golden sandbed synthesized under crystal shallows
-                vec3 sandBed = vec3(0.91, 0.79, 0.61);
+                vec3 sandBed = vec3(0.43, 0.32, 0.20);
 
                 // 3. Branchless Shallow Underwater Caustics with Normal Distortion
                 vec2 causticUV = vWorldPosition.xz * 0.35 + vec2(0.04, 0.03) * uTime + perturbedNormal.xz * 0.03;
                 float causticVal = texture2D(uCausticMap, causticUV).r;
-                float causticMask = (1.0 - smoothstep(0.1, 1.4, waterDepth)) * 0.45;
-                vec3 caustics = uSunColor * causticVal * causticMask;
+                float causticMask = (1.0 - smoothstep(0.1, 0.83, waterDepth)) * 0.16;
+                vec3 caustics = uSunColor * causticVal * causticMask * uDaylight;
 
                 // Sunlit sand bed with caustic illumination
                 vec3 sunlitSand = sandBed + caustics * 0.55;
@@ -168,31 +152,22 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 waterColor = mix(waterColor, uMidColor, smoothstep(0.25, 0.65, depthFactor));
                 waterColor = mix(waterColor, uDeepColor, smoothstep(0.65, 1.0, depthFactor));
 
-                // 4. Dynamic Shoreline Contact Foam (Multi-phase wave wash)
-                float waveWash = sin(vWorldPosition.z * 0.85 - uTime * 1.8) * 0.12;
-                float effectiveDepth = waterDepth + waveWash;
-                
-                vec2 foamUV = vWorldPosition.xz * 0.65 + vec2(0.02, -0.05) * uTime + perturbedNormal.xz * 0.025;
+                // Fine foam hugs the wet edge and breaks apart as it runs down the beach.
+                float waveWash = sin(vWorldPosition.x * 0.37 + vWorldPosition.z * 0.54 - uTime * 1.45) * 0.018;
+                float foamEdge = 1.0 - smoothstep(0.025, 0.13, abs(waterDepth + waveWash - 0.057));
+                vec2 foamUV = vWorldPosition.xz * vec2(0.41, 0.57) + ripple * 0.26 + vec2(0.012, -0.035) * uTime;
                 float foamPattern = texture2D(uFoamMap, foamUV).a;
-                
-                // Contact foam peaks along shore contact line
-                float contactFoam = (1.0 - smoothstep(0.02, 0.38, effectiveDepth)) * foamPattern;
-                // Wave crest whitecaps on steep wave crests
-                float crestFoam = smoothstep(0.16, 0.28, vWaveCrest) * foamPattern * 0.75;
-                float totalFoam = clamp(contactFoam + crestFoam, 0.0, 1.0);
+                float foam = foamEdge * smoothstep(0.15, 0.83, foamPattern) * (1.0 - smoothstep(36.0, 82.0, camDist));
 
                 // 5. Schlick Fresnel Reflection
-                float NdotV = max(0.0, dot(perturbedNormal, viewDir));
+                float NdotV = clamp(dot(perturbedNormal, viewDir), 0.0, 1.0);
                 float F0 = 0.02; // Physical water surface IOR: 1.333
                 float fresnel = F0 + (1.0 - F0) * pow(1.0 - NdotV, 5.0);
 
                 // 6. Gentle Painterly Anime Specular Sun Ribbon (Tamed highlights, no blinding glare)
                 vec3 halfVector = normalize(sunDir + viewDir);
                 float NdotH = max(0.0, dot(perturbedNormal, halfVector));
-                float baseSpecular = pow(NdotH, 128.0) * 0.38;
-                // Soft sparkle highlight along horizon, clamped so it never blows out bloom
-                float sparkleGlint = smoothstep(0.94, 0.99, pow(NdotH, 512.0)) * 0.42;
-                float totalSpecular = clamp(baseSpecular + sparkleGlint, 0.0, 0.60);
+                float totalSpecular = (pow(NdotH, 78.0) * 0.14 + pow(NdotH, 230.0) * 0.26) * uDaylight;
 
                 // 7. Genshin Impact Subsurface Scattering (Backlit Wave Crest Glow)
                 float sssBacklight = pow(max(0.0, dot(viewDir, -sunDir)), 3.0);
@@ -201,25 +176,26 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 vec3 sssColor = uSssGlowColor * sssFactor;
 
                 // Final Surface Composition
-                vec3 surfaceColor = waterColor + sssColor;
+                vec3 surfaceColor = (waterColor + sssColor * uDaylight) * mix(0.21, 1.0, uDaylight);
                 vec3 reflectedColor = mix(uSkyColor, uSunColor, totalSpecular * 0.35);
-                vec3 finalSurface = mix(surfaceColor, reflectedColor, fresnel * 0.75);
+                vec3 finalSurface = mix(surfaceColor, reflectedColor, fresnel * 0.63);
                 finalSurface += uSunColor * totalSpecular;
-                finalSurface = mix(finalSurface, uFoamColor, totalFoam * 0.92);
+                vec3 foamTint = mix(vec3(0.041, 0.074, 0.09), uFoamColor, uDaylight);
+                finalSurface = mix(finalSurface, foamTint, foam * 0.55);
 
                 // Horizon distance blend for seamless atmospheric integration (Argon spec)
-                float camDist = length(vWorldPosition - cameraPosition);
                 float horizonFog = smoothstep(135.0, 215.0, camDist);
-                vec3 horizonColor = mix(uSkyColor, uSunColor, 0.15);
-                finalSurface = mix(finalSurface, horizonColor, horizonFog * 0.88);
+                finalSurface = mix(finalSurface, uSkyColor, horizonFog * 0.97);
 
                 // Alpha blending: Crystal clarity near shore, solid at depth & distance
-                float alpha = mix(0.88, 1.0, smoothstep(0.02, 0.45, waterDepth));
-                alpha = max(alpha, totalFoam);
+                float alpha = mix(0.24, 1.0, smoothstep(0.012, 0.33, waterDepth));
+                alpha = max(alpha, foam * 0.62);
                 // Guaranteed 100% opaque at horizon distance to eliminate underlying geometry
                 alpha = mix(alpha, 1.0, horizonFog);
 
                 gl_FragColor = vec4(finalSurface, alpha);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
             }
         `,
         transparent: true,
@@ -239,11 +215,12 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
             uTime: { value: 0.0 },
             uNormalMap: { value: normalMap },
             uFoamMap: { value: foamMap },
-            uShallowColor: { value: new THREE.Color(0x38bdf8) }, // Light river cyan
-            uDeepColor: { value: new THREE.Color(0x0369a1) },    // Deep river azure
+            uShallowColor: { value: new THREE.Color(0x599b9a) },
+            uDeepColor: { value: new THREE.Color(0x256873) },
             uSunPosition: { value: new THREE.Vector3(30.0, 45.0, -80.0) },
             uSunColor: { value: new THREE.Color(0xffedd5) },
-            uSkyColor: { value: new THREE.Color(0xbae6fd) }
+            uSkyColor: { value: new THREE.Color(0xbae6fd) },
+            uDaylight: { value: 1 }
         },
         vertexShader: `
             precision highp float;
@@ -269,6 +246,7 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
             uniform vec3 uSunPosition;
             uniform vec3 uSunColor;
             uniform vec3 uSkyColor;
+            uniform float uDaylight;
 
             varying vec2 vUv;
             varying vec3 vWorldPosition;
@@ -286,7 +264,9 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
                 vec3 perturbedNormal = normalize(vec3(0.0, 1.0, 0.0) + (n1 + n2) * 0.22);
 
                 // Riverbed depth across cross-section (vUv.y: 0.0 at bank -> 0.5 center -> 1.0 bank)
-                float crossSection = sin(vUv.y * 3.14159);
+                float channel = clamp(vUv.y, 0.0, 1.0);
+                float crossSection = sin(channel * 3.14159);
+                crossSection = clamp(crossSection + (n1.x + n2.z) * 0.08, 0.0, 1.0);
                 vec3 riverColor = mix(uShallowColor, uDeepColor, crossSection);
 
                 // Fresnel sky reflection
@@ -295,17 +275,19 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
 
                 // Sun glints along flowing ripples
                 vec3 halfVec = normalize(sunDir + viewDir);
-                float sunGlint = pow(max(0.0, dot(perturbedNormal, halfVec)), 96.0) * 1.4;
+                float sunGlint = pow(max(0.0, dot(perturbedNormal, halfVec)), 96.0) * 0.44;
 
-                vec3 finalColor = mix(riverColor, uSkyColor, fresnel * 0.65);
+                vec3 finalColor = mix(riverColor, uSkyColor, fresnel * 0.38);
                 finalColor += uSunColor * sunGlint;
 
                 // Bank foam wash on edges
-                float bankFoam = (1.0 - smoothstep(0.0, 0.18, crossSection)) * 0.45;
-                finalColor = mix(finalColor, vec3(1.0), bankFoam);
+                float bankFoam = (1.0 - smoothstep(0.0, 0.20, crossSection)) * texture2D(uFoamMap, flowUv2).r * 0.14;
+                finalColor = mix(finalColor, vec3(0.84, 0.92, 0.87), bankFoam);
 
                 float alpha = mix(0.55, 0.88, crossSection);
-                gl_FragColor = vec4(finalColor, alpha);
+                gl_FragColor = vec4(finalColor * mix(0.21, 1.0, uDaylight), alpha);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
             }
         `,
         transparent: true,
@@ -324,9 +306,10 @@ export function createStylizedPaddyMaterial(normalMap) {
         uniforms: {
             uTime: { value: 0.0 },
             uNormalMap: { value: normalMap },
-            uWaterColor: { value: new THREE.Color(0x38bdf8) }, // Clear sky turquoise
+            uWaterColor: { value: new THREE.Color(0x568d9c) },
             uMudColor: { value: new THREE.Color(0x5c4033) },   // Warm fertile mud
-            uSkyColor: { value: new THREE.Color(0xbae6fd) }
+            uSkyColor: { value: new THREE.Color(0xbae6fd) },
+            uDaylight: { value: 1 }
         },
         vertexShader: `
             precision highp float;
@@ -349,6 +332,7 @@ export function createStylizedPaddyMaterial(normalMap) {
             uniform vec3 uWaterColor;
             uniform vec3 uMudColor;
             uniform vec3 uSkyColor;
+            uniform float uDaylight;
 
             varying vec2 vUv;
             varying vec3 vWorldPosition;
@@ -370,9 +354,11 @@ export function createStylizedPaddyMaterial(normalMap) {
 
                 // Looking straight down reveals mud bed, glancing angle reflects bright anime sky
                 vec3 bedColor = mix(uMudColor, uWaterColor, 0.45);
-                vec3 finalColor = mix(bedColor, uSkyColor, fresnel * 0.85);
+                vec3 finalColor = mix(bedColor, uSkyColor, fresnel * 0.50);
 
-                gl_FragColor = vec4(finalColor, 0.72);
+                gl_FragColor = vec4(finalColor * mix(0.21, 1.0, uDaylight), 0.55);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
             }
         `,
         transparent: true,

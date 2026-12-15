@@ -10,12 +10,15 @@ const crypto = require('crypto');
 const { exec, execFile, spawn } = require('child_process');
 
 const config = require('./config');
-const ptyManager = require('./pty-manager');
-const tunnelManager = require('./tunnel');
-const processTracker = require('./process-tracker');
+const security = require('./auth/security');
+const serverMode = security.getServerMode();
+const hostToolsEnabled = serverMode === 'host';
+const ptyManager = hostToolsEnabled ? require('./pty-manager') : null;
+const tunnelManager = hostToolsEnabled ? require('./tunnel') : null;
+const processTracker = hostToolsEnabled ? require('./process-tracker') : null;
 const logger = require('./logger');
-const powerManager = require('./power-manager');
-const notifier = require('./notifier');
+const powerManager = hostToolsEnabled ? require('./power-manager') : null;
+const notifier = hostToolsEnabled ? require('./notifier') : null;
 const antigravityManager = new Proxy({}, {
     get(target, prop) {
         const mod = require('./antigravity-manager');
@@ -23,8 +26,8 @@ const antigravityManager = new Proxy({}, {
         return typeof val === 'function' ? val.bind(mod) : val;
     }
 });
-const accountManager = require('./account-manager');
-const antigravityVerifier = require('./antigravity-verifier');
+const accountManager = hostToolsEnabled ? require('./account-manager') : null;
+const antigravityVerifier = hostToolsEnabled ? require('./antigravity-verifier') : null;
 const codexManager = new Proxy({}, {
     get(target, prop) {
         const mod = require('./codex-manager');
@@ -35,9 +38,10 @@ const codexManager = new Proxy({}, {
 const realtimeGateway = require('./realtime/gateway');
 const devAuthRouter = require('./auth/github-auth');
 const desktopAuth = require('./auth/desktop-auth');
-const telemetryService = require('./terminal/telemetry-service');
-const adeRouter = require('./ade-router');
-const adeGateway = require('./realtime/ade-gateway');
+const profileRepo = require('./persistence/profile-repository');
+const telemetryService = hostToolsEnabled ? require('./terminal/telemetry-service') : null;
+const adeRouter = hostToolsEnabled ? require('./ade-router') : null;
+const adeGateway = hostToolsEnabled ? require('./realtime/ade-gateway') : null;
 const questRouter = require('./progression/quest-router');
 
 const app = express();
@@ -45,14 +49,18 @@ const server = http.createServer(app);
 const wss = new WebSocket.Server({ noServer: true, maxPayload: 64 * 1024 });
 const activeAuthenticatedSockets = new Map();
 const upgradeRateBuckets = new Map();
-desktopAuth.authManager.onSessionsRevoked(({ userId, token, all }) => {
+desktopAuth.authManager.onSessionsRevoked(({ userId, sessionKey, all }) => {
     for (const [socket, sessionInfo] of activeAuthenticatedSockets) {
-        if (sessionInfo.userId === userId && (all || sessionInfo.token === token)) socket.destroy();
+        if (sessionInfo.userId === userId && (all || sessionInfo.sessionKey === sessionKey)) socket.destroy();
     }
 });
 
-let SERVER_BUILD_ID = 'build-' + Date.now();
+const SERVER_VERSION = '4.0.0';
+let SERVER_BUILD_ID = process.env.TELETERM_BUILD_ID || 'build-' + Date.now();
 
+if (!hostToolsEnabled) {
+    app.use('/api', require('./auth/public-game-api'));
+}
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
@@ -69,10 +77,10 @@ function getCpuSample() {
     return { idle: idleMs / (cpus.length || 1), total: totalMs / (cpus.length || 1) };
 }
 
-let prevCpuSample = getCpuSample();
+let prevCpuSample = hostToolsEnabled ? getCpuSample() : null;
 let currentCpuPercent = 0;
 
-setInterval(() => {
+if (hostToolsEnabled) setInterval(() => {
     const nextSample = getCpuSample();
     const idleDiff = nextSample.idle - prevCpuSample.idle;
     const totalDiff = nextSample.total - prevCpuSample.total;
@@ -106,8 +114,10 @@ function updateBatteryStatus() {
         });
     } catch (e) {}
 }
-updateBatteryStatus();
-setInterval(updateBatteryStatus, 60000);
+if (hostToolsEnabled && process.platform === 'win32') {
+    updateBatteryStatus();
+    setInterval(updateBatteryStatus, 60000);
+}
 
 // Cấu hình Header chống cache tuyệt đối cho tài nguyên tĩnh để trình duyệt luôn nhận code mới nhất
 const noCacheStaticOptions = {
@@ -127,23 +137,36 @@ app.use('/vendor/monaco', express.static(path.join(__dirname, '../../node_module
 
 // 1b. Auth entry points and role-protected game / owner APIs.
 app.use('/api/auth/desktop', (req, res, next) => {
-    if (!desktopAuth.security.originAllowed(req)) return res.status(403).json({ success: false, error: 'origin_not_allowed' });
-    const hasCookie = Boolean(desktopAuth.security.parseCookies(req.headers.cookie).teleterm_session);
-    const hasBearer = /^Bearer\s+\S+/i.test(req.headers.authorization || '');
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && hasCookie && !hasBearer && !req.headers.origin) {
-        return res.status(403).json({ success: false, error: 'origin_required' });
-    }
-    next();
+    if (validateRequestOrigin(req, res)) next();
 }, desktopAuth.router);
-app.use('/api/ade', authMiddleware, adeRouter);
 app.use('/api/quests', playerAuthMiddleware, questRouter);
-app.get(['/ade', '/ade/'], (req, res) => {
-    res.sendFile(path.join(__dirname, '../../public/ade.html'));
-});
+if (hostToolsEnabled) {
+    app.use('/api/ade', authMiddleware, adeRouter);
+    app.get(['/ade', '/ade/'], authMiddleware, (_req, res) => {
+        res.sendFile(path.join(__dirname, '../../public/ade.html'));
+    });
+}
 
-// User-uploaded assets can contain personal content; only authenticated players may fetch them.
-app.use('/models/custom', playerAuthMiddleware);
-app.use('/uploads', playerAuthMiddleware);
+const hostPagePrefixes = new Set(['ade', 'ade.html', 'proxy', 'qr', 'qr.svg', 'teleterm_qr.png', 'legacy_backup']);
+app.use((req, res, next) => {
+    let requestPath;
+    try {
+        requestPath = path.posix.normalize(decodeURIComponent(req.path).replace(/\\/g, '/')).toLowerCase();
+    } catch (_) {
+        return res.status(400).json({ success: false, error: 'invalid_path' });
+    }
+    const [, section, subSection] = requestPath.split('/');
+    if (!hostToolsEnabled && hostPagePrefixes.has(section)) {
+        return res.status(404).json({ success: false, error: 'host_tools_unavailable' });
+    }
+    if (section === 'ade.html' || section === 'teleterm_qr.png' || section === 'legacy_backup') {
+        return authMiddleware(req, res, next);
+    }
+    if (section === 'uploads' || (section === 'models' && subSection === 'custom')) {
+        return playerAuthMiddleware(req, res, next);
+    }
+    return next();
+});
 
 // 2. Phục vụ giao diện người dùng tĩnh từ thư mục public với cơ chế chống cache 100%
 app.use(express.static(path.join(__dirname, '../../public'), noCacheStaticOptions));
@@ -157,13 +180,21 @@ if (process.env.TELETERM_USER_DATA_PATH) {
 
 // Endpoint kiểm tra phiên bản và trạng thái build của hệ thống
 app.get('/api/version', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
         success: true,
-        version: '4.0.0',
+        version: SERVER_VERSION,
         buildId: SERVER_BUILD_ID,
+        serverMode,
         uptime: process.uptime(),
         timestamp: Date.now()
     });
+});
+
+app.get('/api/health', (_req, res) => {
+    const ok = profileRepo.isReady() && desktopAuth.authManager.isReady();
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(ok ? 200 : 503).json({ ok });
 });
 
 // Live File Watcher: Tự động phát hiện thay đổi code trong public/ và phát sóng Hot-Reload cho mọi client
@@ -194,7 +225,7 @@ function broadcastHotReload(filePath) {
     }, 300);
 }
 
-if (!publicDir.includes('app.asar')) {
+if (hostToolsEnabled && process.env.NODE_ENV !== 'production' && !publicDir.includes('app.asar')) {
     try {
         // 1. Recursive watcher for public/ directory (including public/js, public/css)
         fs.watch(publicDir, { recursive: true }, (eventType, filename) => {
@@ -252,7 +283,7 @@ const ownerApiRateLimit = desktopAuth.security.createRateLimiter({ windowMs: 60_
 function playerAuthMiddleware(req, res, next) {
     if (!validateRequestOrigin(req, res)) return;
     req.authSession = desktopAuth.authManager.authenticateRequest(req);
-    if (!req.authSession && desktopAuth.security.isDirectLocalhost(req)) {
+    if (!req.authSession && hostToolsEnabled && security.isDirectLocalhost(req) && !security.getSessionToken(req)) {
         req.authSession = desktopAuth.authManager.getOrCreateLocalOwnerSession(req, res);
     }
     if (!req.authSession) return res.status(401).json({ success: false, error: 'authentication_required' });
@@ -260,9 +291,10 @@ function playerAuthMiddleware(req, res, next) {
 }
 
 function authMiddleware(req, res, next) {
+    if (!hostToolsEnabled) return res.status(404).json({ success: false, error: 'host_tools_unavailable' });
     if (!validateRequestOrigin(req, res)) return;
     req.authSession = desktopAuth.authManager.authenticateRequest(req);
-    if (!req.authSession && desktopAuth.security.isDirectLocalhost(req)) {
+    if (!req.authSession && security.isDirectLocalhost(req) && !security.getSessionToken(req)) {
         req.authSession = desktopAuth.authManager.getOrCreateLocalOwnerSession(req, res);
     }
     if (!req.authSession) return res.status(401).json({ success: false, error: 'authentication_required' });
@@ -271,18 +303,6 @@ function authMiddleware(req, res, next) {
 }
 
 // ==================== REST API ====================
-
-// Lấy thông tin phiên bản & build ID để client tự động kiểm tra và làm mới phiên bản mới
-app.get('/api/version', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.json({
-        success: true,
-        version: '2.5.0',
-        buildId: SERVER_BUILD_ID,
-        uptime: process.uptime(),
-        timestamp: Date.now()
-    });
-});
 
 // System logs can reveal paths, account identifiers, and terminal details.
 app.get('/api/logs', authMiddleware, (req, res) => {
@@ -302,10 +322,13 @@ app.post('/api/auth', (req, res) => res.status(410).json({ success: false, error
 // Kiểm tra trạng thái server (100% Passwordless - Luôn authenticated: true)
 app.get('/api/status', (req, res) => {
     const session = desktopAuth.authManager.authenticateRequest(req);
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
         online: true,
         authenticated: Boolean(session),
-        role: session ? (session.isOwner ? 'owner' : 'player') : null
+        serverMode,
+        role: session ? (session.isOwner ? 'owner' : 'player') : null,
+        oauthProviders: desktopAuth.getAvailableOAuthProviders(req)
     });
 });
 
@@ -1578,50 +1601,67 @@ app.delete('/api/profile-claims/:requestId', authMiddleware, (req, res) => {
 
 // Fail closed for any API route that was not explicitly classified above.
 app.use('/api', (req, res) => res.status(404).json({ success: false, error: 'api_not_found' }));
+app.use((error, req, res, next) => {
+    if (['profile_store_unavailable', 'session_store_unavailable'].includes(error.code) && !res.headersSent) {
+        return res.status(503).json({ success: false, error: error.code });
+    }
+    return next(error);
+});
+
+function rejectUpgrade(socket, status) {
+    socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
 
 server.on('upgrade', (request, socket, head) => {
     let url;
-    try { url = new URL(request.url, `http://${request.headers.host}`); }
-    catch (_) { socket.destroy(); return; }
+    try { url = new URL(request.url, 'http://127.0.0.1'); }
+    catch (_) { return rejectUpgrade(socket, '400 Bad Request'); }
+    const isWorld = url.pathname === '/ws/world';
+    if (!isWorld && (!hostToolsEnabled || !['/ws', '/ws/ade-stream'].includes(url.pathname))) {
+        return rejectUpgrade(socket, '404 Not Found');
+    }
+
     const bearerAuth = /^Bearer\s+\S+/i.test(request.headers.authorization || '');
-    const isDirect = desktopAuth.security.isDirectLocalhost(request);
-    if (!isDirect && ((!request.headers.origin && !bearerAuth) || !desktopAuth.security.originAllowed(request))) {
-        socket.destroy();
-        return;
+    const isDirect = security.isDirectLocalhost(request);
+    if (!security.originAllowed(request) || (!request.headers.origin && !bearerAuth && !isDirect)) {
+        return rejectUpgrade(socket, '403 Forbidden');
     }
-    let session = desktopAuth.authManager.authenticateRequest(request);
-    if (!session && isDirect) {
-        session = desktopAuth.authManager.getOrCreateLocalOwnerSession(request, null);
-    }
-    if (!session && url.pathname === '/ws/world') {
-        const guestSeed = crypto.randomBytes(8).toString('hex');
-        const userId = desktopAuth.authManager.generateUserId('guest', guestSeed);
-        const created = desktopAuth.authManager.createSession(userId, 'guest', guestSeed, { displayName: 'CyberNomad_' + guestSeed.slice(0, 4) });
-        session = created.session;
-    }
-    const address = request.socket.remoteAddress || 'unknown';
-    const bucketKey = session ? `${address}:${session.userId}` : `unauthenticated:${address}`;
+    const address = security.clientAddress(request);
     const now = Date.now();
-    let bucket = upgradeRateBuckets.get(bucketKey);
+    let bucket = upgradeRateBuckets.get(address);
     if (!bucket || bucket.resetAt <= now) bucket = { count: 0, resetAt: now + 60_000 };
     bucket.count += 1;
-    upgradeRateBuckets.set(bucketKey, bucket);
-    if (bucket.count > 120) { socket.destroy(); return; }
+    upgradeRateBuckets.set(address, bucket);
+    if (bucket.count > 120) return rejectUpgrade(socket, '429 Too Many Requests');
     if (upgradeRateBuckets.size > 5000) {
         for (const [key, entry] of upgradeRateBuckets) if (entry.resetAt <= now) upgradeRateBuckets.delete(key);
     }
-    const ownerOnlyPath = url.pathname === '/ws' || url.pathname === '/ws/ade-stream';
-    if (!session || (ownerOnlyPath && !session.isOwner)) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-        socket.destroy();
-        return;
+
+    let session = desktopAuth.authManager.authenticateRequest(request);
+    try {
+        if (!session && hostToolsEnabled && isDirect && !security.getSessionToken(request)) {
+            session = desktopAuth.authManager.getOrCreateLocalOwnerSession(request, null);
+        }
+        if (!session && hostToolsEnabled && isWorld) {
+            const guestSeed = crypto.randomBytes(8).toString('hex');
+            const userId = desktopAuth.authManager.generateUserId('guest', guestSeed);
+            const created = desktopAuth.authManager.createSession(userId, 'guest', guestSeed, { displayName: 'CyberNomad_' + guestSeed.slice(0, 4) });
+            session = { ...created.session, token: created.token };
+        }
+    } catch (error) {
+        logger.warn('[Auth] Could not initialize WebSocket session:', error.code || 'session_error');
+        return rejectUpgrade(socket, '503 Service Unavailable');
     }
+    if (!session) return rejectUpgrade(socket, '401 Unauthorized');
+    if (!isWorld && !session.isOwner) return rejectUpgrade(socket, '403 Forbidden');
+
     request.authSession = session;
-    activeAuthenticatedSockets.set(socket, { userId: session.userId, token: session.token });
+    const sessionKey = desktopAuth.authManager.hashToken(session.token);
+    activeAuthenticatedSockets.set(socket, { userId: session.userId, sessionKey });
     socket.once('close', () => activeAuthenticatedSockets.delete(socket));
     
     // Route 1: Metaverse Multiplayer World WebSocket Gateway (12 Hz)
-    if (url.pathname === '/ws/world') {
+    if (isWorld) {
         realtimeGateway.handleUpgrade(request, socket, head);
         return;
     }
@@ -1629,12 +1669,6 @@ server.on('upgrade', (request, socket, head) => {
     // Route 1b: TeleTerm ADE Realtime Streaming Gateway
     if (url.pathname === '/ws/ade-stream') {
         adeGateway.handleUpgrade(request, socket, head);
-        return;
-    }
-
-    // Route 2: Private PTY Terminal Session
-    if (url.pathname !== '/ws') {
-        socket.destroy();
         return;
     }
 
@@ -1656,7 +1690,7 @@ wss.on('connection', (ws, req) => {
     // Gửi thông tin build và phiên bản để client tự động đồng bộ & reload khi có code mới
     ws.send(JSON.stringify({
         type: 'server_hello',
-        version: '4.0.0',
+        version: SERVER_VERSION,
         buildId: SERVER_BUILD_ID,
         timestamp: Date.now()
     }));
@@ -1869,7 +1903,7 @@ logger.on('log', (entry) => {
 });
 
 // Bắn sự kiện thay đổi session tới tất cả các client đang mở
-ptyManager.on('sessionUpdated', (session) => {
+ptyManager?.on('sessionUpdated', (session) => {
     const data = JSON.stringify({ type: 'session_updated', session });
     wss.clients.forEach(client => {
         if (client.readyState === WebSocket.OPEN) {
@@ -1878,7 +1912,7 @@ ptyManager.on('sessionUpdated', (session) => {
     });
 });
 
-ptyManager.on('sessionExited', (e) => {
+ptyManager?.on('sessionExited', (e) => {
     const data = JSON.stringify({ type: 'session_exited', ...e });
     wss.clients.forEach(client => {
         if (client.readyState === WebSocket.OPEN) {
@@ -1888,7 +1922,7 @@ ptyManager.on('sessionExited', (e) => {
 });
 
 // Zero-Leak Telemetry Analyzer: Phát hiện an toàn các mốc kiểm thử, build và git commit để thưởng EXP
-ptyManager.on('data', ({ id, data }) => {
+ptyManager?.on('data', ({ id, data }) => {
     try {
         const result = telemetryService.inspectOutput('host_dev', id, data);
         if (result && result.awarded > 0) {
@@ -1912,6 +1946,7 @@ ptyManager.on('data', ({ id, data }) => {
 // Owner-only, single-use device pairing QR with direct desktop entry.
 app.get('/qr', authMiddleware, async (req, res) => {
     const code = desktopAuth.authManager.createPairingCode(req.authSession);
+    if (!code) return res.status(403).json({ success: false, error: 'pairing_admin_only' });
     const baseUrl = process.env.TELETERM_PUBLIC_ORIGIN || tunnelManager.publicUrl || `http://${getLocalIp()}:${config.PORT}`;
     const pairingUrl = `${baseUrl.replace(/\/$/, '')}/#pair=${encodeURIComponent(code)}`;
     try {
@@ -1966,6 +2001,7 @@ h1 { margin: 0 0 8px; font-size: 22px; font-weight: 700; color: #ffffff; }
 
 app.get('/qr.svg', authMiddleware, async (req, res) => {
     const code = desktopAuth.authManager.createPairingCode(req.authSession);
+    if (!code) return res.status(403).json({ success: false, error: 'pairing_admin_only' });
     const baseUrl = process.env.TELETERM_PUBLIC_ORIGIN || tunnelManager.publicUrl || `http://${getLocalIp()}:${config.PORT}`;
     const pairingUrl = `${baseUrl.replace(/\/$/, '')}/#pair=${encodeURIComponent(code)}`;
     try {
@@ -2015,6 +2051,18 @@ function getLocalIp() {
 }
 
 function startServer() {
+    if (!hostToolsEnabled) {
+        return new Promise((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(config.PORT, config.HOST, () => {
+                server.off('error', reject);
+                const port = server.address().port;
+                const localUrl = `http://localhost:${port}`;
+                logger.info(`TeleTerm public game listening on port ${port}`);
+                resolve({ server, localUrl, lanUrl: null, publicUrl: process.env.TELETERM_PUBLIC_ORIGIN || null });
+            });
+        });
+    }
     return new Promise((resolve) => {
         // 1. Kích hoạt chế độ chống Windows Sleep 24/7
         powerManager.preventSleep();

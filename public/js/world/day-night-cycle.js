@@ -1,7 +1,7 @@
 import * as THREE from '/vendor/three/build/three.module.js';
 import { persistenceManager } from '../core/persistence-manager.js';
 import { spatialAudioZoneManager } from './spatial-audio-zone-manager.js';
-import { GhibliSkyDome } from './ghibli-sky-dome.js?v=43';
+import { GhibliSkyDome } from './ghibli-sky-dome.js?v=44';
 import { FireflySwarmSystem } from './firefly-swarm-system.js?v=43';
 
 /**
@@ -58,7 +58,7 @@ export class DayNightCycleSystem {
                 skyHorizon: new THREE.Color(0xff8f70),
                 sunColor: new THREE.Color(0xff9966),
                 ambientColor: new THREE.Color(0xffcca0),
-                groundColor: new THREE.Color(0x2dd4bf),
+                groundColor: new THREE.Color(0xb8a397),
                 lightIntensity: 1.1,
                 ambientIntensity: 0.6,
                 glow: 0.2
@@ -68,8 +68,8 @@ export class DayNightCycleSystem {
                 skyTop: new THREE.Color(0x1976d2),
                 skyHorizon: new THREE.Color(0xbbdefb),
                 sunColor: new THREE.Color(0xfffaed),
-                ambientColor: new THREE.Color(0x7dd3fc), // Argon spec: Daytime azure
-                groundColor: new THREE.Color(0x86efac),  // Argon spec: Vibrant grass green
+                ambientColor: new THREE.Color(0xe1edff),
+                groundColor: new THREE.Color(0xcfb095),
                 lightIntensity: 1.5,
                 ambientIntensity: 0.85,
                 glow: 0.0
@@ -79,8 +79,8 @@ export class DayNightCycleSystem {
                 skyTop: new THREE.Color(0x4a148c),
                 skyHorizon: new THREE.Color(0xff5722),
                 sunColor: new THREE.Color(0xff7043),
-                ambientColor: new THREE.Color(0xfb923c), // Argon spec: Sunset peach
-                groundColor: new THREE.Color(0x14b8a6),  // Argon spec: Muted teal
+                ambientColor: new THREE.Color(0xf5bc95),
+                groundColor: new THREE.Color(0x97848f),
                 lightIntensity: 1.0,
                 ambientIntensity: 0.55,
                 glow: 0.5
@@ -96,6 +96,11 @@ export class DayNightCycleSystem {
                 ambientIntensity: 0.35,
                 glow: 1.0
             }
+        };
+        this.sunDirection = new THREE.Vector3();
+        this.interpolatedPhase = {
+            skyTop: new THREE.Color(), skyHorizon: new THREE.Color(), sunColor: new THREE.Color(),
+            ambientColor: new THREE.Color(), groundColor: new THREE.Color(), lightIntensity: 0, ambientIntensity: 0, glow: 0
         };
 
         // Server Time-Sync State
@@ -158,7 +163,7 @@ export class DayNightCycleSystem {
         const colors = this._evaluatePhaseColors(t);
 
         // Milestone 3: Update Ghibli Sky Dome & Firefly Swarm
-        const sunDir = new THREE.Vector3(sunX, sunY, sunZ).normalize();
+        const sunDir = this.sunDirection.set(sunX, sunY, sunZ).normalize();
         if (this.ghibliSkyDome) {
             this.ghibliSkyDome.update(delta, sunDir, t, colors);
         }
@@ -240,18 +245,19 @@ export class DayNightCycleSystem {
     }
 
     _lerpPhases(from, mid, to, p) {
-        const top = from.skyTop.clone().lerp(mid.skyTop, p <= 0.5 ? p * 2 : 1).lerp(to.skyTop, p > 0.5 ? (p - 0.5) * 2 : 0);
-        const horiz = from.skyHorizon.clone().lerp(mid.skyHorizon, p <= 0.5 ? p * 2 : 1).lerp(to.skyHorizon, p > 0.5 ? (p - 0.5) * 2 : 0);
-        const sun = from.sunColor.clone().lerp(mid.sunColor, p <= 0.5 ? p * 2 : 1).lerp(to.sunColor, p > 0.5 ? (p - 0.5) * 2 : 0);
-        const amb = from.ambientColor.clone().lerp(mid.ambientColor, p <= 0.5 ? p * 2 : 1).lerp(to.ambientColor, p > 0.5 ? (p - 0.5) * 2 : 0);
-        const ground = (from.groundColor && mid.groundColor && to.groundColor)
-            ? from.groundColor.clone().lerp(mid.groundColor, p <= 0.5 ? p * 2 : 1).lerp(to.groundColor, p > 0.5 ? (p - 0.5) * 2 : 0)
-            : new THREE.Color(0x86efac);
-        const lightInt = THREE.MathUtils.lerp(from.lightIntensity, mid.lightIntensity, p <= 0.5 ? p * 2 : 1);
-        const ambInt = THREE.MathUtils.lerp(from.ambientIntensity, mid.ambientIntensity, p <= 0.5 ? p * 2 : 1);
-        const glow = THREE.MathUtils.lerp(from.glow, mid.glow, p <= 0.5 ? p * 2 : 1);
-
-        return { skyTop: top, skyHorizon: horiz, sunColor: sun, ambientColor: amb, groundColor: ground, lightIntensity: lightInt, ambientIntensity: ambInt, glow };
+        const start = p <= 0.5 ? from : mid;
+        const end = p <= 0.5 ? mid : to;
+        const t = p <= 0.5 ? p * 2 : (p - 0.5) * 2;
+        const phase = this.interpolatedPhase;
+        phase.skyTop.lerpColors(start.skyTop, end.skyTop, t);
+        phase.skyHorizon.lerpColors(start.skyHorizon, end.skyHorizon, t);
+        phase.sunColor.lerpColors(start.sunColor, end.sunColor, t);
+        phase.ambientColor.lerpColors(start.ambientColor, end.ambientColor, t);
+        phase.groundColor.lerpColors(start.groundColor, end.groundColor, t);
+        phase.lightIntensity = THREE.MathUtils.lerp(start.lightIntensity, end.lightIntensity, t);
+        phase.ambientIntensity = THREE.MathUtils.lerp(start.ambientIntensity, end.ambientIntensity, t);
+        phase.glow = THREE.MathUtils.lerp(start.glow, end.glow, t);
+        return phase;
     }
 
     /**

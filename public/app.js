@@ -4,21 +4,13 @@
  * Xterm.js ConPTY, Codex AI, Interactive Antigravity Web Chat, and Accounts/Quota Switcher.
  */
 
-import { OpenWorld3D } from './js/open-world-3d.js?v=48';
+import { OpenWorld3D } from './js/open-world-3d.js?v=64';
 import { NpcDialogueSystem } from './js/npc-dialogue-system.js';
-import { AntigravityWebChat } from './js/antigravity-web-chat.js';
-import { TerminalManager } from './js/terminal-manager.js';
-import { VietnameseInputDock } from './js/vietnamese-input.js';
-import { ThumbDeck } from './js/thumb-deck.js?v=34';
-import { HudWidgets } from './js/hud-widgets.js';
-import { AccountsQuotaManager } from './js/accounts-quota-manager.js';
-import { CodexDeck } from './js/codex-deck.js';
-import { ToolsDrawerManager } from './js/tools-drawer-manager.js';
+import { HudWidgets } from './js/hud-widgets.js?v=2';
 import { AutoUpdater } from './js/auto-updater.js';
-import { UniversalAgentDeck } from './js/universal-agent-deck.js';
 import { GraphicsSettingsManager } from './js/ui/graphics-settings-manager.js';
 import { universalSettingsModal } from './js/ui/universal-settings-modal.js';
-import { i18n } from './js/i18n.js';
+import { i18n } from './js/i18n.js?v=7';
 import { platformAdapter } from './js/platform/teleterm-platform.js';
 import { DesktopLauncher } from './js/launcher/desktop-launcher.js';
 import { themeManager } from './js/ui/theme-manager.js';
@@ -46,7 +38,8 @@ class TeleTermApp {
         this.isExploreMode = true; // default start in Open World Explore mode so user is immersed immediately
     }
 
-    init() {
+    async init() {
+        await this.detectHostTools();
         console.log('[TeleTerm 3D RPG] Initializing Open World 3D & Hologram Controller...');
         window.__teleTermApp = this;
         window.themeManager = this.themeManager;
@@ -82,6 +75,133 @@ class TeleTermApp {
             onSummonRequest: (action) => this.handleNpcSummonRequest(action)
         });
 
+        if (this.hostToolsEnabled) await this.initHostTools();
+        else this.hudWidgets = new HudWidgets(null, null);
+
+        // 9b. Initialize Graphics & Performance Settings Manager
+        try {
+            this.graphicsManager = new GraphicsSettingsManager({
+                onToast: (msg, type) => this.hudWidgets?.showToast(msg, type),
+                onApply: (settings) => {
+                    if (this.openWorld3D) {
+                        this.openWorld3D.applyGraphicsSettings(settings);
+                    }
+                }
+            });
+            window.graphicsManager = this.graphicsManager;
+            universalSettingsModal.init();
+        } catch (err) {
+            console.error('[TeleTerm Init] GraphicsSettingsManager warning:', err);
+        }
+
+        // Connect Mode & Summon controls
+        this.setupModeAndSummonControls();
+
+        // Connect thumb & nav buttons to Accounts & Quota modal
+        this.setupAccountButtons();
+
+        // 11. Wire up View Tabs (Terminal | Codex | Antigravity)
+        if (this.hostToolsEnabled) this.setupViewTabs();
+
+        // 12. Wire up Mobile Full Cyber Tools Drawer
+        this.setupMobileFullToolsDrawer();
+
+        // 13. Initialize Auto-Updater & Hot-Reload Engine (24/7 code watcher)
+        this.autoUpdater = new AutoUpdater({
+            onToast: (msg, type) => this.hudWidgets?.showToast(msg, type)
+        });
+
+        // Restore saved view & explore mode if reloaded via hot-update
+        const savedView = sessionStorage.getItem('teleterm_active_view');
+        const savedExplore = sessionStorage.getItem('teleterm_explore_mode');
+        if (this.hostToolsEnabled && savedView && savedView !== 'terminal') {
+            this.switchView(savedView);
+        }
+        if (this.hostToolsEnabled && savedExplore === 'false') {
+            this.setFocusMode(true);
+        } else {
+            this.setFocusMode(false);
+        }
+
+        console.log('[TeleTerm 3D RPG] System online with Open World 3D, 4 Anime NPCs, Antigravity Web Chat & Hologram Summoner!');
+
+        // 14. Initialize Official Desktop First Game Client Launcher
+        this.desktopLauncher = new DesktopLauncher();
+        window.desktopLauncher = this.desktopLauncher;
+
+        const btnOpenLauncher = document.getElementById('btn-open-launcher');
+        if (btnOpenLauncher) {
+            btnOpenLauncher.addEventListener('click', () => {
+                if (this.desktopLauncher) this.desktopLauncher.showLauncher();
+            });
+        }
+    }
+
+    async detectHostTools() {
+        this.hostToolsEnabled = false;
+        try {
+            const response = await fetch('/api/status', {
+                credentials: 'same-origin',
+                signal: AbortSignal.timeout(5000)
+            });
+            if (response.ok) {
+                const status = await response.json();
+                this.hostToolsEnabled = status.serverMode !== 'game';
+            }
+        } catch (error) {
+            console.warn('[TeleTerm] Could not read service mode:', error.message);
+        }
+        document.body.classList.toggle('game-only', !this.hostToolsEnabled);
+        if (!this.hostToolsEnabled) this.setupPrivateHostLink();
+    }
+
+    setupPrivateHostLink() {
+        const dialog = document.getElementById('private-host-dialog');
+        const form = document.getElementById('private-host-form');
+        const input = document.getElementById('private-host-url');
+        const error = document.getElementById('private-host-error');
+        if (!dialog || !form || !input || !error) return;
+        document.getElementById('btn-open-private-host')?.addEventListener('click', () => this.openPrivateHostLink());
+        document.getElementById('btn-close-private-host')?.addEventListener('click', () => dialog.close());
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            try {
+                const url = new URL(input.value.trim());
+                const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+                const pairingCode = new URLSearchParams(url.hash.slice(1)).get('pair');
+                if ((!localHttp && url.protocol !== 'https:') || url.username || url.password ||
+                    url.origin === location.origin || !pairingCode?.trim()) {
+                    throw new Error('Invalid pairing URL');
+                }
+                window.open(url.href, '_blank', 'noopener,noreferrer');
+                dialog.close();
+                form.reset();
+            } catch {
+                error.classList.remove('hidden');
+                input.focus();
+            }
+        });
+    }
+
+    openPrivateHostLink() {
+        const dialog = document.getElementById('private-host-dialog');
+        if (!dialog || dialog.open) return;
+        document.getElementById('private-host-error')?.classList.add('hidden');
+        this.openWorld3D?.clearPlayerInput();
+        dialog.showModal();
+    }
+
+    async initHostTools() {
+        const [{ AntigravityWebChat }, { TerminalManager }, { VietnameseInputDock }, { ThumbDeck }, { AccountsQuotaManager }, { CodexDeck }, { ToolsDrawerManager }, { UniversalAgentDeck }] = await Promise.all([
+            import('./js/antigravity-web-chat.js'),
+            import('./js/terminal-manager.js'),
+            import('./js/vietnamese-input.js'),
+            import('./js/thumb-deck.js?v=34'),
+            import('./js/accounts-quota-manager.js'),
+            import('./js/codex-deck.js'),
+            import('./js/tools-drawer-manager.js'),
+            import('./js/universal-agent-deck.js')
+        ]);
         // 3. Initialize Terminal Manager
         const terminalMount = document.getElementById('terminal-mount');
         this.terminalManager = new TerminalManager(terminalMount, {
@@ -112,9 +232,6 @@ class TeleTermApp {
 
         // 4. Initialize Vietnamese Input Dock
         this.vietInputDock = new VietnameseInputDock(this.terminalManager);
-
-        // 5. Initialize HUD Widgets & Telemetry Poller
-        this.hudWidgets = new HudWidgets(this.terminalManager, null);
 
         // 6. Initialize Accounts & Quota Manager
         this.accountsManager = new AccountsQuotaManager({
@@ -147,22 +264,6 @@ class TeleTermApp {
             onPulse: () => {}
         });
 
-        // 9b. Initialize Graphics & Performance Settings Manager
-        try {
-            this.graphicsManager = new GraphicsSettingsManager({
-                onToast: (msg, type) => this.hudWidgets?.showToast(msg, type),
-                onApply: (settings) => {
-                    if (this.openWorld3D) {
-                        this.openWorld3D.applyGraphicsSettings(settings);
-                    }
-                }
-            });
-            window.graphicsManager = this.graphicsManager;
-            universalSettingsModal.init();
-        } catch (err) {
-            console.error('[TeleTerm Init] GraphicsSettingsManager warning:', err);
-        }
-
         // 10. Initialize Tactile Thumb Deck
         this.thumbDeck = new ThumbDeck(
             this.terminalManager,
@@ -171,47 +272,6 @@ class TeleTermApp {
             () => this.toolsDrawer.open('control')
         );
 
-        // Connect Mode & Summon controls
-        this.setupModeAndSummonControls();
-
-        // Connect thumb & nav buttons to Accounts & Quota modal
-        this.setupAccountButtons();
-
-        // 11. Wire up View Tabs (Terminal | Codex | Antigravity)
-        this.setupViewTabs();
-
-        // 12. Wire up Mobile Full Cyber Tools Drawer
-        this.setupMobileFullToolsDrawer();
-
-        // 13. Initialize Auto-Updater & Hot-Reload Engine (24/7 code watcher)
-        this.autoUpdater = new AutoUpdater({
-            onToast: (msg, type) => this.hudWidgets?.showToast(msg, type)
-        });
-
-        // Restore saved view & explore mode if reloaded via hot-update
-        const savedView = sessionStorage.getItem('teleterm_active_view');
-        const savedExplore = sessionStorage.getItem('teleterm_explore_mode');
-        if (savedView && savedView !== 'terminal') {
-            this.switchView(savedView);
-        }
-        if (savedExplore === 'false') {
-            this.setFocusMode(true);
-        } else {
-            this.setFocusMode(false);
-        }
-
-        console.log('[TeleTerm 3D RPG] System online with Open World 3D, 4 Anime NPCs, Antigravity Web Chat & Hologram Summoner!');
-
-        // 14. Initialize Official Desktop First Game Client Launcher
-        this.desktopLauncher = new DesktopLauncher();
-        window.desktopLauncher = this.desktopLauncher;
-
-        const btnOpenLauncher = document.getElementById('btn-open-launcher');
-        if (btnOpenLauncher) {
-            btnOpenLauncher.addEventListener('click', () => {
-                if (this.desktopLauncher) this.desktopLauncher.showLauncher();
-            });
-        }
     }
 
     setupModeAndSummonControls() {
@@ -219,7 +279,6 @@ class TeleTermApp {
         const btnMobileMode = document.getElementById('btn-mobile-mode');
         const btnMobileThink = document.getElementById('btn-mobile-think');
         const btnMobileInteract = document.getElementById('btn-mobile-interact');
-        const interactPrompt = document.getElementById('world-interact-prompt');
 
         const toggleMode = () => this.toggleExploreFocusMode();
 
@@ -362,13 +421,13 @@ class TeleTermApp {
         // Update mobile interact button visibility based on proximity
         setInterval(() => {
             if (btnMobileInteract && this.openWorld3D) {
-                btnMobileInteract.classList.toggle('hidden', !this.openWorld3D.nearbyNpc);
+                btnMobileInteract.classList.toggle('hidden', !this.openWorld3D.activeInteractTarget);
             }
         }, 300);
 
         // Global Key Routing: Focus Mode vs Explore Mode (ConPTY vs 3D World)
         window.addEventListener('keydown', (e) => {
-            if (this.desktopLauncher && this.desktopLauncher.isLauncherVisible) return;
+            if (e.defaultPrevented || this.desktopLauncher?.isLauncherVisible) return;
 
             const target = e.target;
             const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
@@ -383,7 +442,7 @@ class TeleTermApp {
                     this.setFocusMode(false); // Return to 3D world
                 }
             } else if (e.key === '`' || e.key === '~') {
-                if (!isInput && !isChat) {
+                if (!isInput && !isChat && !this.openWorld3D?.getGameplayOverlay()) {
                     e.preventDefault();
                     this.toggleExploreFocusMode();
                 }
@@ -397,6 +456,7 @@ class TeleTermApp {
     }
 
     setFocusMode(isFocus) {
+        if (isFocus && !this.hostToolsEnabled) return this.openPrivateHostLink();
         this.isExploreMode = !isFocus;
         this.universalAgentDeck?.setPanelActive(!!isFocus && this.currentView === 'universal');
         if (!isFocus && this.isAdeOpen) {
@@ -490,7 +550,7 @@ class TeleTermApp {
             this.switchView('antigravity');
             this.setFocusMode(true);
         } else if (action === 'open_tools') {
-            this.toolsDrawer.open('control');
+            this.toolsDrawer?.open('control');
         }
     }
 
@@ -515,7 +575,8 @@ class TeleTermApp {
                 e.stopPropagation();
                 const legacyModal = document.getElementById('cyber-hub-modal');
                 if (legacyModal) legacyModal.classList.add('hidden');
-                this.toolsDrawer.open('control');
+                if (this.toolsDrawer) this.toolsDrawer.open('control');
+                else this.graphicsManager?.open();
             });
         }
 
@@ -658,6 +719,7 @@ class TeleTermApp {
     }
 
     openADEStudio() {
+        if (!this.hostToolsEnabled) return this.openPrivateHostLink();
         const vp = document.getElementById('ade-studio-viewport');
         const frame = document.getElementById('ade-studio-frame');
         if (!vp || !frame) return;
@@ -716,6 +778,7 @@ class TeleTermApp {
     }
 
     switchView(viewName) {
+        if (!this.hostToolsEnabled) return;
         if (this.isAdeOpen && viewName !== 'ade') {
             this.closeADEStudio(false);
         }
@@ -902,6 +965,9 @@ class TeleTermApp {
             closeDrawer();
 
             switch (action) {
+                case 'open-private-host':
+                    this.openPrivateHostLink();
+                    break;
                 case 'view-terminal':
                     this.switchView('terminal');
                     this.setFocusMode(true);
@@ -920,6 +986,10 @@ class TeleTermApp {
                     break;
                 case 'open-accounts':
                     if (this.accountsManager) this.accountsManager.open();
+                    break;
+                case 'trail-map':
+                    if (!window.openWorld3D?.isExploreMode) this.setFocusMode(false);
+                    window.openWorld3D?.trailGuide?.open();
                     break;
                 case 'toggle-mode':
                     this.toggleExploreFocusMode();
@@ -1016,11 +1086,14 @@ class TeleTermApp {
             tile.addEventListener('touchend', (e) => {
                 tile.classList.remove('active-touch');
                 if (!isTouchMoved) {
+                    // The drawer disappears immediately. Suppress the synthetic click
+                    // so it cannot select a destination or button under the finger.
+                    if (e.cancelable) e.preventDefault();
                     lastTouchTrigger = Date.now();
                     const action = tile.dataset.mobAction;
                     if (action) handleTileAction(action);
                 }
-            });
+            }, { passive: false });
 
             tile.addEventListener('click', (e) => {
                 e.stopPropagation();

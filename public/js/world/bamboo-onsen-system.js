@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { ONSEN_BRIDGE, ONSEN_POOL, getOnsenBridgeFloor } from './landmark-layout.js';
 
 /**
  * ARASHIYAMA ONSEN RETREAT SYSTEM (SUỐI NƯỚC NÓNG RỪNG TRÚC)
@@ -24,9 +25,9 @@ export class BambooOnsenSystem {
         this.onReward = options.onReward || null;
 
         // Spatial Center (Northwest serene bamboo clearing)
-        this.center = new THREE.Vector3(-36.0, 0, -38.0);
-        this.radiusX = 4.8;
-        this.radiusZ = 3.6;
+        this.center = new THREE.Vector3(ONSEN_POOL.x, 0, ONSEN_POOL.z);
+        this.radiusX = ONSEN_POOL.radiusX;
+        this.radiusZ = ONSEN_POOL.radiusZ;
         this.waterY = 0.5;
 
         // Scene Graph Groups
@@ -38,7 +39,7 @@ export class BambooOnsenSystem {
         this.steamParticles = null;
         this.steamPositions = null;
         this.steamLifes = null;
-        this.steamCount = 48;
+        this.steamCount = 32;
         this.floatingTray = null;
         this.lanternLights = [];
         this.rippleMesh = null;
@@ -55,12 +56,7 @@ export class BambooOnsenSystem {
     }
 
     build() {
-        // Derive elevation from terrain
-        const groundY = this.terrain && typeof this.terrain.getTerrainHeight === 'function'
-            ? this.terrain.getTerrainHeight(this.center.x, this.center.z)
-            : (this.terrain && typeof this.terrain.getHeightAt === 'function' ? this.terrain.getHeightAt(this.center.x, this.center.z) : 0.6);
-
-        this.waterY = Math.max(0.4, groundY - 0.22);
+        this.waterY = ONSEN_POOL.waterY;
         this.center.y = this.waterY;
 
         // 1. Build Volcanic River Stone Embankment (InstancedMesh)
@@ -106,14 +102,16 @@ export class BambooOnsenSystem {
         instancedStones.receiveShadow = true;
 
         const dummy = new THREE.Object3D();
+        let index = 0;
         for (let i = 0; i < stoneCount; i++) {
             const angle = (i / stoneCount) * Math.PI * 2;
+            if (Math.sin(angle) > 0.965 || Math.cos(angle) > 0.98) continue;
             const rx = this.radiusX + Math.sin(angle * 3.5) * 0.35;
             const rz = this.radiusZ + Math.cos(angle * 2.5) * 0.28;
 
             const px = this.center.x + Math.cos(angle) * rx;
             const pz = this.center.z + Math.sin(angle) * rz;
-            const py = this.waterY + 0.14 + (Math.sin(angle * 4.0) * 0.08);
+            const py = this.terrain.getTerrainHeight(px, pz) + 0.13 + Math.sin(angle * 4.0) * 0.06;
 
             dummy.position.set(px, py, pz);
             dummy.scale.set(
@@ -127,9 +125,10 @@ export class BambooOnsenSystem {
                 Math.cos(i * 1.5) * 0.3
             );
             dummy.updateMatrix();
-            instancedStones.setMatrixAt(i, dummy.matrix);
+            instancedStones.setMatrixAt(index++, dummy.matrix);
         }
 
+        instancedStones.count = index;
         instancedStones.instanceMatrix.needsUpdate = true;
         this.group.add(instancedStones);
     }
@@ -201,11 +200,11 @@ export class BambooOnsenSystem {
         const steamTex = new THREE.CanvasTexture(canvas);
         const steamMat = new THREE.PointsMaterial({
             map: steamTex,
-            size: 1.6,
+            size: 1.18,
             transparent: true,
-            opacity: 0.65,
+            opacity: 0.45,
             depthWrite: false,
-            blending: THREE.AdditiveBlending
+            blending: THREE.NormalBlending
         });
 
         this.steamParticles = new THREE.Points(pGeo, steamMat);
@@ -220,70 +219,50 @@ export class BambooOnsenSystem {
      * Arched vermillion pedestrian crossing over the hot spring outlet channel
      */
     buildDrumBridge() {
-        const bridgeGroup = new THREE.Group();
-        bridgeGroup.name = 'TaikoBashiDrumBridge';
-        bridgeGroup.position.set(this.center.x + 4.5, this.waterY - 0.1, this.center.z);
-
-        const vermillionMat = new THREE.MeshStandardMaterial({
-            color: 0xb91c1c, // Vermillion red
-            roughness: 0.42,
-            metalness: 0.12
-        });
-
-        const blackLacquerMat = new THREE.MeshStandardMaterial({
-            color: 0x171717,
-            roughness: 0.25,
-            metalness: 0.35
-        });
-
-        // Arched bridge deck using segments
-        const plankCount = 14;
-        const bridgeSpan = 4.2;
-        const dummy = new THREE.Object3D();
-        const plankGeo = new THREE.BoxGeometry(0.26, 0.08, 1.6);
-        const instancedPlanks = new THREE.InstancedMesh(plankGeo, vermillionMat, plankCount);
-        instancedPlanks.castShadow = false;
-        instancedPlanks.receiveShadow = true;
-
-        for (let i = 0; i < plankCount; i++) {
-            const t = (i / (plankCount - 1)) - 0.5; // -0.5 to 0.5
-            const px = t * bridgeSpan;
-            const arch = Math.cos(t * Math.PI) * 0.42; // Arched crown
-            const py = arch + 0.12;
-
-            dummy.position.set(px, py, 0);
-            dummy.rotation.set(0, 0, -t * 0.45);
-            dummy.updateMatrix();
-            instancedPlanks.setMatrixAt(i, dummy.matrix);
+        const { x, z, span, width } = ONSEN_BRIDGE;
+        const group = new THREE.Group();
+        group.name = 'TaikoBashiDrumBridge';
+        group.position.set(x, 0, z);
+        const wood = new THREE.MeshStandardMaterial({ color: 0xa24632, roughness: 0.84 });
+        const lacquer = new THREE.MeshStandardMaterial({ color: 0x463432, roughness: 0.74 });
+        const count = 16;
+        const length = span / count;
+        const planks = new THREE.InstancedMesh(new THREE.BoxGeometry(length - 0.005, 0.08, width), wood, count);
+        planks.name = 'OnsenBridgeDeck';
+        planks.receiveShadow = true;
+        const pose = new THREE.Object3D();
+        const floor = px => getOnsenBridgeFloor(this.terrain, x + px);
+        for (let i = 0; i < count; i++) {
+            const px = (i + 0.5) * length - span / 2;
+            const slope = Math.atan2(floor(px + length / 2) - floor(px - length / 2), length);
+            pose.position.set(px, floor(px) - 0.04 * Math.cos(slope), 0);
+            pose.rotation.z = slope;
+            pose.updateMatrix();
+            planks.setMatrixAt(i, pose.matrix);
         }
-        instancedPlanks.instanceMatrix.needsUpdate = true;
-        bridgeGroup.add(instancedPlanks);
-
-        // Handrails
-        const railGeo = new THREE.CylinderGeometry(0.04, 0.04, bridgeSpan + 0.2, 8);
-        railGeo.rotateZ(Math.PI / 2);
-
-        const railNorth = new THREE.Mesh(railGeo, blackLacquerMat);
-        railNorth.position.set(0, 0.72, 0.75);
-        bridgeGroup.add(railNorth);
-
-        const railSouth = new THREE.Mesh(railGeo, blackLacquerMat);
-        railSouth.position.set(0, 0.72, -0.75);
-        bridgeGroup.add(railSouth);
-
-        // Rail Posts
-        const postGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.75, 8);
-        for (let side of [-0.75, 0.75]) {
-            for (let px of [-1.8, -0.6, 0.6, 1.8]) {
-                const post = new THREE.Mesh(postGeo, vermillionMat);
-                const t = px / bridgeSpan;
-                const arch = Math.cos(t * Math.PI) * 0.42;
-                post.position.set(px, arch + 0.38, side);
-                bridgeGroup.add(post);
+        group.add(planks);
+        for (const side of [-width / 2 + 0.07, width / 2 - 0.07]) {
+            const points = [];
+            for (let i = 0; i <= 8; i++) {
+                const px = (i / 8 - 0.5) * span;
+                const y = floor(px);
+                points.push(new THREE.Vector3(px, y + 0.65, side));
+                if (i % 2 === 0) {
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.66, 0.075), lacquer);
+                    post.position.set(px, y + 0.32, side);
+                    group.add(post);
+                }
+                if (i === 0 || i === 4 || i === 8) {
+                    const bed = Math.min(y - 0.12, this.terrain.getTerrainHeight(x + px, z + side) - 0.12);
+                    const support = new THREE.Mesh(new THREE.BoxGeometry(0.14, y - bed, 0.14), lacquer);
+                    support.position.set(px, (y + bed) / 2, side);
+                    group.add(support);
+                }
             }
+            const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, 0.039, 8, false), lacquer);
+            group.add(rail);
         }
-
-        this.group.add(bridgeGroup);
+        this.group.add(group);
     }
 
     /**
@@ -413,7 +392,7 @@ export class BambooOnsenSystem {
      * 7. Avatar Soaking Water Ripples (Concentric ring)
      */
     buildSoakingRipples() {
-        const ringGeo = new THREE.RingGeometry(0.3, 0.7, 32);
+        const ringGeo = new THREE.RingGeometry(0.55, 0.60, 40);
         ringGeo.rotateX(-Math.PI / 2);
 
         const ringMat = new THREE.MeshBasicMaterial({
@@ -434,11 +413,7 @@ export class BambooOnsenSystem {
      * Proximity prompt for interaction
      */
     getNearbyPrompt(playerPos) {
-        if (!playerPos) return null;
-
-        const dx = playerPos.x - this.center.x;
-        const dz = playerPos.z - this.center.z;
-        const distToCenter = Math.sqrt(dx * dx + dz * dz);
+        if (!playerPos || !this.isWithinPool(playerPos, 1.2)) return null;
 
         const i18n = window.TeleTermI18n;
         const isVi = i18n && i18n.getLanguage() === 'vi';
@@ -450,15 +425,16 @@ export class BambooOnsenSystem {
             };
         }
 
-        // Within hot spring pool radius + 1.2m margin
-        if (distToCenter <= this.radiusX + 1.2) {
-            return {
-                text: isVi ? '[E] Ngâm mình thư giãn (Suối Nước Nóng)' : '[E] Soak & Relax in Hot Spring',
-                action: () => this.toggleSoaking(playerPos)
-            };
-        }
+        return {
+            text: isVi ? '[E] Ngâm mình thư giãn (Suối Nước Nóng)' : '[E] Soak & Relax in Hot Spring',
+            action: () => this.toggleSoaking(playerPos)
+        };
+    }
 
-        return null;
+    isWithinPool(playerPos, margin) {
+        const x = (playerPos.x - this.center.x) / (this.radiusX + margin);
+        const z = (playerPos.z - this.center.z) / (this.radiusZ + margin);
+        return x * x + z * z <= 1;
     }
 
     /**
@@ -479,6 +455,10 @@ export class BambooOnsenSystem {
 
             if (this.onToast) this.onToast(toastMsg, 'info');
             this.soakTotalSeconds = 0;
+            if (playerPos) {
+                playerPos.x = this.center.x;
+                playerPos.z = ONSEN_POOL.exitZ;
+            }
         } else {
             // Enter soaking
             this.isPlayerSoaking = true;
@@ -493,7 +473,7 @@ export class BambooOnsenSystem {
 
             if (this.rippleMesh) {
                 this.rippleMesh.position.set(this.center.x - 0.8, this.waterY + 0.02, this.center.z + 0.5);
-                this.rippleMesh.material.opacity = 0.75;
+                this.rippleMesh.material.opacity = 0.32;
             }
 
             const toastMsg = isVi
@@ -566,6 +546,9 @@ export class BambooOnsenSystem {
         });
 
         // 5. Soaking Player Zen Focus Loop & Ripples
+        if (this.isPlayerSoaking && playerPos && !this.isWithinPool(playerPos, 0.35)) {
+            this.toggleSoaking(playerPos);
+        }
         if (this.isPlayerSoaking) {
             this.soakTimer += delta;
             this.soakTotalSeconds += delta;
@@ -574,7 +557,7 @@ export class BambooOnsenSystem {
             if (this.rippleMesh) {
                 const scale = 1.0 + (this.soakTimer % 2.5) * 0.6;
                 this.rippleMesh.scale.set(scale, scale, scale);
-                this.rippleMesh.material.opacity = Math.max(0.0, 0.75 - (this.soakTimer % 2.5) * 0.3);
+                this.rippleMesh.material.opacity = Math.max(0.0, 0.32 - (this.soakTimer % 2.5) * 0.128);
             }
 
             // Award Zen Focus Dev Coins every 30 seconds

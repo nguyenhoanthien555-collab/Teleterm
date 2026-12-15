@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { npcNavSystem } from './npc-navigation-system.js';
+import { CHERRY_GROVE_BENCH } from '../world/hub-layout.js';
+import { MAPLE_PONDSIDE } from '../world/landmark-layout.js';
 
 /**
  * NPC LIFE SYSTEM & SCHEDULE CONTROLLER
@@ -111,7 +113,7 @@ export const NPC_SCHEDULES = {
                 activity: 'walking',
                 anim: 'Walk',
                 statusText: '*walking to hill cherry grove*',
-                targetPos: { x: 25.0, z: -15.5 },
+                targetPos: CHERRY_GROVE_BENCH,
                 duration: 16.0
             },
             {
@@ -119,14 +121,14 @@ export const NPC_SCHEDULES = {
                 anim: 'SitRelaxed',
                 statusText: '*vibing under cherry blossoms*',
                 anchorId: 'cherry_grove_bench',
-                targetPos: { x: 25.0, z: -15.5 },
+                targetPos: CHERRY_GROVE_BENCH,
                 duration: 25.0
             },
             {
                 activity: 'walking',
                 anim: 'Walk',
                 statusText: '*walking to autumn maple valley*',
-                targetPos: { x: 37.0, z: -23.5 },
+                targetPos: MAPLE_PONDSIDE.bench,
                 duration: 18.0
             },
             {
@@ -134,7 +136,7 @@ export const NPC_SCHEDULES = {
                 anim: 'SitLookingAtView',
                 statusText: '*sketching autumn maples & stream*',
                 anchorId: 'maple_stream_bench_1',
-                targetPos: { x: 37.0, z: -23.5 },
+                targetPos: MAPLE_PONDSIDE.bench,
                 duration: 28.0
             },
             {
@@ -357,6 +359,8 @@ export class NpcLifeAgent {
     constructor(npcGroup, retargeter, scheduleDef, terrainSystem, interactionManager, overheadUi = null) {
         this.group = npcGroup;
         this.retargeter = retargeter;
+        this.animationTravel = 0;
+        this.sampleFloor = (x, z) => this.terrain.getTerrainHeight(x, z);
         this.def = scheduleDef;
         this.terrain = terrainSystem;
         this.interactionManager = interactionManager;
@@ -414,8 +418,9 @@ export class NpcLifeAgent {
 
         const curX = this.group.position.x;
         const curZ = this.group.position.z;
-        const targetX = step.targetPos.x;
-        const targetZ = step.targetPos.z;
+        const target = this.interactionManager?.getAnchor(step.anchorId)?.position || step.targetPos;
+        const targetX = target.x;
+        const targetZ = target.z;
         const dist = Math.hypot(targetX - curX, targetZ - curZ);
 
         if (dist > 0.4) {
@@ -590,6 +595,7 @@ export class NpcLifeAgent {
 
                 this.group.position.x = nextX;
                 this.group.position.z = nextZ;
+                this.animationTravel += Math.hypot(nextX - curX, nextZ - curZ);
 
                 // Turn character smoothly towards walking direction with shortest-arc slerp
                 const targetRotY = Math.atan2(dirX, dirZ);
@@ -599,24 +605,21 @@ export class NpcLifeAgent {
                 this.group.rotation.y += diffRotY * Math.min(1.0, delta * 8.0);
 
                 // Update height on terrain or bridge
-                let ny;
-                if (nav && nav.isOnBridge(this.group.position.x, this.group.position.z)) {
-                    const spanLen = nav.bridgeSouthZ - nav.bridgeNorthZ;
-                    const t = Math.max(0, Math.min(1, (this.group.position.z - nav.bridgeNorthZ) / spanLen));
-                    ny = Math.sin(t * Math.PI) * 0.68 + 0.24;
-                } else if (this.terrain) {
-                    ny = this.terrain.getTerrainHeight(this.group.position.x, this.group.position.z);
-                } else {
-                    ny = 0;
-                }
-                this.group.position.y = ny;
+                this.group.position.y = this.terrain?.getTerrainHeight(nextX, nextZ) ?? 0;
 
                 // Update retargeter with walk locomotion according to LOD rate
                 if (shouldUpdateAnim) {
-                    this.retargeter.update(animStepDelta, true, false, lodOptions);
+                    const travelDistance = this.animationTravel;
+                    const moveSpeed = travelDistance / Math.max(animStepDelta, 0.001);
+                    this.retargeter.update(animStepDelta, moveSpeed > 0.05, false, {
+                        ...lodOptions, moveSpeed, travelDistance,
+                        groundHeight: physicsWeight > 0.45 ? this.sampleFloor : undefined
+                    });
+                    this.animationTravel = 0;
                     this.animAccumulator = 0;
                 }
             } else {
+                this.animationTravel = 0;
                 // Check if more waypoints exist in path
                 this.currentWaypointIdx++;
                 if (this.pathWaypoints && this.currentWaypointIdx < this.pathWaypoints.length) {

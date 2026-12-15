@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <!-- CSS -->
-    <link rel="stylesheet" href="/style.css?v=37">
+    <link rel="stylesheet" href="/style.css?v=40">
     <link rel="stylesheet" href="/css/desktop-launcher.css?v=37">
     <script type="module" src="/js/ui/teleterm-icons.js?v=26"></script>
 </head>
@@ -91,7 +91,7 @@
     <!-- 3. Launch Loader Overlay -->
     <div id="launcher-launch-loader" class="launcher-launch-loader hidden">
         <div class="launch-loader-text" id="launch-loader-title">WAKING THE VALLEY</div>
-        <div class="launch-loader-sub" id="launch-loader-sub">Connecting to ConPTY Gateway...</div>
+        <div class="launch-loader-sub" id="launch-loader-sub">Connecting to the world…</div>
         <div class="launch-progress-track">
             <div class="launch-progress-bar" id="launch-progress-bar" style="width: 20%;"></div>
         </div>
@@ -106,6 +106,17 @@
                 <h2 class="modal-title login-modal-title">TELETERM</h2>
                 <p class="modal-subtitle login-modal-subtitle">Welcome back. Your developer world is waiting.</p>
             </div>
+
+            <div class="guest-auth-box">
+                <input id="input-guest-username" class="guest-name-input" type="text" maxlength="32" placeholder="Nhập tên nhân vật (mặc định: Traveler)" autocomplete="nickname">
+                <button id="btn-login-guest" type="button" class="btn-guest-play">
+                    <span>Play as Guest</span>
+                    <span aria-hidden="true">→</span>
+                </button>
+            </div>
+            <div id="login-auth-error" class="auth-error-msg" aria-live="polite"></div>
+
+            <div class="auth-divider"><span>or sign in with</span></div>
 
             <div class="auth-btn-stack login-modal-actions">
                 <button id="btn-login-google" class="btn-auth-provider btn-oauth-provider btn-provider-google">
@@ -259,7 +270,7 @@
         });
 
         // 4. Standalone Launcher Script Logic
-        import('/js/launcher/standalone-launcher.js').then(({ initStandaloneLauncher }) => {
+        import('/js/launcher/standalone-launcher.js?v=2').then(({ initStandaloneLauncher }) => {
             initStandaloneLauncher();
         });
     </script>

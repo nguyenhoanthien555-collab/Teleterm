@@ -218,19 +218,9 @@ export class EmoteWheel {
         const name = emote.name[lang] || emote.name.en;
 
         // Drive avatar animation
-        if (window.openWorld3D?.retargeter) {
-            const ret = window.openWorld3D.retargeter;
-            if (typeof ret.setAnimation === 'function') {
-                ret.setAnimation(emote.anim);
-                // Return to idle after a few seconds unless it's meditation
-                if (emote.anim !== 'Thinking' && emote.anim !== 'Meditate') {
-                    setTimeout(() => {
-                        if (ret.getAnimation() === emote.anim) {
-                            ret.setAnimation('Idle');
-                        }
-                    }, 4200);
-                }
-            }
+        if (!window.openWorld3D?.playPlayerEmote(emote.anim)) {
+            this.close();
+            return;
         }
 
         // Show player action feedback

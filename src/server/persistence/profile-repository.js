@@ -1,65 +1,156 @@
 const fs = require('fs');
 const path = require('path');
+const { randomUUID } = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const logger = require('../logger');
 
 const dataDir = process.env.TELETERM_USER_DATA_PATH || path.join(__dirname, '../../../');
 const DB_PATH = path.join(dataDir, '.dev_metaverse_profiles.json');
 
+function writeAtomically(file, contents) {
+    const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    let descriptor;
+    try {
+        descriptor = fs.openSync(temp, 'wx', 0o600);
+        fs.writeFileSync(descriptor, contents, 'utf8');
+        fs.fsyncSync(descriptor);
+        fs.closeSync(descriptor);
+        descriptor = undefined;
+        fs.renameSync(temp, file);
+    } finally {
+        if (descriptor !== undefined) fs.closeSync(descriptor);
+        try { fs.unlinkSync(temp); } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
+    }
+}
+
+function readFile(file) {
+    try {
+        return fs.readFileSync(file, 'utf8');
+    } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+function readProfiles(contents) {
+    const data = JSON.parse(contents);
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        Object.entries(data).some(([id, profile]) => !profile || typeof profile !== 'object' || profile.id !== id)) {
+        throw new Error('Invalid profile store format');
+    }
+    return new Map(Object.entries(data));
+}
+
 class ProfileRepository {
-    constructor() {
+    constructor(filePath = DB_PATH) {
+        this.filePath = filePath;
+        this.backupPath = `${filePath}.bak`;
         this.cache = new Map();
+        this.pending = null;
         this.init();
     }
 
     init() {
         try {
-            if (fs.existsSync(DB_PATH)) {
-                const raw = fs.readFileSync(DB_PATH, 'utf8');
-                const data = JSON.parse(raw);
-                if (data && typeof data === 'object') {
-                    for (const [key, val] of Object.entries(data)) {
-                        this.cache.set(key, val);
-                    }
+            this.diskContents = readFile(this.filePath);
+            if (this.diskContents !== null) {
+                try {
+                    this.cache = readProfiles(this.diskContents);
+                    this.committedContents = this.diskContents;
+                    this.available = true;
+                    return;
+                } catch (error) {
+                    logger.warn('[ProfileRepository] Primary profile store needs recovery:', error.message);
                 }
-            } else {
-                this.persist();
             }
-        } catch (err) {
-            logger.error('[ProfileRepository] Failed to read database, creating fresh cache:', err.message);
+            const backup = readFile(this.backupPath);
+            if (backup !== null) {
+                this.cache = readProfiles(backup);
+                this.committedContents = backup;
+                this.available = true;
+                this.commit(this.cache);
+                logger.warn('[ProfileRepository] Recovered profiles from the last committed backup.');
+                return;
+            }
+            if (this.diskContents !== null) throw new Error('No valid profile backup is available');
+            this.cache = new Map();
+            this.committedContents = null;
+            this.available = true;
+        } catch (error) {
+            this.available = false;
+            logger.error('[ProfileRepository] Profile store unavailable:', error.message);
         }
     }
 
-    persist() {
+    storeError(cause) {
+        const error = new Error('Profile store unavailable', { cause });
+        error.code = 'profile_store_unavailable';
+        return error;
+    }
+
+    isReady() {
+        return this.available;
+    }
+
+    commit(profiles) {
+        if (!this.available) throw this.storeError();
         try {
-            if (!fs.existsSync(dataDir)) {
-                fs.mkdirSync(dataDir, { recursive: true });
+            const directory = path.dirname(this.filePath);
+            fs.mkdirSync(directory, { recursive: true });
+            if (readFile(this.filePath) !== this.diskContents) {
+                throw new Error('Profile store changed outside the active process');
             }
-            const obj = {};
-            for (const [key, val] of this.cache.entries()) {
-                obj[key] = val;
+            const contents = JSON.stringify(Object.fromEntries(profiles), null, 2);
+            if (this.committedContents !== null) writeAtomically(this.backupPath, this.committedContents);
+            writeAtomically(this.filePath, contents);
+            if (process.platform !== 'win32') {
+                const descriptor = fs.openSync(directory, 'r');
+                try { fs.fsyncSync(descriptor); } finally { fs.closeSync(descriptor); }
             }
-            fs.writeFileSync(DB_PATH, JSON.stringify(obj, null, 2), 'utf8');
-            return true;
-        } catch (err) {
-            logger.error('[ProfileRepository] Failed to write database:', err.message);
-            return false;
+            this.diskContents = contents;
+            this.committedContents = contents;
+            this.cache = profiles;
+        } catch (error) {
+            logger.error('[ProfileRepository] Failed to commit profiles:', error.message);
+            throw this.storeError(error);
         }
+    }
+
+    transaction(operation) {
+        if (this.pending) return operation();
+        const pending = { profiles: new Map(this.cache), dirty: false, callbacks: [] };
+        this.pending = pending;
+        let result;
+        try {
+            result = operation();
+            if (result?.then) throw new TypeError('Profile transactions must complete synchronously');
+            if (pending.dirty) this.commit(pending.profiles);
+        } finally {
+            this.pending = null;
+        }
+        for (const callback of pending.callbacks) {
+            try { callback(); } catch (error) {
+                logger.error('[ProfileRepository] Post-commit callback failed:', error.message);
+            }
+        }
+        return result;
+    }
+
+    afterCommit(callback) {
+        if (this.pending) this.pending.callbacks.push(callback);
+        else callback();
     }
 
     get(userId) {
-        if (!userId) return null;
-        if (!this.cache.has(userId) && fs.existsSync(DB_PATH)) {
-            this.init();
-        }
-        return this.cache.get(userId) || null;
+        const profile = (this.pending?.profiles || this.cache).get(userId);
+        return profile ? structuredClone(profile) : null;
     }
 
     getOrCreate(userId, fallbackInfo = {}) {
         if (!userId) return null;
-        if (!this.cache.has(userId) && fs.existsSync(DB_PATH)) {
-            this.init();
-        }
-        let profile = this.cache.get(userId);
+        let profile = this.get(userId);
         if (!profile) {
             profile = {
                 id: userId,
@@ -92,8 +183,7 @@ class ProfileRepository {
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString()
             };
-            this.cache.set(userId, profile);
-            this.persist();
+            this.save(profile);
         }
         if (!profile.inventory) {
             profile.inventory = [null, null, null, null, null, null, null, null, null];
@@ -108,21 +198,30 @@ class ProfileRepository {
     }
 
     save(profile) {
-        if (!profile || !profile.id) return;
-        profile.updatedAt = new Date().toISOString();
-        this.cache.set(profile.id, profile);
-        this.persist();
+        if (!profile?.id) return;
+        return this.transaction(() => {
+            const previous = this.pending.profiles.get(profile.id);
+            const revision = previous?.inventoryRevision ?? 0;
+            const inventoryChanged = previous && (!isDeepStrictEqual(previous.inventory, profile.inventory) ||
+                !isDeepStrictEqual(previous.equippedItem, profile.equippedItem));
+            profile.inventoryRevision = revision + (inventoryChanged ? 1 : 0);
+            profile.updatedAt = new Date().toISOString();
+            this.pending.profiles.set(profile.id, structuredClone(profile));
+            this.pending.dirty = true;
+        });
     }
 
     delete(userId) {
-        if (!userId || !this.cache.has(userId)) return false;
-        const profile = this.cache.get(userId);
-        this.cache.delete(userId);
-        if (!this.persist()) {
-            this.cache.set(userId, profile);
+        try {
+            return this.transaction(() => {
+                const removed = this.pending.profiles.delete(userId);
+                if (removed) this.pending.dirty = true;
+                return removed;
+            });
+        } catch (error) {
+            if (error.code !== 'profile_store_unavailable') throw error;
             return false;
         }
-        return true;
     }
 
     claimLegacyProfile(legacyId, accountId, provider) {
@@ -132,7 +231,7 @@ class ProfileRepository {
         if (!legacy || legacy.verifiedAccount || !account?.verifiedAccount) return { success: false, error: 'profile_claim_not_available' };
         const accountHasProgress = (account.totalXp || 0) > 0 || (account.level || 1) > 1 ||
             (Array.isArray(account.achievements) && account.achievements.some(item => item !== 'first_steps')) ||
-            (Array.isArray(account.inventory) && account.inventory.some(Boolean));
+            (Array.isArray(account.inventory) && account.inventory.some(item => item && item.id !== 'item_bamboo_rod'));
         if (accountHasProgress) return { success: false, error: 'target_profile_has_progress' };
         const transferableFields = [
             'username', 'displayName', 'avatarUrl', 'presetId', 'customColors', 'customModelUrl',
@@ -141,6 +240,7 @@ class ProfileRepository {
         ];
         const claimed = { ...account };
         for (const field of transferableFields) if (legacy[field] !== undefined) claimed[field] = legacy[field];
+        claimed.starterRodGranted = Boolean(claimed.inventory?.some(item => item?.id === 'item_bamboo_rod'));
         const safeName = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30) : '';
         claimed.displayName = safeName(claimed.displayName) || account.displayName;
         claimed.username = safeName(claimed.username) || claimed.displayName;
@@ -155,21 +255,24 @@ class ProfileRepository {
         claimed.verifiedAccount = true;
         claimed.authProvider = provider;
         claimed.updatedAt = new Date().toISOString();
-        this.cache.set(accountId, claimed);
-        this.cache.delete(legacyId);
-        if (!this.persist()) {
-            this.cache.set(accountId, account);
-            this.cache.set(legacyId, legacy);
+        try {
+            this.transaction(() => {
+                this.save(claimed);
+                this.pending.profiles.delete(legacyId);
+            });
+        } catch (error) {
+            if (error.code !== 'profile_store_unavailable') throw error;
             return { success: false, error: 'profile_store_unavailable' };
         }
         return { success: true, profile: claimed };
     }
 
     getAllTopPlayers(limit = 10) {
-        const all = Array.from(this.cache.values());
+        const all = Array.from((this.pending?.profiles || this.cache).values());
         all.sort((a, b) => (b.totalXp || 0) - (a.totalXp || 0));
-        return all.slice(0, limit);
+        return structuredClone(all.slice(0, limit));
     }
 }
 
 module.exports = new ProfileRepository();
+module.exports.ProfileRepository = ProfileRepository;

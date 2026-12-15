@@ -24,6 +24,7 @@ export class LivingNpcScheduleManager {
 
         // Active umbrella meshes per NPC: npcId -> THREE.Group
         this.umbrellas = new Map();
+        this.umbrellaGrip = new THREE.Vector3();
 
         // Stagger delays to eliminate CPU frame spikes
         this.npcStaggers = new Map(); // npcId -> remainingDelaySec
@@ -73,7 +74,7 @@ export class LivingNpcScheduleManager {
             }
 
             // Weather reaction (Cyber Umbrella in rain)
-            this._updateWeatherReactivity(id, npc.group, weatherType);
+            this._updateWeatherReactivity(id, npc.group, npc.retargeter, weatherType);
 
             // Phase transition
             if (newPhase !== this.currentTimePhase) {
@@ -92,23 +93,20 @@ export class LivingNpcScheduleManager {
         return 'night';
     }
 
-    _updateWeatherReactivity(id, group, weatherType) {
-        const isRaining = weatherType === 'neon_rain';
-        const hasUmbrella = this.umbrellas.has(id);
-
-        if (isRaining && !hasUmbrella && group) {
-            // Create holographic umbrella
-            const umbrellaGroup = this._createCyberUmbrella();
-            group.add(umbrellaGroup);
-            umbrellaGroup.position.set(0.2, 1.6, 0.1);
-            this.umbrellas.set(id, umbrellaGroup);
-        } else if (!isRaining && hasUmbrella) {
-            const umbrellaGroup = this.umbrellas.get(id);
-            if (umbrellaGroup && umbrellaGroup.parent) {
-                umbrellaGroup.parent.remove(umbrellaGroup);
-            }
-            this.umbrellas.delete(id);
+    _updateWeatherReactivity(id, group, retargeter, weatherType) {
+        const hand = retargeter?.mappedBones.RightHand;
+        if (!hand) return;
+        const holding = weatherType === 'neon_rain' && !/Typing|Coffee|Reading|Dance|Meditate/.test(retargeter.currentAnim);
+        retargeter.holdingUmbrella = holding;
+        let umbrella = this.umbrellas.get(id);
+        if (holding && !umbrella) {
+            umbrella = this._createCyberUmbrella();
+            group.add(umbrella);
+            this.umbrellas.set(id, umbrella);
         }
+        if (!umbrella) return;
+        umbrella.visible = holding;
+        if (holding) umbrella.position.copy(group.worldToLocal(hand.getWorldPosition(this.umbrellaGrip)));
     }
 
     _createCyberUmbrella() {
@@ -118,24 +116,21 @@ export class LivingNpcScheduleManager {
         const canopyGeom = new THREE.ConeGeometry(0.65, 0.22, 6, 1, true);
         const canopyMat = new THREE.MeshStandardMaterial({
             color: 0xda7756,
-            emissive: 0xc56545,
-            emissiveIntensity: 0.25,
-            roughness: 0.2,
+            roughness: 0.78,
             metalness: 0.1,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.92,
             side: THREE.DoubleSide
         });
         const canopy = new THREE.Mesh(canopyGeom, canopyMat);
-        canopy.rotation.x = Math.PI;
-        canopy.position.y = 0.45;
+        canopy.position.y = 0.89;
         group.add(canopy);
 
         // Shaft & Handle
-        const shaftGeom = new THREE.CylinderGeometry(0.012, 0.012, 0.6, 8);
+        const shaftGeom = new THREE.CylinderGeometry(0.012, 0.012, 0.98, 8);
         const shaftMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8 });
         const shaft = new THREE.Mesh(shaftGeom, shaftMat);
-        shaft.position.y = 0.2;
+        shaft.position.y = 0.40;
         group.add(shaft);
 
         return group;

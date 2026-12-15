@@ -570,6 +570,9 @@ export class PlayerInventory {
         this.draggedSlotIndex = null;
         this.selectedSwapSlot = null; // Click-to-swap source slot index
         this.teleCoins = 120;
+        this.inventoryRevision = null;
+        this.inventoryEpoch = 0;
+        this.inventoryWriteQueue = Promise.resolve();
 
         this.titleBannerTimer = null;
         this.init();
@@ -628,59 +631,29 @@ export class PlayerInventory {
 
     bindKeyboardShortcuts() {
         window.addEventListener('keydown', (e) => {
-            // Suppress inventory shortcuts whenever launcher is visible
-            if (typeof window !== 'undefined' && window.desktopLauncher?.isLauncherVisible) {
-                return;
-            }
-
-            // Ignore when typing in an input, textarea, terminal or chat
-            const active = document.activeElement;
-            if (active && (
-                active.tagName === 'INPUT' ||
-                active.tagName === 'TEXTAREA' ||
-                active.isContentEditable ||
-                active.closest('.xterm') ||
-                active.closest('#mmo-chat-container')
-            )) {
-                return;
-            }
-
-            // Keys '1' through '9' select hotbar slots directly (Section 6)
-            const num = parseInt(e.key, 10);
-            if (!isNaN(num) && num >= 1 && num <= 9) {
-                e.preventDefault();
-                this.selectSlot(num - 1);
-                return;
-            }
-
-            // Key 'I' toggles Full Player Inventory modal (Section 8)
-            if (e.key === 'i' || e.key === 'I') {
-                e.preventDefault();
-                this.toggleInventory();
-                return;
-            }
-
-            // Key 'E' is the primary world interaction key; only toggle inventory if no interaction target/prompt is active
-            if (e.key === 'e' || e.key === 'E') {
-                const promptEl = document.getElementById('world-interact-prompt');
-                const isPromptVisible = promptEl && !promptEl.classList.contains('hidden') && promptEl.style.display !== 'none';
-                const hasInteractionTarget = !!(
-                    (window.openWorld3D && (window.openWorld3D.activeInteractTarget || window.openWorld3D.isSeated || window.openWorld3D.isDialogueActive)) ||
-                    isPromptVisible ||
-                    (window.visualNovelDialogueModal && window.visualNovelDialogueModal.isOpen) ||
-                    (window.openWorld3D?.terminalKiosk && window.openWorld3D.terminalKiosk.isKioskActive)
-                );
-                if (!hasInteractionTarget) {
-                    e.preventDefault();
-                    this.toggleInventory();
-                    return;
-                }
-            }
-
-            // Escape closes inventory
-            if (e.key === 'Escape' && this.isInventoryOpen) {
+            if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.code === 'Escape' && this.isInventoryOpen) {
                 e.preventDefault();
                 this.closeInventory();
+                return;
+            }
+
+            const world = window.openWorld3D;
+            if (window.desktopLauncher?.isLauncherVisible || (world && !world.canControlPlayer())) return;
+            const overlay = world?.getGameplayOverlay();
+            if (overlay && overlay.id !== 'modal-player-inventory') return;
+
+            const active = document.activeElement;
+            if (active?.isContentEditable || active?.closest('input, textarea, select, .xterm, #mmo-chat-container')) {
+                return;
+            }
+
+            if (e.code === 'KeyI') {
+                e.preventDefault();
+                this.toggleInventory();
+            } else if (!this.isInventoryOpen && /^[1-9]$/.test(e.key)) {
+                e.preventDefault();
+                this.selectSlot(Number(e.key) - 1);
             }
         });
     }
@@ -691,20 +664,7 @@ export class PlayerInventory {
             if (res.ok) {
                 const data = await res.json();
                 if (data.success && Array.isArray(data.inventory)) {
-                    this.slots = data.inventory.slice(0, 36);
-                    while (this.slots.length < 36) this.slots.push(null);
-                    
-                    if (data.equippedItem) {
-                        const idx = this.slots.slice(0, 9).findIndex(s => s && s.id === data.equippedItem.id);
-                        if (idx !== -1) {
-                            this.equippedSlot = idx;
-                            this.selectedSlot = idx;
-                            if (window.openWorld3D) {
-                                window.openWorld3D.equipHandheldItem(this.slots[idx]);
-                            }
-                        }
-                    }
-                    this.renderHotbar();
+                    this.applyServerInventory(data);
                     return;
                 }
             }
@@ -712,6 +672,7 @@ export class PlayerInventory {
             // Network fallback
         }
 
+        if (this.inventoryRevision !== null) return;
         try {
             const saved = localStorage.getItem('teleterm_player_inventory');
             if (saved) {
@@ -735,22 +696,54 @@ export class PlayerInventory {
         this.renderHotbar();
     }
 
-    async saveInventory() {
-        try {
-            localStorage.setItem('teleterm_player_inventory', JSON.stringify(this.slots));
-        } catch (e) {}
+    applyServerInventory(snapshot) {
+        if (!Array.isArray(snapshot?.inventory)) return;
+        const revision = snapshot.inventoryRevision;
+        if (Number.isInteger(revision) && this.inventoryRevision !== null && revision < this.inventoryRevision) return;
+        if (Number.isInteger(revision)) this.inventoryRevision = revision;
+        this.inventoryEpoch++;
+        const oldItem = this.slots[this.equippedSlot];
+        this.slots = Array.from({ length: 36 }, (_, index) => snapshot.inventory[index] || null);
+        const equippedItem = snapshot.equippedItem;
+        const savedIndex = equippedItem?.slotIndex;
+        const equippedSlot = savedIndex >= 0 && savedIndex < 9 && this.slots[savedIndex]?.id === equippedItem.id
+            ? savedIndex : this.slots.slice(0, 9).findIndex(item => item && item.id === equippedItem?.id);
+        this.equippedSlot = equippedSlot === -1 ? null : equippedSlot;
+        if (this.equippedSlot !== null) this.selectedSlot = this.equippedSlot;
+        const heldItem = this.slots[this.equippedSlot];
+        if (heldItem && heldItem.id !== oldItem?.id) window.openWorld3D?.equipHandheldItem(heldItem);
+        if (!heldItem && oldItem) window.openWorld3D?.unequipHandheldItem();
+        if (typeof snapshot.teleCoins === "number") this.setTeleCoins(snapshot.teleCoins);
+        this.renderHotbar();
+        if (this.isInventoryOpen) this.renderInventoryModal();
+    }
 
-        try {
-            const equippedItem = this.equippedSlot !== null ? this.slots[this.equippedSlot] : null;
-            await fetch('/api/dev/inventory', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    inventory: this.slots,
-                    equippedItem
-                })
-            });
-        } catch (e) {}
+    saveInventory() {
+        const equipped = this.slots[this.equippedSlot];
+        if (this.inventoryRevision === null) {
+            try { localStorage.setItem('teleterm_player_inventory', JSON.stringify(this.slots)); } catch (error) {}
+            return this.inventoryWriteQueue;
+        }
+        const inventory = this.slots.slice();
+        const equippedItem = equipped ? { id: equipped.id, slotIndex: this.equippedSlot } : null;
+        const epoch = this.inventoryEpoch;
+        this.inventoryWriteQueue = this.inventoryWriteQueue.then(async () => {
+            if (epoch !== this.inventoryEpoch) return;
+            try {
+                const response = await fetch('/api/dev/inventory', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ inventory, equippedItem, inventoryRevision: this.inventoryRevision })
+                });
+                const snapshot = await response.json();
+                if (epoch !== this.inventoryEpoch) return;
+                if (snapshot.success) this.inventoryRevision = snapshot.inventoryRevision;
+                else if (snapshot.inventory) this.applyServerInventory(snapshot);
+            } catch (error) {
+                if (epoch === this.inventoryEpoch) await this.loadInventory();
+            }
+        });
+        return this.inventoryWriteQueue;
     }
 
     selectSlot(slotIndex) {
@@ -816,6 +809,7 @@ export class PlayerInventory {
         if (window.openWorld3D) {
             window.openWorld3D.equipHandheldItem(item);
         }
+        window.dispatchEvent(new CustomEvent('teleterm:hotbar-select', { detail: { item } }));
 
         this.saveInventory();
     }
@@ -846,19 +840,7 @@ export class PlayerInventory {
     }
 
     useEquippedItem() {
-        if (this.equippedSlot === null) return;
-        const item = this.slots[this.equippedSlot];
-        if (!item) return;
-        if (window.openWorld3D) {
-            if (typeof window.openWorld3D.startDrinkingHold === 'function') {
-                window.openWorld3D.startDrinkingHold();
-                setTimeout(() => {
-                    if (typeof window.openWorld3D.stopDrinkingHold === 'function') {
-                        window.openWorld3D.stopDrinkingHold();
-                    }
-                }, 1400);
-            }
-        }
+        return window.openWorld3D?.useEquippedDrink() ?? false;
     }
 
     addItem(itemDef) {
@@ -886,7 +868,8 @@ export class PlayerInventory {
     removeItem(slotIndex) {
         if (slotIndex < 0 || slotIndex >= 36) return;
         if (this.equippedSlot === slotIndex) {
-            this.unequip();
+            this.equippedSlot = null;
+            window.openWorld3D?.unequipHandheldItem();
         }
         this.slots[slotIndex] = null;
         this.renderHotbar();

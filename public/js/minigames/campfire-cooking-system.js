@@ -17,6 +17,7 @@ export class CampfireCookingSystem {
         this.selectedSlotIndex = null;
         this.selectedFishItem = null;
         this.cookStartTime = 0;
+        this.cookOperationId = null;
         this.targetDurationSec = 16.0;
         this.perfectMinSec = 4.0;
         this.perfectMaxSec = 12.0;
@@ -318,7 +319,7 @@ export class CampfireCookingSystem {
         const rawFishSlots = [];
 
         slots.forEach((item, idx) => {
-            if (item && (item.type === 'raw_fish' || item.id.includes('fish') || item.id.includes('koi') || item.id.includes('salmon') || item.id.includes('bass') || item.id.includes('eel') || item.id.includes('crab') || item.id.includes('ayu'))) {
+            if (item && (item.type === 'raw_fish' || ['fish_koi', 'fish_salmon', 'fish_bass', 'fish_ayu'].includes(item.id))) {
                 rawFishSlots.push({ item, slotIndex: idx });
             }
         });
@@ -384,8 +385,9 @@ export class CampfireCookingSystem {
         this.gaugePanel?.classList.remove('hidden');
 
         // Send cook_start to server
-        if (window.multiplayerClient && typeof window.multiplayerClient.sendCookStart === 'function') {
-            window.multiplayerClient.sendCookStart(this.selectedSlotIndex);
+        if (Number.isInteger(window.playerInventory?.inventoryRevision)) {
+            this.cookOperationId = window.multiplayerClient?.sendCookStart(this.selectedSlotIndex) || null;
+            if (!this.cookOperationId) this.handleServerCookError({ message: 'Reconnect to start roasting fish.' });
         } else {
             // Local fallback simulation
             this.handleServerCookStart({
@@ -396,13 +398,15 @@ export class CampfireCookingSystem {
     }
 
     handleServerCookStart(packet) {
+        if (!this.isOpen || (packet.operationId && packet.operationId !== this.cookOperationId)) return;
         this.isCooking = true;
-        this.cookStartTime = packet.startTime || Date.now();
+        this.cookStartTime = Date.now() - Math.max(0, (packet.serverTime || Date.now()) - packet.startTime);
         this.startSizzleAudio();
         this.startGaugeLoop();
     }
 
     handleServerCookError(packet) {
+        if (packet.operationId && packet.operationId !== this.cookOperationId) return;
         this.stopSizzleAudio();
         this.isCooking = false;
         const msg = packet.message || packet.error || 'Cooking error';
@@ -469,8 +473,10 @@ export class CampfireCookingSystem {
         }
 
         // Send cook_finish to server
-        if (window.multiplayerClient && typeof window.multiplayerClient.sendCookFinish === 'function') {
-            window.multiplayerClient.sendCookFinish();
+        if (this.cookOperationId) {
+            if (!window.multiplayerClient?.sendCookFinish(this.cookOperationId)) {
+                this.handleServerCookError({ message: 'Connection lost. Your fish is still in inventory.' });
+            }
         } else {
             // Local fallback simulation
             const elapsed = (Date.now() - this.cookStartTime) / 1000;
@@ -508,6 +514,15 @@ export class CampfireCookingSystem {
                 };
                 xp = 5;
             }
+            if (outcome !== 'RAW' && window.playerInventory?.slots[this.selectedSlotIndex] === this.selectedFishItem) {
+                const inventory = window.playerInventory;
+                inventory.slots[this.selectedSlotIndex] = { ...item, slotIndex: this.selectedSlotIndex };
+                if (inventory.equippedSlot === this.selectedSlotIndex) inventory.unequip();
+                inventory.renderHotbar();
+                if (inventory.isInventoryOpen) inventory.renderInventoryModal();
+                inventory.saveInventory();
+                window.openWorld3D?.addXp(xp, 'Campfire Roasting');
+            }
             this.handleServerCookFinish({
                 outcome,
                 elapsedSec: elapsed,
@@ -519,6 +534,8 @@ export class CampfireCookingSystem {
     }
 
     handleServerCookFinish(packet) {
+        if (!this.isOpen || (packet.operationId && packet.operationId !== this.cookOperationId)) return;
+        this.cookOperationId = null;
         this.isCooking = false;
         this.stopSizzleAudio();
         if (this.animFrameId) {
@@ -585,6 +602,8 @@ export class CampfireCookingSystem {
     }
 
     close() {
+        if (this.cookOperationId) window.multiplayerClient?.sendCookCancel(this.cookOperationId);
+        this.cookOperationId = null;
         this.stopSizzleAudio();
         if (this.animFrameId) {
             cancelAnimationFrame(this.animFrameId);

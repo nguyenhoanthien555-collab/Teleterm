@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { MAPLE_PONDSIDE, ZEN_SANCTUARY } from './landmark-layout.js';
 
 /**
  * TELETERM 3D — SHARED POMODORO ZEN GARDEN & GROUP SYNCHRONIZED BUFFS
@@ -14,10 +15,10 @@ import * as THREE from '/vendor/three/build/three.module.js';
  */
 
 export class ZenGardenPomodoroSystem {
-    constructor(scene) {
+    constructor(scene, groundY = 0.8) {
         this.scene = scene;
-        this.center = new THREE.Vector3(36.0, 0.8, -24.5);
-        this.radius = 15.0;
+        this.center = new THREE.Vector3(ZEN_SANCTUARY.x, groundY, ZEN_SANCTUARY.z);
+        this.radius = ZEN_SANCTUARY.radius;
 
         this.state = 'IDLE'; // 'IDLE' | 'FOCUS_ACTIVE' | 'BREAK_ACTIVE'
         this.endsAt = 0;
@@ -54,13 +55,15 @@ export class ZenGardenPomodoroSystem {
 
     buildSanctuaryProp() {
         const group = new THREE.Group();
-        group.position.copy(this.center);
+        group.position.set(MAPLE_PONDSIDE.bowl.x, this.center.y, MAPLE_PONDSIDE.bowl.z);
 
         // 1. Dark Cedar Meditation Table / Altar
-        const tableGeo = new THREE.BoxGeometry(1.6, 0.55, 0.9);
+        const tableGeo = new THREE.BoxGeometry(1.6, 0.72, 0.9);
         const tableMat = new THREE.MeshStandardMaterial({ color: 0x271911, roughness: 0.82 });
         const table = new THREE.Mesh(tableGeo, tableMat);
-        table.position.y = 0.275;
+        table.position.y = 0.19;
+        table.castShadow = true;
+        table.receiveShadow = true;
         group.add(table);
 
         // 2. Silk Meditation Cushion (Zafu)

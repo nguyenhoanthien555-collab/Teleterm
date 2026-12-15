@@ -152,24 +152,21 @@ export class WorldRegionSystem {
      * Determines which region contains the given 3D coordinates (x, z)
      */
     getRegionAt(x, z) {
-        for (const key in this.regions) {
-            const reg = this.regions[key];
-            const b = reg.bounds;
-            if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) {
-                return reg;
-            }
-        }
-        // Fallback distance calculation to closest region
         let closest = this.regions.developer_hub;
+        let hasContainingRegion = false;
         let minDistSq = Infinity;
         for (const key in this.regions) {
             const reg = this.regions[key];
+            const b = reg.bounds;
+            const contains = x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+            if (hasContainingRegion && !contains) continue;
             const dx = x - reg.center.x;
             const dz = z - reg.center.z;
             const distSq = dx * dx + dz * dz;
-            if (distSq < minDistSq) {
+            if ((contains && !hasContainingRegion) || distSq < minDistSq) {
                 minDistSq = distSq;
                 closest = reg;
+                hasContainingRegion = contains;
             }
         }
         return closest;

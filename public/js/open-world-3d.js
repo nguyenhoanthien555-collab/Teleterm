@@ -18,70 +18,107 @@
  * - Dynamic Weather, 24-hr Lighting Cycle & Procedural Ambient Nature Audio
  */
 
+import { TrailGuide } from './ui/trail-guide.js';
 import * as THREE from '/vendor/three/build/three.module.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
-import { WorldComposition } from './world/world-composition.js?v=36';
-import { WorldCollisionSystem } from './world/world-collision-system.js?v=36';
+import { WorldComposition } from './world/world-composition.js?v=45';
+import { WorldCollisionSystem } from './world/world-collision-system.js?v=38';
+import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
 import { OverheadUiSystem } from './ui/overhead-ui-system.js?v=36';
 import { FootstepAudioSystem } from './world/footstep-audio-system.js?v=36';
-import { SurfaceDetector } from './world/surface-detector.js?v=36';
+import { FootfallEffects } from './world/footfall-effects.js';
+import { SurfaceDetector } from './world/surface-detector.js?v=37';
 import { HumanoidContract } from './animation/humanoid-contract.js?v=36';
-import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=39';
-import { InteractionManager } from './interaction/interaction-manager.js?v=36';
-import { NpcLifeSystem } from './npc/npc-life-system.js?v=39';
+import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=46';
+import { DEFAULT_AVATAR_PRESET, applyAvatarPalette, applyAvatarPreset, normalizeAvatarPreset } from './animation/avatar-styling.js?v=2';
+import { InteractionManager } from './interaction/interaction-manager.js?v=38';
+import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.js?v=4';
+import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
-import { GRIP_PROFILES } from './inventory/player-inventory.js';
+import { GRIP_PROFILES } from './inventory/player-inventory.js?v=27';
 import { InWorldHologramSystem } from './ui/inworld-hologram-system.js?v=37';
 import { worldContext } from './world/world-context.js?v=36';
-import { QuestManager } from './quest/quest-manager.js';
+import { QuestManager } from './quest/quest-manager.js?v=5';
 import { QuestTrackerHud } from './ui/quest-tracker-hud.js';
-import { NoticeBoardModal } from './ui/notice-board-modal.js';
-import { EmoteWheel } from './ui/emote-wheel.js';
+import { NoticeBoardModal } from './ui/notice-board-modal.js?v=4';
+import { EmoteWheel } from './ui/emote-wheel.js?v=2';
 import { MinimapRadarSystem } from './ui/minimap-radar-system.js?v=38';
-import { PhotoModeSystem } from './camera/photo-mode-system.js?v=38';
+import { PhotoModeSystem } from './camera/photo-mode-system.js?v=39';
 import { themeManager } from './ui/theme-manager.js';
 import { spatialAudioZoneManager } from './world/spatial-audio-zone-manager.js';
 import { DynamicWeatherSpatialSystem } from './world/dynamic-weather-spatial-system.js';
 import { visualNovelDialogueModal } from './ui/visual-novel-dialogue-modal.js';
 import { persistenceManager } from './core/persistence-manager.js';
 import { dynamicQualityScaler } from './core/dynamic-quality-scaler.js';
-import { DayNightCycleSystem } from './world/day-night-cycle.js';
+import { DayNightCycleSystem } from './world/day-night-cycle.js?v=2';
 import { GroupEmoteSyncManager } from './animation/group-emote-sync.js';
 import { LivingNpcScheduleManager } from './npc/living-npc-schedule.js';
 import { photoStudioModal } from './ui/photo-studio-modal.js';
-import { DiegeticTerminalKiosk } from './world/diegetic-terminal-kiosk.js';
-import { TimeOfDayQuestManager } from './quest/time-of-day-quest-manager.js';
+import { DiegeticTerminalKiosk } from './world/diegetic-terminal-kiosk.js?v=3';
+import { TimeOfDayQuestManager } from './quest/time-of-day-quest-manager.js?v=2';
 import { XpShopModal } from './ui/xp-shop-modal.js';
 import { InworldPhotoBillboard } from './world/inworld-photo-billboard.js';
-import { ZenFishingSystem } from './minigames/zen-fishing-system.js?v=40';
-import { FishDexModal } from './minigames/fish-dex-modal.js?v=40';
+import { ZenFishingSystem } from './minigames/zen-fishing-system.js?v=41';
+import { FishDexModal } from './minigames/fish-dex-modal.js?v=41';
 import { ThermalGovernor } from './core/thermal-governor.js?v=47';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-// Zero-Allocation Module Scratchpad (Argon Task #3)
-const _interactionCandidates = [];
-const _interactionCandidatePool = [];
-function getCandidateSlot(idx) {
-    if (!_interactionCandidatePool[idx]) {
-        _interactionCandidatePool[idx] = {
-            type: '',
-            data: null,
-            dist: 0,
-            posX: 0,
-            posY: 0,
-            posZ: 0,
-            icon: '',
-            actionText: '',
-            action: null
-        };
-    }
-    return _interactionCandidatePool[idx];
+const interactionCandidates = [];
+const interactionCandidatePool = [];
+function addInteractionCandidate(type, data, distance, position, height, icon, actionText) {
+    const index = interactionCandidates.length;
+    const candidate = interactionCandidatePool[index] ??= {};
+    candidate.type = type;
+    candidate.key = type + ':' + (data?.id ?? data?.uuid ?? '');
+    candidate.data = data;
+    candidate.dist = distance;
+    candidate.posX = position.x;
+    candidate.posY = height;
+    candidate.posZ = position.z;
+    candidate.icon = icon;
+    candidate.actionText = actionText;
+    interactionCandidates.push(candidate);
 }
-const _tempCheckPos = new THREE.Vector3();
+
 const _tempPromptPos = new THREE.Vector3();
-const _tempToTarget = new THREE.Vector3();
-const _tempCamDir = new THREE.Vector3();
 const _tempProj = new THREE.Vector3();
+const _tempFootContact = new THREE.Vector3();
+const anchorPrompts = {
+    seat: ['chair', 'prompt_sit', 'Sit', 0.95],
+    cafe_stool: ['coffee', 'prompt_bar_stool', 'Sit at Bar', 1.0],
+    coding_desk: ['terminal', 'prompt_coding_desk', 'Sit at Coding Desk', 1.0],
+    vending_machine: ['coffee', 'prompt_buy_drink', 'Buy Drink', 1.2],
+    terminal_kiosk: ['terminal', 'prompt_terminal', 'Terminal', 1.35],
+    bicycle: ['bell', 'prompt_ring_bell', 'Ring Bell', 0.95],
+    trail_sign: ['compass', 'trail_map', 'Valley guide', 1.5],
+    notice_board: ['file-text', 'prompt_notice_board', 'Read Notice Board', 1.25],
+    telescope: ['compass', 'anchor_alpine_telescope', 'Look through telescope', 1.25],
+    party_boombox: ['music', 'prompt_boombox', 'Use Boombox', 0.85],
+    cooking_hearth: ['flame', 'prompt_cook', 'Cook at the Campfire', 0.85],
+    pomodoro_sanctuary: ['clock', 'prompt_pomodoro', 'Start Pomodoro', 0.95],
+    pet_companion: ['sparkles', 'prompt_pet', 'Interact with Pet', 1.05]
+};
+const movementKeys = {
+    KeyW: 'forward', ArrowUp: 'forward',
+    KeyS: 'backward', ArrowDown: 'backward',
+    KeyA: 'left', ArrowLeft: 'left',
+    KeyD: 'right', ArrowRight: 'right',
+    ShiftLeft: 'sprint', ShiftRight: 'sprint'
+};
+const gameplayOverlaySelector = [
+    '.cyber-modal-overlay', '.vn-overlay', '.anime-dialogue-overlay',
+    '.radial-emote-overlay', '.mobile-tools-drawer-overlay', '#photo-studio-modal',
+    '#modal-fish-dex', '#modal-campfire-cooking', '#modal-zen-pomodoro',
+    '#modal-boombox-controls', '#desk-decor-modal', '#modal-pet-companion', '#xp-shop-modal',
+    '#trail-atlas[open]', '#private-host-dialog[open]', '#telescope-view'
+].map(selector => `${selector}:not(.hidden):not([hidden]):not([style*="display: none"])`).join(',');
+const isTextInput = element => !!(element?.isContentEditable || element?.closest?.('input, textarea, select, .xterm'));
+const EMOTE_DURATION = {
+    Wave: 2.4, Bow: 1.8, VibeDance: 4.8, Dance: 4.8, Celebrate: 3.0,
+    DrinkCan: 2.4, Coffee: 2.4, Stretch: 3.6, Chatting: 3.3,
+    Meditate: Infinity, Zen: Infinity, Thinking: Infinity, PhotoPose: Infinity, Reading: Infinity, Vibing: Infinity
+};
 import { PerformanceManager } from './world/performance-manager.js';
 
 export class OpenWorld3D {
@@ -98,6 +135,7 @@ export class OpenWorld3D {
         this.camera = null;
         this.renderer = null;
         this.lastFrameTime = performance.now();
+        this.renderFrame = () => this.animate();
         this.worldStartTime = performance.now();
         this.isRenderingPaused = typeof window !== 'undefined' && !!window.desktopLauncher?.isLauncherVisible;
 
@@ -128,8 +166,8 @@ export class OpenWorld3D {
         this.developerPresence = null;
 
         // Camera: Spacious third-person anime perspective (expanded FOV to eliminate cramped/claustrophobic feel)
-        this.cameraRotation = { yaw: -0.18, pitch: 0.06 };
-        this.targetCameraRotation = { yaw: -0.18, pitch: 0.06 };
+        this.cameraRotation = { yaw: -0.57, pitch: 0.06 };
+        this.targetCameraRotation = { yaw: -0.57, pitch: 0.06 };
         this.cameraDistance = 5.4;
         this.targetCameraDistance = 5.4;
         this.mouseSensitivity = 0.005;
@@ -153,6 +191,19 @@ export class OpenWorld3D {
             jump: false
         };
         this.joystickVector = { x: 0, y: 0 };
+        this.pressedMovementKeys = new Set();
+        this.locomotion = new PlayerLocomotion();
+        this.samplePlayerGround = (x, z) => this.getTerrainHeight(x, z);
+        this.cameraFollowY = null;
+        this.cameraFocus = new THREE.Vector3();
+        this.cameraSweep = new THREE.Vector3();
+        this.cameraLiftedSweep = new THREE.Vector3();
+        this.cameraShoulderSweep = new THREE.Vector3();
+        this.cameraSightline = new THREE.Raycaster();
+        this.cameraHits = [];
+        this.playerEmote = null;
+        this.mobileEmotesButton = document.getElementById('btn-mobile-emotes');
+        this.cancelActionButton = document.getElementById('btn-mobile-stop-action');
 
         // Biomechanical Aerial & Jump Kinematics State (Argon Master Continuous Kinematics)
         this.verticalVelocity = 0;
@@ -163,14 +214,13 @@ export class OpenWorld3D {
         this.coyoteTimer = 0;
         this.jumpConsumed = false;
         this.landingSpringTime = 999;
-        this.landingImpactIntensity = 0;
-        this.landingSquashFactor = 0;
-        this.playerAngularVel = 0;
+        this.jumpWasHeld = false;
 
         // Entities
         this.npcs = [];
         this.interactPromptEl = document.getElementById('world-interact-prompt');
         this.activeInteractTarget = null;
+        this.interactTargetKey = null;
 
         this.init();
     }
@@ -232,22 +282,14 @@ export class OpenWorld3D {
             alpha: false,
             powerPreference: 'high-performance'
         });
+        this.renderer.info.autoReset = false;
         this.renderer.setSize(width, height, false);
         this.renderer.setPixelRatio(initialGfx.dpr || (isMobileDevice ? 1.0 : 1.25));
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = initialGfx.shaderMode === 'enhanced' ? 1.28 : 1.22;
 
-        if (initialGfx.shadowQuality === 'off') {
-            this.renderer.shadowMap.enabled = false;
-        } else {
-            this.renderer.shadowMap.enabled = true;
-            const sSize = parseInt(initialGfx.shadowQuality, 10) || 512;
-            if (sSize >= 1024) {
-                this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-            } else {
-                this.renderer.shadowMap.type = THREE.PCFShadowMap;
-            }
-        }
+        this.renderer.shadowMap.enabled = initialGfx.shadowQuality !== 'off';
+        this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
         // Soft camera-facing anime fill light to illuminate character & face gently without glare
         this.avatarFrontLight = new THREE.DirectionalLight(0xfff8f0, 0.20);
@@ -258,6 +300,17 @@ export class OpenWorld3D {
 
         this.worldComposition = new WorldComposition(this.scene);
         this.worldComposition.buildAll();
+        this.cameraObstacles = [
+            ...(this.worldComposition.mountains.cragsGroup?.children ?? []),
+            ...this.scene.children.filter(object => /^(TreeTrunks|SakuraCanopies|CedarCanopies)$/.test(object.name))
+        ];
+        this.worldComposition.toriiWarp.group.traverse(obj => {
+            if (obj.isMesh && !obj.material.transparent) this.cameraObstacles.push(obj);
+        });
+        const maple = this.worldComposition.mapleForest;
+        this.mapleCameraObstacles = [maple.trunkMesh, maple.tier1Mesh, maple.tier2Mesh, maple.tier3Mesh, maple.tier4Mesh].filter(Boolean);
+        const pine = this.worldComposition.pineForest;
+        this.pineCameraObstacles = [pine.trunkMesh, pine.crownTier1Mesh, pine.crownTier2Mesh, pine.boulderMesh].filter(Boolean);
         this.wildlife = this.worldComposition.wildlife;
         this.toriiWarp = this.worldComposition.toriiWarp;
 
@@ -268,7 +321,7 @@ export class OpenWorld3D {
         this.initPostProcessing();
 
         // 2c. World Collision & Walkable Elevation System
-        this.collisionSystem = new WorldCollisionSystem(this.worldComposition.terrain);
+        this.collisionSystem = new WorldCollisionSystem(this.worldComposition.terrain, this.worldComposition);
 
         // 2d. Overhead Screen-Space UI System (Clamped, Distance Scaled, View-Cone Culled)
         this.overheadUi = new OverheadUiSystem(this.scene, this.camera);
@@ -278,6 +331,7 @@ export class OpenWorld3D {
 
         // 3. Audio & Ground Surface Detection Engine
         this.footstepAudio = new FootstepAudioSystem();
+        this.footfallEffects = new FootfallEffects(this.scene);
         this.surfaceDetector = new SurfaceDetector(this.worldComposition);
         this.worldComposition.surfaceDetector = this.surfaceDetector;
         this.worldComposition.collision = this.collisionSystem;
@@ -292,6 +346,7 @@ export class OpenWorld3D {
 
         // 3b. In-World 3D Holographic Windows & Cyber Projection System
         this.inworldHologram = new InWorldHologramSystem(this.scene);
+        this.inworldHologram.setEnabled(window.universalSettingsStore?.get('gameui', 'inworldHolograms') ?? true);
         window.inworldHologramSystem = this.inworldHologram;
 
         // 3c. Tactical Mini-Map HUD Radar System (Removed per user directive)
@@ -364,11 +419,12 @@ export class OpenWorld3D {
         window.livingNpcScheduleManager = this.livingNpcSchedule;
 
         // 3m. Diegetic Terminal Kiosk (Interactive 3D screen at Hub with 3D keystroke audio)
-        this.diegeticKiosk = new DiegeticTerminalKiosk(this.scene, this.camera);
+        this.diegeticKiosk = new DiegeticTerminalKiosk(this.scene, this.camera,
+            this.worldComposition.landmarks.terminalCanvasStreamer.texture);
         window.diegeticTerminalKiosk = this.diegeticKiosk;
 
         // 3n. Time-of-Day Quest Controller
-        this.timeOfDayQuestManager = new TimeOfDayQuestManager(this.dayNightCycle, persistenceManager);
+        this.timeOfDayQuestManager = new TimeOfDayQuestManager(this.dayNightCycle);
         window.timeOfDayQuestManager = this.timeOfDayQuestManager;
 
         // 3o. Cyberpunk XP Reward Shop Modal (Hotkey [K])
@@ -376,7 +432,7 @@ export class OpenWorld3D {
         window.xpShopModal = this.xpShopModal;
 
         // 3p. In-World Photo Billboard & Multiplayer Showcase
-        this.photoBillboard = new InworldPhotoBillboard(this.scene, this.terrain);
+        this.photoBillboard = new InworldPhotoBillboard(this.scene, this.worldComposition.terrain);
         window.inworldPhotoBillboard = this.photoBillboard;
 
         // 3q. Zen Fishing Minigame & Fish Dex Modal (Sprint 2.2)
@@ -444,10 +500,13 @@ export class OpenWorld3D {
 
         // Register Developer Hub Notice Board Anchor & Prop
         this.initNoticeBoardProp();
+        this.trailGuide = new TrailGuide(this);
 
         // Milestone 4: Shared Pomodoro Zen Garden Focus Sanctuary
+        const { x: zenX, z: zenZ } = MAPLE_PONDSIDE.bowl;
+        const zenY = this.getTerrainHeight(zenX, zenZ);
         if (window.ZenGardenPomodoroSystem) {
-            this.zenGardenPomodoro = new window.ZenGardenPomodoroSystem(this.scene);
+            this.zenGardenPomodoro = new window.ZenGardenPomodoroSystem(this.scene, zenY);
         } else if (window.zenGardenPomodoro) {
             this.zenGardenPomodoro = window.zenGardenPomodoro;
         }
@@ -458,7 +517,7 @@ export class OpenWorld3D {
                 category: 'pomodoro_sanctuary',
                 labelKey: 'anchor_pomodoro_sanctuary',
                 label: 'Zen Pomodoro Focus 🧘',
-                position: { x: 36.0, y: 0.9, z: -24.5 },
+                position: { x: zenX, y: zenY, z: zenZ },
                 interactionRadius: 3.5,
                 action: () => {
                     if (window.zenGardenPomodoro) window.zenGardenPomodoro.open();
@@ -468,7 +527,7 @@ export class OpenWorld3D {
 
         // Milestone 5: Living Wildlife Ecosystem & Interactive Pet Companions
         if (window.PetCompanionSystem) {
-            this.petCompanionSystem = new window.PetCompanionSystem(this.scene, this.terrainSystem);
+            this.petCompanionSystem = new window.PetCompanionSystem(this.scene, this.collisionSystem);
             window.petCompanionSystem = this.petCompanionSystem;
         } else if (window.petCompanionSystem) {
             this.petCompanionSystem = window.petCompanionSystem;
@@ -548,9 +607,9 @@ export class OpenWorld3D {
         sCanvas.height = 128;
         const sctx = sCanvas.getContext('2d');
         const sRad = sctx.createRadialGradient(64, 64, 4, 64, 64, 58);
-        sRad.addColorStop(0.0, 'rgba(15, 23, 42, 0.58)');
-        sRad.addColorStop(0.5, 'rgba(15, 23, 42, 0.28)');
-        sRad.addColorStop(1.0, 'rgba(15, 23, 42, 0.0)');
+        sRad.addColorStop(0.0, 'rgba(0, 0, 0, 0.56)');
+        sRad.addColorStop(0.5, 'rgba(0, 0, 0, 0.26)');
+        sRad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
         sctx.fillStyle = sRad;
         sctx.fillRect(0, 0, 128, 128);
         const sTex = new THREE.CanvasTexture(sCanvas);
@@ -573,10 +632,13 @@ export class OpenWorld3D {
         this.player.add(fallbackBody);
 
         const loader = new GLTFLoader();
+        const avatarUrl = document.getElementById('player-avatar-preload')?.href ?? '/models/anime-character.glb';
         loader.load(
-            '/models/anime-character.glb',
+            avatarUrl,
             (gltf) => {
-                this.player.remove(fallbackBody);
+                fallbackBody.removeFromParent();
+                fallbackBody.geometry.dispose();
+                fallbackMat.dispose();
                 const baseModel = gltf.scene;
 
                 const box = new THREE.Box3().setFromObject(baseModel);
@@ -600,20 +662,22 @@ export class OpenWorld3D {
                 this.playerMesh = baseModel;
                 this.playerMesh.userData ||= {};
                 this.playerMesh.userData.isAvatar = true;
-                this.characterMeshMaster = baseModel;
+                this.characterMeshMaster = SkeletonUtils.clone(baseModel);
                 this.player.add(baseModel);
 
                 // Build 4 Autonomous 3D Anime NPCs
                 this.buildClonedAnimeNpcs(baseModel);
+                if (this.currentSeatAnchor) this.retargeter.setSeatConfig(this.currentSeatAnchor);
+                this.retargeter.update(1 / 60);
 
                 if (window.multiplayerClient && typeof window.multiplayerClient.onMasterMeshLoaded === 'function') {
-                    window.multiplayerClient.onMasterMeshLoaded(baseModel);
+                    window.multiplayerClient.onMasterMeshLoaded(this.characterMeshMaster);
                 }
 
                 // Initialize Developer Presence Overhead Badge
                 this.initPlayerBadge();
 
-                let savedPreset = 'sakura_alice';
+                let savedPreset = DEFAULT_AVATAR_PRESET;
                 try {
                     const sp = localStorage.getItem('teleterm_avatar_preset');
                     if (sp) savedPreset = sp;
@@ -678,12 +742,7 @@ export class OpenWorld3D {
 
     onPlayerPresenceChange(state, text) {
         this.updatePlayerBadge(text);
-        if (state === 'celebrating' && this.retargeter && !this.isSitting) {
-            this.retargeter.setAnimation('Celebrate');
-            setTimeout(() => {
-                if (this.retargeter && !this.isSitting) this.retargeter.setAnimation('Idle');
-            }, 3500);
-        }
+        if (state === 'celebrating' && !this.isSitting) this.playPlayerEmote('Celebrate');
     }
 
     setupFootstepAudio() {
@@ -692,9 +751,14 @@ export class OpenWorld3D {
         if (!this.surfaceDetector) this.surfaceDetector = new SurfaceDetector(this.worldComposition);
 
         this.retargeter.onFootPlant = (foot, isRunning) => {
-            if (!this.player || !this.surfaceDetector || !this.footstepAudio || this.isSitting) return;
-            const surface = this.surfaceDetector.detect(this.player.position.x, this.player.position.z);
+            if (!this.player || !this.surfaceDetector || !this.footstepAudio || !this.isGrounded || this.isSitting) return;
+            const ankle = this.retargeter.mappedBones[foot === 'left' ? 'LeftFoot' : 'RightFoot'];
+            const contact = ankle?.getWorldPosition(_tempFootContact) ?? this.player.position;
+            const surface = this.surfaceDetector.detect(contact.x, contact.z);
             this.footstepAudio.playFootstep(surface, isRunning);
+            if (isRunning || surface === 'sand_dry' || surface === 'water_shallow') {
+                this.footfallEffects?.spawn(contact.x, this.getTerrainHeight(contact.x, contact.z), contact.z, surface, isRunning ? 1 : 0.58);
+            }
         };
     }
 
@@ -710,9 +774,15 @@ export class OpenWorld3D {
                 // 120 FPS Shadow Optimization: Anime faces & accessories do not cast shadows
                 child.castShadow = !isFacePart && !isAccessory;
                 child.receiveShadow = !isFacePart;
+                if (child.isSkinnedMesh && child.boundingBox) {
+                    // Allow for animated limbs, cloth, and root motion beyond the rest-pose box.
+                    child.boundingSphere = child.boundingBox.getBoundingSphere(new THREE.Sphere());
+                    child.boundingSphere.radius += 0.50;
+                }
                 if (child.material) {
                     const upgradeMat = (mat) => {
                         const name = mat.name || '';
+                        if (name.startsWith('Field')) return mat;
                         const isCloth = name.includes('CLOTH') || name.includes('Onepiece') || name.includes('Tops') || name.includes('Shoes');
                         const isSkin = name.includes('SKIN');
                         const isHair = name.includes('HAIR');
@@ -754,6 +824,7 @@ export class OpenWorld3D {
                                 roughness: 0.75,
                                 metalness: 0.0,
                                 transparent: true,
+                                forceSinglePass: true,
                                 opacity: 1.0,
                                 alphaTest: 0.02,
                                 depthWrite: false,
@@ -799,6 +870,7 @@ export class OpenWorld3D {
                                 roughness: isHighlight ? 0.1 : 0.35,
                                 metalness: 0.0,
                                 transparent: true,
+                                forceSinglePass: true,
                                 alphaTest: (isIris || isHighlight) ? 0.01 : 0.0,
                                 depthWrite: false,
                                 side: THREE.DoubleSide
@@ -807,25 +879,13 @@ export class OpenWorld3D {
 
                         // 3. Delicate Anime Skin: Soft healthy peach complexion, zero emissive blowout, clear contours & natural depth
                         if (isSkin || isFaceSkin) {
-                            return new THREE.MeshPhysicalMaterial({
+                            return new THREE.MeshStandardMaterial({
                                 name: mat.name,
                                 map: mat.map || null,
-                                color: mat.map ? new THREE.Color(0xffffff) : new THREE.Color(0xffede4),
-                                emissive: new THREE.Color(0x000000),
-                                emissiveIntensity: 0.0,
-                                roughness: 0.55,
-                                metalness: 0.0,
-                                transmission: 0.25,
-                                thickness: 1.2,
-                                ior: 1.4,
-                                sheen: 0.8,
-                                sheenRoughness: 0.4,
-                                sheenColor: new THREE.Color(0xffe4e1),
-                                clearcoat: 0.15,
-                                clearcoatRoughness: 0.3,
-                                transparent: false,
-                                depthWrite: true,
-                                side: THREE.DoubleSide
+                                color: new THREE.Color(mat.map ? 0xfff4ed : 0xffdfcd),
+                                roughness: 0.73,
+                                alphaTest: mat.alphaTest || 0,
+                                side: mat.side
                             });
                         }
 
@@ -839,10 +899,11 @@ export class OpenWorld3D {
                                 emissiveIntensity: 0.0,
                                 roughness: 0.82,
                                 metalness: 0.0,
-                                sheen: 0.5,
-                                sheenRoughness: 0.5,
-                                sheenColor: new THREE.Color(0xffffff),
+                                sheen: 0.18,
+                                sheenRoughness: 0.66,
+                                sheenColor: new THREE.Color(0xf4e2d0),
                                 transparent: mat.transparent || false,
+                                forceSinglePass: true,
                                 alphaTest: mat.alphaTest > 0 ? mat.alphaTest : 0.35,
                                 depthWrite: true,
                                 side: THREE.DoubleSide
@@ -868,6 +929,7 @@ export class OpenWorld3D {
                                 thickness: 0.0,
                                 ior: 1.0,
                                 transparent: mat.transparent || false,
+                                forceSinglePass: true,
                                 alphaTest: mat.alphaTest > 0 ? mat.alphaTest : 0.45,
                                 depthWrite: true,
                                 side: THREE.DoubleSide
@@ -889,47 +951,12 @@ export class OpenWorld3D {
 
     cloneAnimeModelSafely(sourceModel) {
         const clone = SkeletonUtils.clone(sourceModel);
-        const localBones = {};
         clone.traverse(child => {
-            if (child.isBone) localBones[child.name] = child;
-        });
-
-        clone.traverse(child => {
-            if (child.isSkinnedMesh) {
-                child.frustumCulled = false;
-                if (child.skeleton && child.skeleton.bones) {
-                    const cleanBones = child.skeleton.bones.map(b => localBones[b.name] || localBones['J_Bip_C_Hips'] || clone);
-                    child.bind(new THREE.Skeleton(cleanBones, child.skeleton.boneInverses), child.bindMatrix);
-                }
-                if (child.material) {
-                    if (Array.isArray(child.material)) {
-                        child.material = child.material.map(m => m.clone());
-                    } else {
-                        child.material = child.material.clone();
-                    }
-                    const mName = (Array.isArray(child.material) ? child.material[0]?.name : child.material?.name) || '';
-                    const cName = child.name || '';
-                    const isFacePart = cName.includes('Face') || cName.includes('Eye') || cName.includes('Brow') || cName.includes('Mouth') ||
-                                       mName.includes('Face') || mName.includes('Eye') || mName.includes('Brow') || mName.includes('Mouth');
-                    const isAccessory = cName.startsWith('accessory_') || cName.startsWith('handheld_item_');
-
-                    // 120 FPS Shadow Optimization: Anime faces & accessories do not cast shadows
-                    child.castShadow = !isFacePart && !isAccessory;
-                    child.receiveShadow = !isFacePart;
-
-                    if (mName.includes('FaceMouth')) {
-                        child.renderOrder = 0;
-                        child.castShadow = false;
-                        child.receiveShadow = false;
-                    }
-                    else if (mName.includes('Face_00_SKIN')) child.renderOrder = 0;
-                    else if (mName.includes('EyeWhite')) child.renderOrder = 1;
-                    else if (mName.includes('EyeIris')) child.renderOrder = 2;
-                    else if (mName.includes('EyeHighlight')) child.renderOrder = 3;
-                    else if (mName.includes('FaceBrow')) child.renderOrder = 4;
-                    else if (mName.includes('FaceEyeline')) child.renderOrder = 5;
-                }
-            }
+            if (!child.isMesh || !child.material) return;
+            // SkeletonUtils remaps each skin to this clone's bones. Geometry and textures are shared.
+            child.material = Array.isArray(child.material)
+                ? child.material.map(material => material.clone())
+                : child.material.clone();
         });
         return clone;
     }
@@ -940,10 +967,10 @@ export class OpenWorld3D {
             { id: 'sakura', name: 'Sakura', role: 'Spring Priestess & UI Designer', icon: 'coffee', x: 5.5, z: -6.0, rotY: -0.3 },
             { id: 'ren', name: 'Ren', role: 'Tech Scholar & Systems Hacker', icon: 'lock', x: 8.8, z: -0.5, rotY: Math.PI * 0.95 },
             { id: 'kaede', name: 'Kaede', role: 'Mechanical & Graphics Engineer', icon: 'gauge', x: -1.7, z: -20.2, rotY: Math.PI * 0.25 },
-            { id: 'kaito', name: 'Kaito', role: 'Artisan Barista & Coffee Master', icon: 'coffee', x: 26.6, y: 1.04, z: -9.6, rotY: -Math.PI * 0.5 }
+            { id: 'kaito', name: 'Kaito', role: 'Artisan Barista & Coffee Master', icon: 'coffee', ...this.interactionManager.getAnchor('hub_barista_spot').position, rotY: -Math.PI * 0.5 }
         ];
 
-        npcDefs.forEach(def => {
+        npcDefs.forEach((def, index) => {
             const npcGroup = new THREE.Group();
             npcGroup.userData.isNpc = true;
             const ny = def.y !== undefined ? def.y : this.getTerrainHeight(def.x, def.z);
@@ -954,9 +981,10 @@ export class OpenWorld3D {
             let npcRetargeter = null;
             try {
                 npcMesh = this.cloneAnimeModelSafely(sourceModel);
-                npcRetargeter = new AvatarRetargeter(npcMesh, { defaultAnim: 'Idle' });
+                npcRetargeter = new AvatarRetargeter(npcMesh, { defaultAnim: 'Idle', phaseOffset: index * 1.43 });
                 this.applyNpcCustomStyling(npcMesh, npcRetargeter, def.id);
                 npcGroup.add(npcMesh);
+                npcRetargeter.update(1 / 60);
             } catch (e) {
                 console.warn('[OpenWorld3D] NPC clone fallback:', e);
             }
@@ -977,16 +1005,17 @@ export class OpenWorld3D {
                 def.id === 'kaede' ? 0x10b981 :
                 0xf59e0b
             );
-            const ringGeo = new THREE.RingGeometry(0.42, 0.52, 24);
+            const ringGeo = new THREE.RingGeometry(0.39, 0.418, 24);
             ringGeo.rotateX(-Math.PI / 2);
             const ring = new THREE.Mesh(
                 ringGeo,
-                new THREE.MeshBasicMaterial({ color: auraColor, side: THREE.DoubleSide, transparent: true, opacity: 0.32 })
+                new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: 0.30, depthWrite: false })
             );
-            ring.position.y = 0.03;
+            ring.position.y = 0.025;
+            ring.visible = false;
             npcGroup.add(ring);
 
-            npcGroup.userData = { id: def.id, name: def.name, ring: ring, retargeter: npcRetargeter };
+            Object.assign(npcGroup.userData, { id: def.id, name: def.name, ring, retargeter: npcRetargeter });
             this.npcs.push(npcGroup);
             this.scene.add(npcGroup);
         });
@@ -1010,11 +1039,11 @@ export class OpenWorld3D {
                 hair: new THREE.Color('#f472b6'),
                 brow: new THREE.Color('#fb7185'),
                 eyes: new THREE.Color('#fb7185'),
-                dress: new THREE.Color('#fce7f3'),
-                ruffles: new THREE.Color('#fff1f2'),
-                ribbon: new THREE.Color('#f43f5e'),
-                shoes: new THREE.Color('#e11d48'),
-                shoesTrim: new THREE.Color('#fda4af')
+                dress: new THREE.Color('#edb8ba'),
+                ruffles: new THREE.Color('#f7e1cd'),
+                ribbon: new THREE.Color('#9e344e'),
+                shoes: new THREE.Color('#602d3a'),
+                shoesTrim: new THREE.Color('#d6aa8e')
             },
             ren: {
                 hair: new THREE.Color('#8b5cf6'),
@@ -1040,8 +1069,8 @@ export class OpenWorld3D {
                 hair: new THREE.Color('#3e2723'),
                 brow: new THREE.Color('#271b16'),
                 eyes: new THREE.Color('#d97706'),
-                dress: new THREE.Color('#1c1917'),
-                ruffles: new THREE.Color('#f5f5f4'),
+                dress: new THREE.Color('#29453c'),
+                ruffles: new THREE.Color('#e6d0aa'),
                 ribbon: new THREE.Color('#b45309'),
                 shoes: new THREE.Color('#292524'),
                 shoesTrim: new THREE.Color('#78350f')
@@ -1049,33 +1078,9 @@ export class OpenWorld3D {
         };
 
         const palette = PALETTES[npcId];
-        if (palette) {
-            npcMesh.traverse(child => {
-                if (child.isMesh && child.material) {
-                    const mats = Array.isArray(child.material) ? child.material : [child.material];
-                    mats.forEach(mat => {
-                        const name = mat.name || '';
-                        if (name.includes('HAIR')) {
-                            mat.color.copy(palette.hair);
-                        } else if (name.includes('FaceBrow')) {
-                            mat.color.copy(palette.brow);
-                        } else if (name.includes('EyeIris')) {
-                            mat.color.copy(palette.eyes);
-                        } else if (name.includes('Onepiece_00_CLOTH_01') || name.includes('Tops_01_CLOTH_01')) {
-                            mat.color.copy(palette.dress);
-                        } else if (name.includes('CLOTH_02') || name.includes('CLOTH_03')) {
-                            mat.color.copy(palette.ruffles);
-                        } else if (name.includes('CLOTH_04')) {
-                            mat.color.copy(palette.ribbon);
-                        } else if (name.includes('Shoes_01_CLOTH_01')) {
-                            mat.color.copy(palette.shoes);
-                        } else if (name.includes('Shoes_01_CLOTH_02')) {
-                            mat.color.copy(palette.shoesTrim);
-                        }
-                    });
-                }
-            });
-        }
+        if (palette) applyAvatarPalette(npcMesh, palette);
+        const communicator = npcMesh.getObjectByName('AvatarEarpiece');
+        if (communicator) communicator.visible = false;
 
         // Attach distinct 3D anime accessory to Head bone
         const headBone = npcRetargeter?.mappedBones?.Head;
@@ -1097,6 +1102,31 @@ export class OpenWorld3D {
         if (accessory && targetParent) {
             targetParent.add(accessory);
         }
+
+        if (npcId === 'kaito' && npcRetargeter?.mappedBones?.Chest) {
+            npcRetargeter.mappedBones.Chest.add(this.createBaristaApron());
+        }
+    }
+
+    createBaristaApron() {
+        const apron = new THREE.Group();
+        apron.name = 'accessory_kaito_apron';
+        const linen = new THREE.MeshStandardMaterial({ color: 0xaa7956, roughness: 0.94 });
+        const trim = new THREE.MeshStandardMaterial({ color: 0xd0a977, roughness: 0.86 });
+        const silhouette = new THREE.Shape();
+        silhouette.moveTo(-0.072, 0.047);
+        silhouette.lineTo(0.072, 0.047);
+        silhouette.lineTo(0.107, -0.130);
+        silhouette.quadraticCurveTo(0, -0.161, -0.107, -0.130);
+        silhouette.closePath();
+        const cloth = new THREE.Mesh(new THREE.ShapeGeometry(silhouette, 7), linen);
+        cloth.position.z = 0.118;
+        cloth.rotation.x = -0.085;
+        apron.add(cloth);
+        const pocket = new THREE.Mesh(new RoundedBoxGeometry(0.103, 0.062, 0.013, 1, 0.008), trim);
+        pocket.position.set(0.012, -0.065, 0.126);
+        apron.add(pocket);
+        return apron;
     }
 
     createLuminaAccessory() {
@@ -1439,7 +1469,7 @@ export class OpenWorld3D {
     }
 
     setPreset(presetId) {
-        this.savedPreset = presetId || 'sakura_alice';
+        this.savedPreset = normalizeAvatarPreset(presetId);
         try {
             localStorage.setItem('teleterm_avatar_preset', this.savedPreset);
         } catch (e) {}
@@ -1460,77 +1490,7 @@ export class OpenWorld3D {
             this.playerMaterialsCloned = true;
         }
 
-        const PALETTES = {
-            sakura_alice: {
-                hair: new THREE.Color('#f472b6'),
-                brow: new THREE.Color('#fb7185'),
-                eyes: new THREE.Color('#fb7185'),
-                dress: new THREE.Color('#fce7f3'),
-                ruffles: new THREE.Color('#fff1f2'),
-                ribbon: new THREE.Color('#f43f5e'),
-                shoes: new THREE.Color('#e11d48'),
-                shoesTrim: new THREE.Color('#fda4af')
-            },
-            hacker_hoodie: {
-                hair: new THREE.Color('#1e293b'),
-                brow: new THREE.Color('#0f172a'),
-                eyes: new THREE.Color('#00f0ff'),
-                dress: new THREE.Color('#0f172a'),
-                ruffles: new THREE.Color('#1e1b4b'),
-                ribbon: new THREE.Color('#00f0ff'),
-                shoes: new THREE.Color('#0f172a'),
-                shoesTrim: new THREE.Color('#38bdf8')
-            },
-            kimono_ronin: {
-                hair: new THREE.Color('#18181b'),
-                brow: new THREE.Color('#18181b'),
-                eyes: new THREE.Color('#d97706'),
-                dress: new THREE.Color('#1e1b4b'),
-                ruffles: new THREE.Color('#312e81'),
-                ribbon: new THREE.Color('#f8fafc'),
-                shoes: new THREE.Color('#3f3f46'),
-                shoesTrim: new THREE.Color('#71717a')
-            },
-            kemono_coder: {
-                hair: new THREE.Color('#d97706'),
-                brow: new THREE.Color('#b45309'),
-                eyes: new THREE.Color('#10b981'),
-                dress: new THREE.Color('#fef3c7'),
-                ruffles: new THREE.Color('#b45309'),
-                ribbon: new THREE.Color('#f59e0b'),
-                shoes: new THREE.Color('#78350f'),
-                shoesTrim: new THREE.Color('#92400e')
-            }
-        };
-
-        const palette = PALETTES[this.savedPreset] || PALETTES.sakura_alice;
-
-        // 1. Instant material colors update across playerMesh (0ms latency)
-        this.playerMesh.traverse(child => {
-            if (child.isMesh && child.material) {
-                const mats = Array.isArray(child.material) ? child.material : [child.material];
-                mats.forEach(mat => {
-                    const name = mat.name || '';
-                    if (name.includes('HAIR')) {
-                        mat.color.copy(palette.hair);
-                    } else if (name.includes('FaceBrow')) {
-                        mat.color.copy(palette.brow);
-                    } else if (name.includes('EyeIris')) {
-                        mat.color.copy(palette.eyes);
-                    } else if (name.includes('Onepiece_00_CLOTH_01') || name.includes('Tops_01_CLOTH_01')) {
-                        mat.color.copy(palette.dress);
-                    } else if (name.includes('CLOTH_02') || name.includes('CLOTH_03')) {
-                        mat.color.copy(palette.ruffles);
-                    } else if (name.includes('CLOTH_04')) {
-                        mat.color.copy(palette.ribbon);
-                    } else if (name.includes('Shoes_01_CLOTH_01')) {
-                        mat.color.copy(palette.shoes);
-                    } else if (name.includes('Shoes_01_CLOTH_02')) {
-                        mat.color.copy(palette.shoesTrim);
-                    }
-                });
-            }
-        });
+        this.applyAvatarAppearance(this.playerMesh, this.savedPreset);
 
         // 2. Remove any previous player accessory
         if (this.playerAccessory) {
@@ -1561,6 +1521,10 @@ export class OpenWorld3D {
             if (headBone) headBone.add(this.playerAccessory);
             else this.playerMesh.add(this.playerAccessory);
         }
+    }
+
+    applyAvatarAppearance(model, presetId) {
+        if (model) applyAvatarPreset(model, presetId);
     }
 
     createHandheldItemMesh(itemDef) {
@@ -1674,11 +1638,11 @@ export class OpenWorld3D {
         const pages = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.106, 0.016), pageMat);
         pages.position.x = 0.003;
         group.add(pages);
-    } else if (itemDef.id === 'item_bamboo_rod') {
+    } else if (itemDef.id === 'item_bamboo_rod' || itemDef.id === 'item_golden_rod') {
         const rodMat = new THREE.MeshStandardMaterial({
-            color: 0xd97706, // Golden aged bamboo
+            color: itemDef.id === 'item_golden_rod' ? 0xffcc5c : 0xd97706,
             roughness: 0.42,
-            metalness: 0.10
+            metalness: itemDef.id === 'item_golden_rod' ? 0.65 : 0.10
         });
         const handleMat = new THREE.MeshStandardMaterial({
             color: 0x78350f, // Dark cork handle
@@ -1856,6 +1820,7 @@ export class OpenWorld3D {
     }
 
     unequipHandheldItem() {
+        if (this.isDrinkingHolding) this.stopDrinkingHold();
         this.equippedItemDef = null;
         this.currentlyEquippedItemDef = null;
         this.rodTipObject = null;
@@ -1910,6 +1875,23 @@ export class OpenWorld3D {
         if (this.retargeter?.stopDrinkingHold) {
             this.retargeter.stopDrinkingHold();
         }
+    }
+
+    useEquippedDrink() {
+        if (this.isDrinkingHolding || !this.retargeter || !this.canControlPlayer() || this.getGameplayOverlay()) return false;
+        const inventory = window.playerInventory;
+        const item = inventory?.getEquippedItem();
+        if (!item || !['DrinkCan', 'Coffee'].includes(item.useAnimation)) {
+            return false;
+        }
+
+        const slot = inventory.equippedSlot;
+        this.startDrinkingHold(null, () => {
+            if (inventory.equippedSlot !== slot || inventory.getEquippedItem()?.id !== item.id) return;
+            inventory.removeItem(slot);
+            window.dispatchEvent(new CustomEvent('teleterm:drink-item', { detail: { itemId: item.id } }));
+        });
+        return true;
     }
 
     playDrinkSound() {
@@ -2050,7 +2032,8 @@ export class OpenWorld3D {
         if (this.retargeter) {
             const cur = this.retargeter.getAnimation();
             const next = cur === 'Thinking' ? 'Idle' : 'Thinking';
-            this.retargeter.setAnimation(next);
+            if (next === 'Idle') this.cancelPlayerAction();
+            else if (!this.playPlayerEmote(next)) return;
             if (this.onToast) {
                 const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
                 const msg = next === 'Thinking' 
@@ -2063,7 +2046,14 @@ export class OpenWorld3D {
 
     initNoticeBoardProp() {
         if (!this.interactionManager) return;
-        const nbPos = { x: -2.5, y: 0.1, z: 6.5 };
+        this.interactionManager.registerAnchor({
+            id: 'notice-board-village',
+            type: 'notice_board',
+            name: 'Village Notice Board',
+            position: { ...VILLAGE_BOARD, y: this.getTerrainHeight(VILLAGE_BOARD.x, VILLAGE_BOARD.z) },
+            interactionRadius: 2.6
+        });
+        const nbPos = { x: 8.1, y: this.getTerrainHeight(8.1, -10), z: -10 };
         this.interactionManager.registerAnchor({
             id: 'notice-board-hub',
             type: 'notice_board',
@@ -2076,7 +2066,7 @@ export class OpenWorld3D {
         const boardGroup = new THREE.Group();
         const groundY = this.getTerrainHeight(nbPos.x, nbPos.z);
         boardGroup.position.set(nbPos.x, groundY, nbPos.z);
-        boardGroup.rotation.y = 0.25;
+        boardGroup.rotation.y = 1.15;
 
         // Wooden posts
         const postMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 });
@@ -2142,7 +2132,7 @@ export class OpenWorld3D {
         });
 
         // If current active quest objective involves talking to an NPC:
-        if (activeQuest && activeQuest.currentStep?.type === 'talk_npc') {
+        if (['talk_npc', 'dance_near_npc'].includes(activeQuest?.currentStep?.type)) {
             const target = (activeQuest.currentStep.target || '').toLowerCase();
             if (npcMarkers[target] !== undefined) {
                 npcMarkers[target] = activeQuest.isReadyToClaim ? 'claimable' : 'available';
@@ -2206,7 +2196,11 @@ export class OpenWorld3D {
     }
 
     updateSunShaderFx() {
-        if (!this.sunFlareMesh || !this.camera) return;
+        const sun = this.dayNightCycle?.sunDirection;
+        if (!this.sunFlareMesh || !this.camera || !sun) return;
+        this.sunFlareMesh.visible = sun.y > 0.075;
+        if (!this.sunFlareMesh.visible) return;
+        this.sunFlareMesh.position.copy(sun).multiplyScalar(270).add(this.camera.position);
         this.sunFlareMesh.quaternion.copy(this.camera.quaternion);
 
         // Sun direction from camera (zero allocations)
@@ -2214,25 +2208,14 @@ export class OpenWorld3D {
         this.camera.getWorldDirection(this._sunCamDir);
         const dot = this._sunCamDir.dot(this._sunToDir);
 
-        if (dot > 0.25) {
-            const time = performance.now() / 1000;
-            const shimmer = Math.sin(time * 2.2) * 0.08;
-            const focus = THREE.MathUtils.clamp((dot - 0.25) / 0.65, 0.0, 1.0);
-            this.sunFlareMesh.material.opacity = THREE.MathUtils.clamp(0.65 + shimmer + focus * 0.32, 0.0, 1.0);
-            this.sunFlareMesh.scale.setScalar(1.0 + focus * 0.35);
-        } else {
-            this.sunFlareMesh.material.opacity = 0.5;
-            this.sunFlareMesh.scale.setScalar(1.0);
-        }
+        const focus = THREE.MathUtils.smoothstep(dot, 0.55, 0.99);
+        this.sunFlareMesh.material.opacity = focus * (0.27 + 0.015 * Math.sin(performance.now() * 0.0016));
+        this.sunFlareMesh.scale.setScalar(0.53 + focus * 0.10);
     }
 
     initPostProcessing() {
-        if (this.isMobileDevice && this.graphicsSettings?.platform === 'mobile') {
-            console.log('[CinematicPostProcessing] Native mobile profile active, bypassing composer passes.');
-            return;
-        }
-
-        import('./world/cinematic-post-processing.js')
+        if (this.postProcessingLoad || this.graphicsSettings.platform === 'mobile') return;
+        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=2')
             .then(({ CinematicPostProcessing }) => {
                 this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera);
                 const preset = (this.graphicsSettings?.platform === 'mobile') ? 'low' : (this.graphicsSettings?.preset || 'high');
@@ -2250,9 +2233,10 @@ export class OpenWorld3D {
         this.updatePcMaxEnvironmentMaterials();
 
         if (this.postProcessing && (settings.preset || settings.platform)) {
-            const effectivePreset = (settings.platform === 'mobile') ? 'low' : (settings.preset || 'high');
+            const effectivePreset = this.graphicsSettings.platform === 'mobile' ? 'low' : this.graphicsSettings.preset;
             this.postProcessing.setQualityPreset(effectivePreset);
         }
+        if (settings.platform) this.initPostProcessing();
 
         // Synchronize hardware platform profile with PerformanceManager and RiceFieldSystem
         if (settings.platform) {
@@ -2266,11 +2250,8 @@ export class OpenWorld3D {
 
         // 1. Resolution Scale (DPR)
         if (this.renderer && settings.dpr !== undefined) {
-            this.renderer.setPixelRatio(settings.dpr);
-            const isForceLandscape = document.body.classList.contains('force-landscape') && window.innerWidth < window.innerHeight;
-            const width = isForceLandscape ? window.innerHeight : window.innerWidth;
-            const height = isForceLandscape ? window.innerWidth : window.innerHeight;
-            this.renderer.setSize(width, height, false);
+            if (this.performanceManager) this.performanceManager.applyResolution(settings.dpr);
+            else if (this.renderer.getPixelRatio() !== settings.dpr) this.renderer.setPixelRatio(settings.dpr);
         }
 
         // 2. Anti-Aliasing (Khử răng cưa & canvas rendering quality)
@@ -2281,26 +2262,23 @@ export class OpenWorld3D {
         // 3. Shadow Quality (Off, 512 Basic, 1024 PCF, 2048 PCF Soft)
         if (this.renderer) {
             const weatherSys = this.worldComposition?.weatherSystem || this.worldComposition?.weather;
-            if (settings.shadowQuality === 'off') {
+            if (this.graphicsSettings.shadowQuality === 'off') {
                 this.renderer.shadowMap.enabled = false;
                 if (weatherSys?.sunLight) {
                     weatherSys.sunLight.castShadow = false;
                 }
             } else {
                 this.renderer.shadowMap.enabled = true;
-                const size = parseInt(settings.shadowQuality, 10) || 512;
-                if (size >= 1024) {
-                    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-                } else {
-                    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-                }
+                const size = parseInt(this.graphicsSettings.shadowQuality, 10) || 512;
+                // Depth comparison textures in Three r186 use PCF at every shadow resolution.
+                this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
                 if (weatherSys?.sunLight) {
                     const sl = weatherSys.sunLight;
                     sl.castShadow = true;
                     sl.shadow.mapSize.width = size;
                     sl.shadow.mapSize.height = size;
-                    const d = 34;
+                    const d = size <= 512 ? 22 : 30;
                     sl.shadow.camera.near = 1.0;
                     sl.shadow.camera.far = 95;
                     sl.shadow.camera.left = -d;
@@ -2309,7 +2287,9 @@ export class OpenWorld3D {
                     sl.shadow.camera.bottom = -d;
                     sl.shadow.bias = -0.00012;
                     sl.shadow.normalBias = 0.030;
-                    if (sl.shadow.map) {
+                    sl.shadow.radius = size >= 1024 ? 2 : 1.5;
+                    sl.shadow.camera.updateProjectionMatrix();
+                    if (sl.shadow.map && (sl.shadow.map.width !== size || sl.shadow.map.height !== size)) {
                         sl.shadow.map.dispose();
                         sl.shadow.map = null;
                     }
@@ -2319,7 +2299,7 @@ export class OpenWorld3D {
         }
 
         // 4. Model Smoothing & Anisotropy
-        const anisotropy = (settings.modelSmoothing === 'high')
+        const anisotropy = (this.graphicsSettings.modelSmoothing === 'high')
             ? Math.min(16, this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 8)
             : Math.min(4, this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 2);
 
@@ -2329,17 +2309,12 @@ export class OpenWorld3D {
                 if (child.isMesh && child.material) {
                     const mats = Array.isArray(child.material) ? child.material : [child.material];
                     mats.forEach(mat => {
-                        if (mat.map) {
+                        if (mat.map && mat.map.anisotropy !== anisotropy) {
                             mat.map.generateMipmaps = true;
                             mat.map.minFilter = THREE.LinearMipmapLinearFilter;
                             mat.map.magFilter = THREE.LinearFilter;
                             mat.map.anisotropy = anisotropy;
                             mat.map.needsUpdate = true;
-                        }
-                        if (settings.modelSmoothing === 'high') {
-                            if (mat.roughness !== undefined) {
-                                mat.roughness = Math.min(mat.roughness, 0.74);
-                            }
                         }
                     });
                 }
@@ -2349,10 +2324,10 @@ export class OpenWorld3D {
         if (this.npcs) this.npcs.forEach(npc => updateModelTextures(npc));
 
         // 5. Shader Mode (Vanilla Stylized vs Enhanced Anime Shader)
-        this.setShaderMode(settings.shaderMode || 'vanilla');
+        this.setShaderMode(this.graphicsSettings.shaderMode || 'vanilla');
 
         // 6. Frame Rate Cap / Tiết kiệm pin
-        this.fpsCap = settings.fpsCap !== undefined ? settings.fpsCap : 60;
+        this.fpsCap = this.graphicsSettings.fpsCap ?? 60;
 
         // 7. Smart Nametag culling mode
         if (this.overheadUi && settings.nametags) {
@@ -2383,7 +2358,7 @@ export class OpenWorld3D {
         }
 
         if (this.pcMaxMaterialEnhancer) {
-            this.pcMaxMaterialEnhancer.setEnabled(true);
+            this.pcMaxMaterialEnhancer.setEnabled(true, this.graphicsSettings.preset === 'max');
             return;
         }
 
@@ -2391,7 +2366,7 @@ export class OpenWorld3D {
             .then(({ PcMaxMaterialEnhancer }) => {
                 this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene);
                 const stillEnabled = this.graphicsSettings?.platform === 'pc' && (this.graphicsSettings?.preset === 'max' || this.graphicsSettings?.preset === 'high');
-                this.pcMaxMaterialEnhancer.setEnabled(stillEnabled);
+                this.pcMaxMaterialEnhancer.setEnabled(stillEnabled, stillEnabled && this.graphicsSettings.preset === 'max');
             })
             .catch((error) => console.warn('[PC Max] Could not load environment material upgrade:', error));
     }
@@ -2411,7 +2386,7 @@ export class OpenWorld3D {
 
         // Camera-mounted soft avatar fill light
         if (this.avatarFrontLight) {
-            this.avatarFrontLight.intensity = isEnhanced ? 0.28 : 0.18;
+            this.avatarFrontLight.intensity = isEnhanced ? 0.37 : 0.24;
         }
 
         // Water System: Specular glint & caustics shimmer
@@ -2548,6 +2523,8 @@ export class OpenWorld3D {
         }
         this.isSitting = true;
         this.currentSeatAnchor = anchor;
+        this.resetJump();
+        this.locomotion.reset();
 
         // Align player smoothly onto assigned seat slot (supports 2-seater side-by-side seating)
         const seatPos = this.interactionManager.getSeatSlotPosition(anchor.id, 'player', this.player.position) || anchor.position;
@@ -2656,37 +2633,25 @@ export class OpenWorld3D {
 
     standUp() {
         if (!this.isSitting) return;
-        if (this.currentSeatAnchor) {
-            if (this.currentSeatAnchor.category === 'bench') {
-                const rotY = this.currentSeatAnchor.rotationY || 0;
-                this.player.position.x += Math.sin(rotY) * 0.65;
-                this.player.position.z += Math.cos(rotY) * 0.65;
-                this.player.position.y = this.getTerrainHeight(this.player.position.x, this.player.position.z);
-            } else if (this.currentSeatAnchor.exitOffset) {
-                this.player.position.x += this.currentSeatAnchor.exitOffset.x || 0;
-                this.player.position.z += this.currentSeatAnchor.exitOffset.z || 0;
-                this.player.position.y = this.getTerrainHeight(this.player.position.x, this.player.position.z);
-            }
-            this.interactionManager.releaseAnchor(this.currentSeatAnchor.id, 'player');
+        const anchor = this.currentSeatAnchor;
+        const position = this.player.position;
+        if (anchor) {
+            const yaw = anchor.rotationY || 0;
+            const offsetX = anchor.category === 'bench' ? Math.sin(yaw) * 0.65 : (anchor.exitOffset?.x ?? 0);
+            const offsetZ = anchor.category === 'bench' ? Math.cos(yaw) * 0.65 : (anchor.exitOffset?.z ?? 0);
+            const x = position.x + offsetX;
+            const z = position.z + offsetZ;
+            const exit = this.collisionSystem?.resolveCollision(position.x, position.z, x, z);
+            position.set(exit?.x ?? x, this.getTerrainHeight(exit?.x ?? x, exit?.z ?? z), exit?.z ?? z);
+            this.interactionManager.releaseAnchor(anchor.id, 'player');
         }
         this.isSitting = false;
         this.currentSeatAnchor = null;
         this.isCinematicCamera = false;
-        this.jumpState = 'GROUNDED';
-        this.verticalVelocity = 0;
-        this.isGrounded = true;
-        this.keys.jump = false;
-        this.jumpConsumed = false;
-        this.jumpBufferTimer = 0;
-        if (this.retargeter) {
-            if (this.retargeter.setSeatConfig) {
-                this.retargeter.setSeatConfig(null);
-            }
-            if (this.retargeter.setJumpState) {
-                this.retargeter.setJumpState('GROUNDED', 0, 0);
-            }
-            this.retargeter.setAnimation('Idle');
-        }
+        this.locomotion.reset();
+        this.resetJump();
+        this.retargeter?.setSeatConfig(null);
+        this.retargeter?.setAnimation('Idle');
 
         // Restore upright standing katana pose
         if (this.playerAccessory && this.playerAccessory.name === 'accessory_ronin_katana') {
@@ -2698,60 +2663,140 @@ export class OpenWorld3D {
         }
     }
 
-    handleInteractAction() {
-        if (this.isSitting) {
-            this.standUp();
-            return;
-        }
-        if (this.activeInteractTarget && typeof this.activeInteractTarget.action === 'function') {
-            this.activeInteractTarget.action();
-            return;
-        }
-        if (this.worldComposition?.toriiWarp?.nearbyShrine) {
-            this.worldComposition.toriiWarp.openWarpModal();
-            return;
-        }
-        if (this.nearbyAnchor) {
-            if (this.nearbyAnchor.type === 'seat') {
-                this.sitDown(this.nearbyAnchor);
-            } else if (this.nearbyAnchor.type === 'terminal_kiosk') {
-                if (this.onToggleUi) this.onToggleUi();
-                const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-                this.onToast(t ? t('toast_terminal_opened') : 'Opened public Hologram Terminal!', 'info');
-            } else if (this.nearbyAnchor.type === 'vending_machine') {
-                this.playVendingSound();
-                if (window.playerInventory) {
-                    const added = window.playerInventory.addItem({
-                        id: 'drink_green_tea',
-                        name: 'Iced Green Tea Can',
-                        vi: 'Lon Trà Xanh Lạnh',
-                        icon: 'coffee',
-                        type: 'consumable',
-                        holdable: true,
-                        handPose: 'small_can',
-                        useAnimation: 'DrinkCan',
-                        useSound: 'drink_soft',
-                        model: 'can_green_tea'
-                    });
-                    if (added) {
-                        const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-                        this.onToast(t ? t('toast_vending_purchased') : 'Retrieved an iced green tea from the vending machine!', 'success');
-                    }
-                } else {
-                    const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-                    this.onToast(t ? t('toast_vending_drink') : 'Retrieved an iced green tea from the vending machine!', 'info');
-                }
-            }
-            return;
-        }
-        if (this.nearbyNpc && this.onNpcInteract) {
-            this.onNpcInteract(this.nearbyNpc.userData.id);
+    resetJump() {
+        this.keys.jump = false;
+        this.jumpConsumed = false;
+        this.jumpWasHeld = false;
+        this.jumpBufferTimer = 0;
+        this.jumpTimer = 0;
+        this.coyoteTimer = 0;
+        this.verticalVelocity = 0;
+        this.landingSpringTime = 999;
+        this.isGrounded = true;
+        this.jumpState = 'GROUNDED';
+        if (this.retargeter) {
+            this.retargeter.setJumpState('GROUNDED');
+            this.retargeter.landingSpringTime = 999;
+            this.retargeter.airBlendWeight = 0;
+            this.retargeter.airTime = 0;
         }
     }
 
-    /* =========================================================================
-       INPUT & CONTROLS
-       ========================================================================= */
+    teleportPlayer(x, z) {
+        if (!this.player) return;
+        if (this.isSitting) this.standUp();
+        this.clearPlayerInput();
+        this.resetJump();
+        this.retargeter?.footContact.reset();
+        const position = this.player.position.set(x, this.getTerrainHeight(x, z), z);
+        this.cameraFollowY = position.y;
+        this.playerContactShadow?.position.set(x, position.y + 0.02, z);
+        this.zenFishing?.cancelFishing();
+        this.updateCamera(0);
+        return position;
+    }
+
+    getGameplayOverlay() {
+        return document.querySelector(gameplayOverlaySelector);
+    }
+
+    canControlPlayer() {
+        return this.isExploreMode && !document.body.classList.contains('mode-focus') &&
+            !window.desktopLauncher?.isLauncherVisible && !window.isPhotoModeActive &&
+            !this.isTypingInDiegeticKiosk && !this.worldComposition?.toriiWarp?.isWarping;
+    }
+
+    clearPlayerInput() {
+        this.pressedMovementKeys.clear();
+        for (const key in this.keys) this.keys[key] = false;
+        this.jumpConsumed = false;
+        this.jumpWasHeld = false;
+        this.jumpBufferTimer = 0;
+        this.releaseJoystick();
+        this.isPointerDown = false;
+        this.cameraTouchId = null;
+        this.pinchTouchId = null;
+        this.pinchDistStart = null;
+        if (this.isDrinkingHolding) this.stopDrinkingHold();
+        this.locomotion.reset();
+    }
+
+    handleInteractAction(expectedKey = null) {
+        if (!this.canControlPlayer() || this.getGameplayOverlay() || isTextInput(document.activeElement)) return false;
+        this.checkInteractions();
+        const target = this.activeInteractTarget;
+        if (!target || (expectedKey !== null && target.key !== expectedKey)) return false;
+        this.activateInteraction(target);
+        if (this.getGameplayOverlay() || this.isTypingInDiegeticKiosk) this.clearPlayerInput();
+        this.checkInteractions(!this.canControlPlayer() || !!this.getGameplayOverlay());
+        return true;
+    }
+
+    playPlayerEmote(animation) {
+        if (!this.retargeter || !this.isGrounded || !this.canControlPlayer()) return false;
+        this.cancelPlayerAction();
+        this.playerEmote = { animation, remaining: EMOTE_DURATION[animation] ?? 3.0 };
+        this.retargeter.setAnimation(animation);
+        this.timeOfDayQuestManager?.onPlayerEmote(animation, this);
+        return true;
+    }
+
+    canCancelPlayerAction() {
+        const pose = this.retargeter?.getAnimation();
+        return this.isSitting || this.isDrinkingHolding || !!this.retargeter?.drinkAnimState ||
+            !!(this.zenFishing && this.zenFishing.state !== 'IDLE') ||
+            !!this.worldComposition?.bambooOnsen?.isPlayerSoaking ||
+            (pose != null && Object.hasOwn(EMOTE_DURATION, pose));
+    }
+
+    cancelPlayerAction() {
+        if (!this.canCancelPlayerAction()) return false;
+
+        if (this.isSitting) this.standUp();
+        if (this.isDrinkingHolding) this.stopDrinkingHold();
+        if (this.retargeter?.drinkAnimState) this.retargeter.drinkAnimState = null;
+        if (this.zenFishing?.state && this.zenFishing.state !== 'IDLE') this.zenFishing.cancelFishing();
+        const onsen = this.worldComposition?.bambooOnsen;
+        if (onsen?.isPlayerSoaking) onsen.toggleSoaking(this.player.position);
+
+        this.playerEmote = null;
+        if (this.retargeter && Object.hasOwn(EMOTE_DURATION, this.retargeter.getAnimation())) {
+            this.retargeter.phaseLockEmoteTime = null;
+            this.retargeter.setAnimation('Idle');
+        }
+        return true;
+    }
+
+    updatePlayerAction(delta, blocked) {
+        const emote = this.playerEmote;
+        if (emote && this.retargeter?.getAnimation() !== emote.animation) this.playerEmote = null;
+        else if (emote && (emote.remaining -= delta) <= 0) this.cancelPlayerAction();
+
+        const show = !blocked && !this.isSitting && this.canCancelPlayerAction();
+        if (show !== this.showCancelAction) {
+            this.showCancelAction = show;
+            this.cancelActionButton?.classList.toggle('hidden', !show);
+            this.mobileEmotesButton?.classList.toggle('hidden', show);
+        }
+        if (this.mobileDrinkButton) {
+            const drink = this.currentlyEquippedItemDef?.useAnimation;
+            const canDrink = !blocked && !this.isDrinkingHolding && (drink === 'DrinkCan' || drink === 'Coffee');
+            if (canDrink !== this.showDrinkAction) {
+                this.showDrinkAction = canDrink;
+                this.mobileDrinkButton.classList.toggle('hidden', !canDrink);
+            }
+        }
+    }
+
+    openKiosk() {
+        this.diegeticKiosk?.setFocus(true);
+    }
+
+    requestJump() {
+        this.cancelPlayerAction();
+        this.jumpBufferTimer = 0.14;
+    }
+
     bindInputEvents() {
         // Ensure 3D viewport canvas can capture DOM focus cleanly
         this.canvas.setAttribute('tabindex', '0');
@@ -2772,50 +2817,18 @@ export class OpenWorld3D {
 
         // Desktop Mouse Drag Orbit Controls & Hold-to-Drink RMB Routing (Sections 11 & 12)
         this.canvas.addEventListener('mousedown', (e) => {
+            if (!this.canControlPlayer() || this.getGameplayOverlay()) return;
             focusWorldCanvas();
 
             const isExplore = document.body.classList.contains('mode-explore');
             const equippedItem = window.playerInventory?.getEquippedItem() || this.equippedItemDef;
-            const isUsableItem = equippedItem && (equippedItem.type === 'consumable' || equippedItem.useAnimation === 'DrinkCan' || equippedItem.useAnimation === 'Coffee');
-
-            if (e.button === 2 && isExplore && isUsableItem) {
-                // RMB on usable item: capture button exclusively for item use! (Section 12)
+            if (e.button === 2 && isExplore && this.useEquippedDrink()) {
                 e.preventDefault();
                 e.stopPropagation();
-                this.isDrinkingHolding = true;
-                this.isPointerDown = false; // SUPPRESS camera orbiting during item drinking
-
-                if (this.retargeter?.startDrinkingHold) {
-                    this.retargeter.startDrinkingHold(
-                        () => {
-                            // On mouth alignment / sip moment
-                            this.playDrinkSound();
-                            window.dispatchEvent(new CustomEvent('teleterm:drink-item', {
-                                detail: { itemId: equippedItem.id }
-                            }));
-                        },
-                        () => {
-                            // On drinking held completed (>= 2.6s): item consumed!
-                            this.isDrinkingHolding = false;
-                            window.dispatchEvent(new CustomEvent('teleterm:drink-item', {
-                                detail: { itemId: equippedItem.id }
-                            }));
-                            const slot = window.playerInventory?.equippedSlot;
-                            if (slot !== null && slot !== undefined) {
-                                const i18n = window.TeleTermI18n;
-                                const isVi = i18n && i18n.getLanguage() === 'vi';
-                                const itemName = isVi ? (equippedItem.vi || equippedItem.name) : equippedItem.name;
-                                const toastMsg = isVi ? `Đã uống xong ${itemName}! Thật sảng khoái!` : `Refreshed! You finished drinking ${itemName}.`;
-                                window.playerInventory.removeItem(slot);
-                                if (this.onToast) this.onToast(toastMsg, 'success');
-                            }
-                        }
-                    );
-                }
                 return;
             }
 
-            if (isExplore && equippedItem?.id === 'item_bamboo_rod') {
+            if (isExplore && ['item_bamboo_rod', 'item_golden_rod'].includes(equippedItem?.id)) {
                 if (e.button === 0) {
                     // Left click with bamboo rod: Cast or Strike/Reel
                     e.preventDefault();
@@ -2845,7 +2858,7 @@ export class OpenWorld3D {
         });
 
         this.canvas.addEventListener('pointerdown', () => {
-            focusWorldCanvas();
+            if (this.canControlPlayer() && !this.getGameplayOverlay()) focusWorldCanvas();
         });
 
         window.addEventListener('mousemove', (e) => {
@@ -2881,8 +2894,8 @@ export class OpenWorld3D {
                 }
             }
             if (category === 'gameui') {
-                if (key === 'inworldHolograms' && this.inworldHologramSystem) {
-                    this.inworldHologramSystem.setEnabled(Boolean(value));
+                if (key === 'inworldHolograms') {
+                    this.inworldHologram?.setEnabled(Boolean(value));
                 }
                 if (key === 'showMinimap' && this.minimapRadarSystem) {
                     this.minimapRadarSystem.setVisible(Boolean(value));
@@ -2891,16 +2904,12 @@ export class OpenWorld3D {
         });
 
         window.addEventListener('mouseup', (e) => {
-            if (e.button === 2 && this.isDrinkingHolding) {
-                this.isDrinkingHolding = false;
-                if (this.retargeter?.stopDrinkingHold) {
-                    this.retargeter.stopDrinkingHold();
-                }
-            }
+            if (e.button === 2 && this.isDrinkingHolding) this.stopDrinkingHold();
             this.isPointerDown = false;
         });
 
         this.canvas.addEventListener('wheel', (e) => {
+            if (!this.canControlPlayer() || this.getGameplayOverlay()) return;
             e.preventDefault();
             this.targetCameraDistance = Math.max(2.6, Math.min(10.0, this.targetCameraDistance + e.deltaY * 0.005));
         }, { passive: false });
@@ -2913,6 +2922,7 @@ export class OpenWorld3D {
 
         // Touch Orbit & Pinch Zoom (Strict separation of joystick thumb vs camera orbit vs pinch zoom)
         window.addEventListener('touchstart', (e) => {
+            if (!this.canControlPlayer() || this.getGameplayOverlay()) return;
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const touch = e.changedTouches[i];
                 const target = touch.target;
@@ -2930,6 +2940,7 @@ export class OpenWorld3D {
                     target.closest('select') ||
                     target.closest('#virtual-joystick-zone') || 
                     target.closest('.mobile-rpg-actions') || 
+                    target.closest('#player-inventory-hotbar') ||
                     target.closest('.cyber-top-nav') || 
                     target.closest('#deck-terminal-screen') || 
                     target.closest('.cyber-thumb-deck') ||
@@ -2959,6 +2970,7 @@ export class OpenWorld3D {
                     target.closest('.modal-backdrop') ||
                     target.closest('.mobile-tools-drawer-overlay') ||
                     target.closest('.mobile-tools-drawer-sheet') ||
+                    target.closest('#trail-atlas, #trail-bearing') ||
                     target.closest('#modal-mobile-full-tools') ||
                     target.closest('.mob-tool-tile') ||
                     target.closest('[data-mob-action]') ||
@@ -3054,7 +3066,7 @@ export class OpenWorld3D {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const id = e.changedTouches[i].identifier;
                 if (id === this.joystickTouchId) {
-                    this.joystickTouchId = null;
+                    this.releaseJoystick();
                 }
                 if (id === this.pinchTouchId) {
                     this.pinchTouchId = null;
@@ -3082,169 +3094,146 @@ export class OpenWorld3D {
         window.addEventListener('touchcancel', endTouch, { passive: true });
 
         // Keyboard Controls
-        const GAME_CONTROL_CODES = new Set([
-            'KeyW', 'KeyA', 'KeyS', 'KeyD',
-            'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-            'ShiftLeft', 'ShiftRight',
-            'Space', 'KeyE', 'KeyZ', 'KeyH', 'KeyG', 'KeyJ', 'Escape'
-        ]);
-
-        const isGameKey = (e) => {
-            if (GAME_CONTROL_CODES.has(e.code)) return true;
-            const k = (e.key || '').toLowerCase();
-            return ['w', 'a', 's', 'd', 'e', 'z', 'h', 'g', 'j', ' ', 'escape'].includes(k);
-        };
+        const focusLost = () => this.clearPlayerInput();
+        window.addEventListener('blur', focusLost);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) focusLost();
+        });
+        document.addEventListener('focusin', e => {
+            if (isTextInput(e.target)) focusLost();
+        });
 
         window.addEventListener('keydown', (e) => {
-            const isExplore = this.isExploreMode || document.body.classList.contains('terminal-hidden') || !document.body.classList.contains('mode-focus');
-            
-            // In Focus Mode, do NOT process 3D game controls at all! Terminal, Codex, AGY have exclusive keyboard control.
-            if (!isExplore) {
+            if (!this.canControlPlayer()) return;
+            const overlay = this.getGameplayOverlay();
+            const code = e.code;
+            if (code === 'Escape') {
+                let close;
+                switch (overlay?.id) {
+                    case 'modal-player-inventory':
+                        close = () => window.playerInventory?.closeInventory();
+                        break;
+                    case 'modal-torii-warp':
+                        close = () => this.worldComposition?.toriiWarp?.closeWarpModal();
+                        break;
+                    case 'modal-pet-companion':
+                        close = () => window.petCompanionSystem?.close();
+                        break;
+                    case 'modal-notice-board':
+                        close = () => this.noticeBoardModal?.close();
+                        break;
+                    case 'photo-studio-modal':
+                        close = () => this.photoStudio?.close();
+                        break;
+                    case 'modal-fish-dex':
+                        close = () => this.fishDexModal?.close();
+                        break;
+                    case 'modal-zen-pomodoro':
+                        close = () => this.zenGardenPomodoro?.close();
+                        break;
+                    case 'trail-atlas':
+                        close = () => this.trailGuide.dialog.close();
+                        break;
+                    case 'telescope-view':
+                        close = () => this.closeTelescope();
+                        break;
+                    default:
+                        if (this.emoteWheel?.isOpen) close = () => this.emoteWheel.close();
+                        else if (window.radialEmoteWheel?.isOpen) close = () => window.radialEmoteWheel.close();
+                        else if (!overlay && !isTextInput(e.target) && this.canCancelPlayerAction()) close = () => this.cancelPlayerAction();
+                }
+                if (close && !e.repeat) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    close();
+                    focusWorldCanvas();
+                }
                 return;
             }
 
-            // If the Launcher screen is active, do NOT process 3D world navigation keys!
-            if (window.desktopLauncher && window.desktopLauncher.isLauncherVisible) {
-                return;
-            }
-
-            // In Explore Mode, detect if user is intentionally typing inside an input/textarea/editor/terminal
-            const target = e.target;
-            const isXterm = !!(target && target.classList && (target.classList.contains('xterm-helper-textarea') || (target.closest && target.closest('.xterm'))));
-            const tagName = target ? (target.tagName || '').toUpperCase() : '';
-            const isIntentionalTextInput = (tagName === 'INPUT' || tagName === 'TEXTAREA' || !!target?.isContentEditable || isXterm || this.isTypingInDiegeticKiosk);
-
-            if (isIntentionalTextInput) {
-                return;
-            }
-
-            if (isGameKey(e)) {
+            const closeStudio = code === 'KeyO' && overlay?.id === 'photo-studio-modal';
+            const closeEmotes = code === 'KeyG' && this.emoteWheel?.isOpen;
+            if ((closeStudio || closeEmotes) && !isTextInput(e.target) && !e.repeat) {
                 e.preventDefault();
                 e.stopPropagation();
-
-                // If activeElement is an unblurred element (xterm textarea, button, etc.), blur it and focus canvas
-                if (document.activeElement && document.activeElement !== this.canvas && document.activeElement !== document.body) {
-                    try { document.activeElement.blur(); } catch (_) {}
-                }
+                if (closeStudio) this.photoStudio.close();
+                if (closeEmotes) this.emoteWheel.close();
                 focusWorldCanvas();
+                return;
+            }
+            if (overlay || isTextInput(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (code === 'Space' && e.target?.closest?.('button, [role="button"]')) return;
+
+            const movement = movementKeys[code];
+            if (!movement && !['Space', 'KeyB', 'KeyE', 'KeyZ', 'KeyG', 'KeyO', 'KeyJ', 'KeyH'].includes(code)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat) return;
+
+            focusWorldCanvas();
+            if (movement) {
+                if (movement !== 'sprint') this.cancelPlayerAction();
+                this.pressedMovementKeys.add(code);
+                this.keys[movement] = true;
+                return;
             }
 
-            const code = e.code;
-            const keyLower = (e.key || '').toLowerCase();
-
-            if (code === 'KeyW' || code === 'ArrowUp' || keyLower === 'w') {
-                this.keys.forward = true;
-                if (this.isSitting) this.standUp();
-            } else if (code === 'KeyS' || code === 'ArrowDown' || keyLower === 's') {
-                this.keys.backward = true;
-                if (this.isSitting) this.standUp();
-            } else if (code === 'KeyA' || code === 'ArrowLeft' || keyLower === 'a') {
-                this.keys.left = true;
-                if (this.isSitting) this.standUp();
-            } else if (code === 'KeyD' || code === 'ArrowRight' || keyLower === 'd') {
-                this.keys.right = true;
-                if (this.isSitting) this.standUp();
-            } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
-                this.keys.sprint = true;
-            } else if (code === 'Space' || keyLower === ' ') {
-                if (!e.repeat) {
+            switch (code) {
+                case 'Space':
+                    this.requestJump();
                     this.keys.jump = true;
-                    this.jumpBufferTimer = 0.12; // 120ms Jump Buffer (Argon Spec #1)
-                }
-                if (this.isSitting) this.standUp();
-            } else if (code === 'KeyE' || keyLower === 'e') {
-                this.handleInteractAction();
-            } else if (code === 'KeyZ' || keyLower === 'z') {
-                this.toggleThinkingPose();
-            } else if (code === 'KeyG' || keyLower === 'g') {
-                if (this.emoteWheel) this.emoteWheel.toggle();
-            } else if (code === 'KeyO' || keyLower === 'o') {
-                if (this.photoStudio) {
-                    if (this.photoStudio.isOpen) this.photoStudio.close();
-                    else this.photoStudio.open();
-                }
-            } else if (code === 'KeyJ' || keyLower === 'j') {
-                if (this.noticeBoardModal) this.noticeBoardModal.open();
-            } else if (code === 'KeyH' || keyLower === 'h') {
-                if (this.onToggleUi) this.onToggleUi();
-            } else if (code === 'Escape' || keyLower === 'escape') {
-                if (this.photoStudio && this.photoStudio.isOpen) {
-                    this.photoStudio.close();
-                } else if (this.emoteWheel && this.emoteWheel.isOpen) {
-                    this.emoteWheel.close();
-                } else if (this.noticeBoardModal && this.noticeBoardModal.isOpen) {
-                    this.noticeBoardModal.close();
-                } else if (this.isSitting) {
-                    this.standUp();
-                } else if (!this.isExploreMode && this.onToggleUi) {
-                    this.onToggleUi();
-                }
+                    break;
+                case 'KeyE':
+                    this.handleInteractAction();
+                    break;
+                case 'KeyZ':
+                    this.toggleThinkingPose();
+                    break;
+                case 'KeyG':
+                    this.emoteWheel?.toggle();
+                    break;
+                case 'KeyO':
+                    this.photoStudio?.open();
+                    break;
+                case 'KeyB':
+                    this.trailGuide.open();
+                    break;
+                case 'KeyJ':
+                    this.noticeBoardModal?.open();
+                    break;
+                case 'KeyH':
+                    this.onToggleUi?.();
+                    break;
             }
         }, { capture: true });
 
         window.addEventListener('keyup', (e) => {
-            const isExplore = this.isExploreMode || document.body.classList.contains('terminal-hidden') || !document.body.classList.contains('mode-focus');
-            if (!isExplore) {
-                return;
-            }
-
-            const target = e.target;
-            const isXterm = !!(target && target.classList && (target.classList.contains('xterm-helper-textarea') || (target.closest && target.closest('.xterm'))));
-            const tagName = target ? (target.tagName || '').toUpperCase() : '';
-            const isIntentionalTextInput = (tagName === 'INPUT' || tagName === 'TEXTAREA' || !!target?.isContentEditable || isXterm);
-
-            if (isIntentionalTextInput) {
-                return;
-            }
-
-            if (isGameKey(e)) {
-                e.preventDefault();
-                e.stopPropagation();
-            }
-
-            const code = e.code;
-            const keyLower = (e.key || '').toLowerCase();
-
-            if (code === 'KeyW' || code === 'ArrowUp' || keyLower === 'w') {
-                this.keys.forward = false;
-            } else if (code === 'KeyS' || code === 'ArrowDown' || keyLower === 's') {
-                this.keys.backward = false;
-            } else if (code === 'KeyA' || code === 'ArrowLeft' || keyLower === 'a') {
-                this.keys.left = false;
-            } else if (code === 'KeyD' || code === 'ArrowRight' || keyLower === 'd') {
-                this.keys.right = false;
-            } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
-                this.keys.sprint = false;
-            } else if (code === 'Space' || keyLower === ' ') {
+            const movement = movementKeys[e.code];
+            if (movement) {
+                this.pressedMovementKeys.delete(e.code);
+                this.keys[movement] = Array.from(this.pressedMovementKeys).some(code => movementKeys[code] === movement);
+            } else if (e.code === 'Space') {
                 this.keys.jump = false;
-                this.jumpConsumed = false; // Reset lock so next tap can jump cleanly (Argon Spec #1)
+                this.jumpWasHeld = false;
+                this.jumpConsumed = false;
             }
         }, { capture: true });
 
-        // Window blur: reset all keys to prevent character from walking or jumping indefinitely if window loses focus
-        window.addEventListener('blur', () => {
-            this.keys.forward = false;
-            this.keys.backward = false;
-            this.keys.left = false;
-            this.keys.right = false;
-            this.keys.sprint = false;
-            this.keys.jump = false;
-            this.jumpConsumed = false;
-            this.jumpBufferTimer = 0;
+        this.interactPromptEl?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.handleInteractAction(this.interactTargetKey);
         });
-
-        // Click or Tap on Prompt Element
-        if (this.interactPromptEl) {
-            this.interactPromptEl.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.handleInteractAction();
-            });
-            this.interactPromptEl.addEventListener('touchend', (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                this.handleInteractAction();
-            }, { passive: false });
-        }
+        document.getElementById('btn-mobile-jump')?.addEventListener('click', () => {
+            if (this.canControlPlayer() && !this.getGameplayOverlay()) this.requestJump();
+        });
+        this.mobileEmotesButton?.addEventListener('click', () => {
+            if (this.canControlPlayer() && !this.getGameplayOverlay()) this.emoteWheel?.open();
+        });
+        this.mobileDrinkButton = document.getElementById('btn-mobile-drink');
+        this.mobileDrinkButton?.addEventListener('click', () => this.useEquippedDrink());
+        this.cancelActionButton?.addEventListener('click', () => {
+            if (this.canControlPlayer() && !this.getGameplayOverlay()) this.cancelPlayerAction();
+        });
     }
 
     initVirtualJoystick() {
@@ -3254,10 +3243,12 @@ export class OpenWorld3D {
 
         let startX = 0, startY = 0;
         const maxDist = 42;
+        this.joystickStick = stick;
 
         joystickZone.addEventListener('touchstart', (e) => {
+            if (!this.canControlPlayer() || this.getGameplayOverlay() || this.joystickTouchId !== null) return;
             e.preventDefault();
-            if (this.isSitting) this.standUp();
+            this.canvas.focus({ preventScroll: true });
             const touch = e.changedTouches[0];
             this.joystickTouchId = touch.identifier;
             const rect = joystickZone.getBoundingClientRect();
@@ -3290,28 +3281,23 @@ export class OpenWorld3D {
                     stick.style.transform = `translate(${dx}px, ${dy}px)`;
                     this.joystickVector.x = dx / maxDist;
                     this.joystickVector.y = -dy / maxDist;
+                    if (dist / maxDist > 0.14) this.cancelPlayerAction();
                     break;
                 }
             }
         }, { passive: false });
 
-        const resetStick = (e) => {
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                if (e.changedTouches[i].identifier === this.joystickTouchId) {
-                    this.joystickTouchId = null;
-                    stick.style.transform = 'translate(0px, 0px)';
-                    this.joystickVector.x = 0;
-                    this.joystickVector.y = 0;
-                    break;
-                }
-            }
-        };
+    }
 
-        joystickZone.addEventListener('touchend', resetStick, { passive: true });
-        joystickZone.addEventListener('touchcancel', resetStick, { passive: true });
+    releaseJoystick() {
+        this.joystickTouchId = null;
+        this.joystickVector.x = 0;
+        this.joystickVector.y = 0;
+        this.joystickStick?.style.removeProperty('transform');
     }
 
     pauseRendering() {
+        this.clearPlayerInput();
         this.isRenderingPaused = true;
     }
 
@@ -3325,9 +3311,9 @@ export class OpenWorld3D {
        ANIMATE & SIMULATION LOOP
        ========================================================================= */
     animate() {
-        requestAnimationFrame(() => this.animate());
+        requestAnimationFrame(this.renderFrame);
 
-        if (this.isRenderingPaused) {
+        if (this.isRenderingPaused || document.hidden) {
             this.lastFrameTime = performance.now();
             return;
         }
@@ -3352,17 +3338,28 @@ export class OpenWorld3D {
                 }
             }
         }
-        this.lastRenderTime = now;
+        const interval = this.thermalGovernor?.targetInterval ?? (this.fpsCap ? 1000 / this.fpsCap : 0);
+        const remainder = interval ? Math.max(-1.5, Math.min(interval, now - this.lastRenderTime - interval)) : 0;
+        this.lastRenderTime = now - remainder;
 
-        const delta = Math.min((now - this.lastFrameTime) / 1000, 0.1);
+        const frameMs = now - this.lastFrameTime;
+        const delta = Math.min(frameMs / 1000, 0.1);
         this.lastFrameTime = now;
+        const cooling = this.thermalGovernor?.isCoolingMode;
+        const adjustQuality = (!this.thermalGovernor || this.thermalGovernor.currentState === 'ACTIVE') &&
+            !cooling && (this.fpsCap === 0 || this.fpsCap >= 50);
         let phaseStart = performance.now();
 
+        const inputBlocked = !this.canControlPlayer() || !!this.getGameplayOverlay() || isTextInput(document.activeElement);
+        if (inputBlocked && !this.inputWasBlocked) this.clearPlayerInput();
+        this.inputWasBlocked = inputBlocked;
+        this.updatePlayerAction(delta, inputBlocked);
         if (!window.isPhotoModeActive) {
             this.updatePlayerMovement(delta);
             this.updateCamera(delta);
-            this.checkInteractions();
         }
+        this.checkInteractions(inputBlocked);
+        this.trailGuide?.update(inputBlocked);
 
         // 1. Update Autonomous NPC Life Simulation (with Animation Distance LOD)
         if (this.npcLifeSystem) {
@@ -3373,7 +3370,7 @@ export class OpenWorld3D {
         // 2. Update Environmental Composition (Weather, Water, Shoreline Foam, Streaming, Audio)
         phaseStart = performance.now();
         if (this.worldComposition) {
-            this.worldComposition.update(delta, this.player ? this.player.position : null);
+            this.worldComposition.update(delta, this.player?.position, this.camera.position);
         }
 
         // 2b. Update Zen Fishing Minigame (Zero-GC line rendering & FSM)
@@ -3388,7 +3385,7 @@ export class OpenWorld3D {
 
         // 3b. Update In-World 3D Holograms (Local & Remote Peer Screens)
         if (this.inworldHologram) {
-            this.inworldHologram.update(delta);
+            this.inworldHologram.update(delta, this.retargeter);
         }
 
 
@@ -3412,6 +3409,10 @@ export class OpenWorld3D {
         if (this.dayNightCycle) {
             const curWeather = this.dynamicWeather ? this.dynamicWeather.getCurrentWeather() : 'none';
             this.dayNightCycle.update(delta, curWeather);
+            const { sunDirection, globalAtmosphereUniforms } = this.dayNightCycle;
+            this.worldComposition?.beach?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
+            this.worldComposition?.water?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
+            this.worldComposition?.mountains?.updateLighting(sunDirection.y);
         }
 
         // 3i. Update Group Emote Synchronization (Vibe Harmony)
@@ -3427,18 +3428,18 @@ export class OpenWorld3D {
         }
 
         // 3k. Update Dynamic Quality Scaler (Performance Governor)
-        if (this.qualityScaler) {
-            this.qualityScaler.update(delta);
+        if (this.qualityScaler && adjustQuality) {
+            this.qualityScaler.update(frameMs / 1000);
         }
 
         // 3l. Update Diegetic Terminal Kiosk (Interactive 3D screen at Hub)
         if (this.diegeticKiosk && this.player) {
-            this.diegeticKiosk.update(delta, this.player.position);
+            this.diegeticKiosk.update(delta);
         }
 
         // 3m. Update Time-of-Day Quest Manager
         if (this.timeOfDayQuestManager && this.dayNightCycle) {
-            this.timeOfDayQuestManager.update(this.dayNightCycle.time);
+            this.timeOfDayQuestManager.update();
         }
 
         // 3n. Update Spatial Party Boombox Audio Position
@@ -3455,7 +3456,7 @@ export class OpenWorld3D {
         // 3p. Update Pet Companion System & Procedural Quadruped Kinematics
         const petSys = this.petCompanionSystem || window.petCompanionSystem;
         if (petSys) {
-            petSys.update(delta, this.player ? this.player.position : null, this.player ? this.player.mesh : null);
+            petSys.update(delta, this.player?.position, this.player, this.isSitting);
             if (this.interactionManager && petSys.localPet) {
                 const anchor = this.interactionManager.getAnchor ? this.interactionManager.getAnchor('pet_companion_anchor') : (this.interactionManager.anchors instanceof Map ? this.interactionManager.anchors.get('pet_companion_anchor') : null);
                 if (anchor && anchor.position) {
@@ -3480,10 +3481,12 @@ export class OpenWorld3D {
         if (this.sunFlareMesh && this.graphicsSettings?.shaderMode === 'enhanced') {
             this.updateSunShaderFx();
         }
+        this.footfallEffects?.update(delta, this.renderer.getPixelRatio());
         const sceneUpdateMs = performance.now() - phaseStart;
 
         phaseStart = performance.now();
-        if (this.postProcessing && this.postProcessing.enabled) {
+        this.renderer.info.reset();
+        if (this.postProcessing?.enabled && !cooling) {
             this.postProcessing.render(delta);
         } else {
             this.renderer.render(this.scene, this.camera);
@@ -3492,657 +3495,511 @@ export class OpenWorld3D {
 
         // 7. Dynamic Resolution Scaling (DRS) & Telemetry Recording
         if (this.performanceManager) {
-            this.performanceManager.recordFrame(delta * 1000, { gameplayUpdateMs, sceneUpdateMs, renderSubmitMs });
+            this.performanceManager.recordFrame(frameMs, { gameplayUpdateMs, sceneUpdateMs, renderSubmitMs }, adjustQuality);
         }
     }
 
     updatePlayerMovement(delta) {
-        if (!this.player) return;
-
-        // If sitting, do not move along terrain; let retargeter play seated pose
+        if (!this.player || delta <= 0) return;
         if (this.isSitting) {
-            if (this.retargeter) {
-                this.retargeter.update(delta, false, false);
-            }
+            this.retargeter?.update(delta);
             return;
         }
 
-        let moveX = 0;
-        let moveZ = 0;
+        const position = this.player.position;
+        const previousYaw = this.player.rotation.y;
+        this.locomotion.update(position, this.keys, this.joystickVector, this.cameraRotation.yaw, delta, this.isGrounded, this.collisionSystem, previousYaw);
+        const { distance, speed } = this.locomotion;
+        this.player.rotation.y = this.locomotion.turn(previousYaw, delta, this.isGrounded);
+        const turnDistance = this.isGrounded ? Math.abs(this.player.rotation.y - previousYaw) * 0.23 : 0;
 
-        if (this.keys.forward)  moveZ -= 1;
-        if (this.keys.backward) moveZ += 1;
-        if (this.keys.left)     moveX -= 1;
-        if (this.keys.right)    moveX += 1;
-
-        if (Math.abs(this.joystickVector.x) > 0.15 || Math.abs(this.joystickVector.y) > 0.15) {
-            moveX = this.joystickVector.x;
-            moveZ = -this.joystickVector.y;
-        }
-
-        const len = Math.hypot(moveX, moveZ);
-        const isMoving = len > 0.08;
-        const isSprinting = this.keys.sprint || Math.hypot(this.joystickVector.x, this.joystickVector.y) > 0.85;
-
-        if (!this.isSitting) {
-            if (isMoving) {
-                const normX = moveX / Math.max(1, len);
-                const normZ = moveZ / Math.max(1, len);
-
-                const speed = (isSprinting ? 5.5 : 3.2) * delta;
-
-                const sinYaw = Math.sin(this.cameraRotation.yaw);
-                const cosYaw = Math.cos(this.cameraRotation.yaw);
-
-                const worldX = (normX * cosYaw + normZ * sinYaw) * speed;
-                const worldZ = (-normX * sinYaw + normZ * cosYaw) * speed;
-
-                const oldX = this.player.position.x;
-                const oldZ = this.player.position.z;
-                const targetX = oldX + worldX;
-                const targetZ = oldZ + worldZ;
-
-                if (this.collisionSystem) {
-                    const resolved = this.collisionSystem.resolveCollision(oldX, oldZ, targetX, targetZ);
-                    this.player.position.x = resolved.x;
-                    this.player.position.z = resolved.z;
-                } else {
-                    this.player.position.x = targetX;
-                    this.player.position.z = targetZ;
-                }
-
-                const targetRot = Math.atan2(worldX, worldZ);
-                let diffRot = targetRot - this.player.rotation.y;
-                while (diffRot > Math.PI) diffRot -= Math.PI * 2;
-                while (diffRot < -Math.PI) diffRot += Math.PI * 2;
-                const turnSpeed = isSprinting ? 14.0 : 11.0;
-                const turnAmount = diffRot * (1 - Math.exp(-delta * turnSpeed));
-                this.player.rotation.y += turnAmount;
-                this.playerAngularVel = diffRot / Math.max(0.001, delta);
-            }
-
-            // Update Jump Buffer & Coyote Time timers (Argon Spec #1)
-            this.jumpBufferTimer = Math.max(0, (this.jumpBufferTimer || 0) - delta);
-            this.coyoteTimer = this.isGrounded ? 0.10 : Math.max(0, (this.coyoteTimer || 0) - delta);
-
-            // Trigger jump: requires non-consumed jump input, grounded or coyote time, and not seated
-            const canJump = (this.isGrounded || this.coyoteTimer > 0) && this.jumpState === 'GROUNDED' && !this.isSitting;
-            const wantsJump = (this.keys.jump || this.jumpBufferTimer > 0) && !this.jumpConsumed;
-
-            if (canJump && wantsJump) {
-                this.jumpConsumed = true; // Instantly consume to eliminate auto-jumping!
-                this.jumpBufferTimer = 0;
-                this.coyoteTimer = 0;
-                this.jumpState = 'ANTICIPATION';
-                this.jumpTimer = 0.08; // 80ms crouch compression
-                this.landingSquashFactor = 0.04;
-                if (this.retargeter) {
-                    this.retargeter.setJumpState('ANTICIPATION', 0, 0.04);
-                }
-            }
-
-            // Expanded Explorable Boundaries: encompasses all 8 regions (Village, Hub, River, Beach, Hill Overlook)
-            this.player.position.x = Math.max(-50, Math.min(60, this.player.position.x));
-            this.player.position.z = Math.max(-75, Math.min(100, this.player.position.z));
-
-            const terrainY = this.getTerrainHeight(this.player.position.x, this.player.position.z);
-
-            if (this.jumpState === 'ANTICIPATION') {
-                this.jumpTimer -= delta;
-                this.player.position.y = terrainY;
-                if (this.jumpTimer <= 0) {
-                    this.jumpState = 'AIRBORNE';
-                    this.isGrounded = false;
-                    this.verticalVelocity = isSprinting ? 6.2 : 5.6; // initial takeoff impulse
-                    this.landingSquashFactor = 0;
-                    if (this.retargeter) {
-                        this.retargeter.setJumpState('AIRBORNE', this.verticalVelocity);
-                    }
-                }
-            } else if (this.jumpState === 'AIRBORNE') {
-                const gravity = -18.5; // m/s^2
-                this.verticalVelocity += gravity * delta;
-                if (this.verticalVelocity < -16.0) this.verticalVelocity = -16.0;
-
-                this.player.position.y += this.verticalVelocity * delta;
-                if (this.retargeter) {
-                    this.retargeter.setJumpState('AIRBORNE', this.verticalVelocity);
-                }
-
-                if (this.player.position.y <= terrainY) {
-                    // Touchdown / Impact!
-                    this.player.position.y = terrainY;
-                    const impactSpeed = Math.abs(this.verticalVelocity);
-                    this.verticalVelocity = 0;
-                    this.isGrounded = true;
-                    this.jumpState = 'LANDING';
-                    this.landingSpringTime = 0; // Trigger Gamma Decay spring
-                    const currentHorizSpeed = isMoving ? (isSprinting ? 1.0 : 0.45) : 0;
-                    const runMitigation = 1.0 - 0.35 * currentHorizSpeed;
-                    this.landingImpactIntensity = Math.min(1.0, impactSpeed / 11.0) * runMitigation;
-
-                    if (this.retargeter) {
-                        if (this.retargeter.triggerLanding) {
-                            this.retargeter.triggerLanding(impactSpeed, currentHorizSpeed);
-                        } else {
-                            this.retargeter.setJumpState('LANDING', 0, 0.08);
-                        }
-                    }
-                    if (this.audioManager && typeof this.audioManager.playFootstepSound === 'function') {
-                        this.audioManager.playFootstepSound('stone', true);
-                    }
-                }
-            } else if (this.jumpState === 'LANDING') {
-                this.landingSpringTime += delta;
-                this.player.position.y = terrainY;
-                const t = this.landingSpringTime;
-                const tau = 0.065; // Peak compression at 65ms (Argon Spec #6)
-                // Gamma-Exponential envelope: (t / tau) * e^(1 - t / tau) with subtle overshoot rebound
-                const envelope = (t / tau) * Math.exp(1.0 - t / tau);
-                const rebound = Math.cos(t * 9.5);
-                const currentSquash = THREE.MathUtils.clamp(this.landingImpactIntensity * envelope * rebound * 0.12, -0.02, 0.14);
-                this.landingSquashFactor = Math.max(0, currentSquash);
-
-                if (this.retargeter) {
-                    this.retargeter.setJumpState('LANDING', 0, this.landingSquashFactor);
-                }
-
-                if (t >= 0.45) {
-                    this.jumpState = 'GROUNDED';
-                    this.landingSquashFactor = 0;
-                    if (this.retargeter) {
-                        this.retargeter.setJumpState('GROUNDED', 0, 0);
-                    }
-                }
-            } else {
-                // Normal grounded walking / running / idle
-                this.player.position.y = terrainY;
-                this.isGrounded = true;
-                this.verticalVelocity = 0;
-                if (this.retargeter && this.retargeter.jumpState !== 'GROUNDED') {
-                    this.retargeter.setJumpState('GROUNDED', 0, 0);
-                }
-            }
-        } else {
-            // When seated, maintain anchored seat position and altitude (e.g. on raised decks/tatami)
-            if (this.currentSeatAnchor && this.interactionManager) {
-                const seatPos = this.interactionManager.getSeatSlotPosition(this.currentSeatAnchor.id, 'player') || this.currentSeatAnchor.position;
-                this.player.position.x = seatPos.x;
-                this.player.position.z = seatPos.z;
-                if (seatPos.y !== undefined) {
-                    this.player.position.y = seatPos.y;
-                }
-                this.player.rotation.y = this.currentSeatAnchor.rotationY || 0;
-            }
-        }
-
+        const floor = this.getTerrainHeight(position.x, position.z);
+        this.updatePlayerJump(delta, floor, speed);
+        this.playerContactShadow?.position.set(position.x, floor + 0.02, position.z);
         if (this.playerContactShadow) {
-            this.playerContactShadow.position.set(
-                this.player.position.x,
-                this.player.position.y + 0.02,
-                this.player.position.z
-            );
+            const lift = Math.min(1, Math.max(0, position.y - floor));
+            this.playerContactShadow.material.opacity = 0.88 - lift * 0.56;
+            this.playerContactShadow.scale.setScalar(1 + lift * 0.38);
+        }
+        this.retargeter?.update(delta, speed > 0.06, speed > 3.8, {
+            moveSpeed: speed,
+            travelDistance: distance,
+            turnDistance,
+            hologramTyping: this.isGrounded && this.inworldHologram?.enabled && this.inworldHologram.localHolo?.visible,
+            groundHeight: this.samplePlayerGround,
+            groundClearance: Math.max(0, position.y - floor)
+        });
+    }
+
+    updatePlayerJump(delta, floor, speed) {
+        const position = this.player.position;
+        if (this.keys.jump && !this.jumpWasHeld) this.jumpBufferTimer = 0.14;
+        this.jumpWasHeld = this.keys.jump;
+        this.coyoteTimer = this.isGrounded ? 0.10 : Math.max(0, this.coyoteTimer - delta);
+
+        if (this.isGrounded && floor < position.y - 0.24) {
+            if (this.jumpState === 'ANTICIPATION') {
+                this.launchJump(speed);
+            } else {
+                this.isGrounded = false;
+                this.jumpState = 'AIRBORNE';
+            }
         }
 
-        // Drive Avatar Retargeter Locomotion
-        if (this.retargeter) {
-            this.retargeter.update(delta, isMoving, isSprinting);
+        if (this.jumpState === 'LANDING') {
+            this.landingSpringTime += delta;
+            if (this.landingSpringTime >= 0.45) this.jumpState = 'GROUNDED';
         }
+        const canLaunch = (this.isGrounded && this.jumpState !== 'ANTICIPATION' &&
+            (this.jumpState !== 'LANDING' || this.landingSpringTime >= 0.065)) ||
+            (!this.isGrounded && this.coyoteTimer > 0);
+        if (canLaunch && this.jumpBufferTimer > 0) {
+            this.jumpConsumed = true;
+            this.jumpBufferTimer = 0;
+            if (this.isGrounded) {
+                this.jumpState = 'ANTICIPATION';
+                this.jumpTimer = 0.075;
+            } else {
+                this.launchJump(speed);
+            }
+        }
+        this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - delta);
+
+        if (this.jumpState === 'ANTICIPATION') {
+            position.y = floor;
+            this.jumpTimer -= delta;
+            if (this.jumpTimer > 0) {
+                this.retargeter?.setJumpState('ANTICIPATION');
+                return;
+            }
+            this.launchJump(speed);
+            delta = Math.max(0, -this.jumpTimer);
+        }
+
+        if (!this.isGrounded) {
+            const previousVelocity = this.verticalVelocity;
+            this.verticalVelocity = Math.max(-16, previousVelocity - 21.0 * delta);
+            position.y += (previousVelocity + this.verticalVelocity) * 0.5 * delta;
+            if (position.y > floor || this.verticalVelocity > 0) {
+                this.retargeter?.setJumpState('AIRBORNE', this.verticalVelocity);
+                return;
+            }
+
+            this.jumpState = 'LANDING';
+            this.landingSpringTime = 0;
+            this.isGrounded = true;
+            const impact = Math.abs(this.verticalVelocity);
+            this.retargeter?.triggerLanding(impact, getGaitSpeed(speed));
+            if (impact > 2 && this.footstepAudio && this.surfaceDetector) {
+                const ground = this.surfaceDetector.detect(position.x, position.z);
+                this.footstepAudio.playFootstep(ground, impact > 4.6);
+                this.footfallEffects?.spawn(position.x, floor, position.z, ground, Math.min(2, impact * 0.30));
+            }
+        }
+
+        this.verticalVelocity = 0;
+        position.y = floor;
+        this.retargeter?.setJumpState(this.jumpState);
+    }
+
+    launchJump(speed) {
+        this.jumpState = 'AIRBORNE';
+        this.isGrounded = false;
+        this.coyoteTimer = 0;
+        this.verticalVelocity = 4.8 + 0.55 * getGaitSpeed(speed);
     }
 
     updateCamera(delta) {
-        if (!this.player || !this.camera) return;
-        if (this.isCinematicCamera) return;
+        if (!this.player || !this.camera || this.isCinematicCamera) return;
 
-        const smooth = Math.min(1, delta * 15);
+        const smooth = 1 - Math.exp(-15 * delta);
         this.cameraRotation.yaw += (this.targetCameraRotation.yaw - this.cameraRotation.yaw) * smooth;
         this.cameraRotation.pitch += (this.targetCameraRotation.pitch - this.cameraRotation.pitch) * smooth;
-        this.cameraDistance += (this.targetCameraDistance - this.cameraDistance) * Math.min(1, delta * 14);
+        this.cameraDistance += (this.targetCameraDistance - this.cameraDistance) * smooth;
 
-        const camX = this.player.position.x + Math.sin(this.cameraRotation.yaw) * Math.cos(this.cameraRotation.pitch) * this.cameraDistance;
-        const camY = this.player.position.y + Math.sin(this.cameraRotation.pitch) * this.cameraDistance + 1.65;
-        const camZ = this.player.position.z + Math.cos(this.cameraRotation.yaw) * Math.cos(this.cameraRotation.pitch) * this.cameraDistance;
-
-        this.camera.position.set(camX, camY, camZ);
-        this.camera.lookAt(this.player.position.x, this.player.position.y + 1.22, this.player.position.z);
+        const position = this.player.position;
+        if (this.cameraFollowY === null || Math.abs(this.cameraFollowY - position.y) > 2.4) {
+            this.cameraFollowY = position.y;
+        } else {
+            const heightResponse = this.isGrounded ? 9 : 5;
+            this.cameraFollowY += (position.y - this.cameraFollowY) * (1 - Math.exp(-heightResponse * delta));
+        }
+        const orbit = Math.cos(this.cameraRotation.pitch) * this.cameraDistance;
+        const x = position.x + Math.sin(this.cameraRotation.yaw) * orbit;
+        const y = this.cameraFollowY + Math.sin(this.cameraRotation.pitch) * this.cameraDistance + 1.65;
+        const z = position.z + Math.cos(this.cameraRotation.yaw) * orbit;
+        const focus = this.cameraFocus.set(position.x, this.cameraFollowY + 1.22, position.z);
+        const direction = this.cameraSweep.set(x, Math.max(y, this.getTerrainHeight(x, z) + 0.45), z).sub(focus);
+        const desiredDistance = direction.length();
+        direction.divideScalar(desiredDistance);
+        const extraObstacles = position.x > 20 && position.z < -17 && position.z > -52 ? this.mapleCameraObstacles
+            : position.z < -43 ? this.pineCameraObstacles : null;
+        let clearance = this.traceCameraClearance(focus, direction, desiredDistance, extraObstacles);
+        if (clearance < 1.05) {
+            const lifted = this.cameraLiftedSweep.copy(direction);
+            lifted.y += 1.12 - clearance;
+            lifted.normalize();
+            const liftedClearance = this.traceCameraClearance(focus, lifted, desiredDistance, extraObstacles);
+            const shoulder = this.cameraShoulderSweep;
+            const lateralX = direction.z * 0.82;
+            const lateralZ = -direction.x * 0.82;
+            let chosen = liftedClearance;
+            if (chosen < 0.85) {
+                for (const side of [-1, 1]) {
+                    shoulder.copy(direction);
+                    shoulder.x += side * lateralX;
+                    shoulder.z += side * lateralZ;
+                    shoulder.y += 0.58;
+                    shoulder.normalize();
+                    const shoulderClearance = this.traceCameraClearance(focus, shoulder, desiredDistance, extraObstacles);
+                    if (shoulderClearance > chosen) {
+                        chosen = shoulderClearance;
+                        lifted.copy(shoulder);
+                    }
+                }
+            }
+            if (chosen > clearance) {
+                clearance = chosen;
+                direction.copy(lifted);
+            }
+        }
+        if (!delta || this.cameraClearance == null || clearance < this.cameraClearance) {
+            this.cameraClearance = clearance;
+        } else {
+            this.cameraClearance += (clearance - this.cameraClearance) * (1 - Math.exp(-4.5 * delta));
+        }
+        this.camera.position.copy(focus).addScaledVector(direction, this.cameraClearance);
+        this.camera.lookAt(focus);
     }
 
-    checkInteractions() {
-        if (!this.player || !this.isExploreMode || document.body.classList.contains('mode-focus')) {
-            this.activeInteractTarget = null;
-            this.nearbyAnchor = null;
-            this.nearbyNpc = null;
-            if (this.interactPromptEl) {
-                this.interactPromptEl.classList.add('hidden');
-                this.interactPromptEl.style.display = 'none';
-            }
-            return;
+    traceCameraClearance(focus, direction, desiredDistance, extraObstacles) {
+        const ray = this.cameraSightline;
+        ray.set(focus, direction);
+        ray.near = 0.08;
+        ray.far = desiredDistance + 0.25;
+        const hits = this.cameraHits;
+        hits.length = 0;
+        ray.intersectObjects(this.cameraObstacles, false, hits);
+        if (extraObstacles) ray.intersectObjects(extraObstacles, false, hits);
+        let clearance = Math.min(desiredDistance, hits.length ? hits[0].distance - 0.24 : desiredDistance);
+        if (focus.x < -8 && focus.x > -45 && focus.z < -9 && focus.z > -51) {
+            clearance = this.worldComposition.bambooForest.cameraClearance(focus, direction, clearance);
         }
-
-        for (let i = 0; i < _interactionCandidates.length; i++) {
-            _interactionCandidates[i].data = null;
-            _interactionCandidates[i].action = null;
-        }
-        _interactionCandidates.length = 0;
-
-        const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-
-        // 1. If currently seated, prompt to stand up (anchored above player)
-        if (this.isSitting) {
-            const slot = getCandidateSlot(_interactionCandidates.length);
-            slot.type = 'seat_exit';
-            slot.data = null;
-            slot.dist = 0;
-            slot.posX = this.player.position.x;
-            slot.posY = this.player.position.y + 1.25;
-            slot.posZ = this.player.position.z;
-            slot.icon = 'chair';
-            slot.actionText = t ? t('prompt_stand') : 'Stand Up';
-            slot.action = () => this.standUp();
-            _interactionCandidates.push(slot);
-        } else {
-            // 2. Check nearby interaction anchors (Benches, Chairs, Desks, Kiosks, Vending Machines)
-            if (this.interactionManager) {
-                for (const anchor of this.interactionManager.anchors.values()) {
-                    const ay = anchor.position.y !== undefined ? anchor.position.y : this.getTerrainHeight(anchor.position.x, anchor.position.z);
-                    const isSeat = anchor.type === 'seat';
-                    const cap = anchor.capacity || (anchor.category === 'bench' ? 2 : 1);
-                    const isFull = isSeat && this.interactionManager.isOccupied(anchor.id);
-
-                    // Skip fully occupied seats so player doesn't try to sit on an occupied single seat
-                    if (isSeat && isFull) continue;
-
-                    let checkX, checkY, checkZ;
-                    if (isSeat && cap > 1) {
-                        const freePos = this.interactionManager.getSeatSlotPosition(anchor.id, 'player', this.player.position);
-                        if (freePos) {
-                            checkX = freePos.x;
-                            checkY = freePos.y !== undefined ? freePos.y : ay;
-                            checkZ = freePos.z;
-                        } else {
-                            checkX = anchor.position.x;
-                            checkY = ay;
-                            checkZ = anchor.position.z;
-                        }
-                    } else {
-                        checkX = anchor.position.x;
-                        checkY = ay;
-                        checkZ = anchor.position.z;
-                    }
-
-                    const dx = this.player.position.x - checkX;
-                    const dy = this.player.position.y - checkY;
-                    const dz = this.player.position.z - checkZ;
-                    const distSq = dx * dx + dy * dy + dz * dz;
-                    const radius = anchor.interactionRadius || 2.2;
-
-                    if (distSq <= radius * radius) {
-                        const d = Math.sqrt(distSq);
-                        let icon = 'chair';
-                        let actionText = t ? t('prompt_sit') : 'Sit';
-                        let hoverY = checkY + 0.95;
-
-                        if (anchor.type === 'vending_machine') {
-                            icon = 'coffee';
-                            actionText = t ? t('prompt_buy_drink') : 'Buy Drink';
-                            hoverY = ay + 1.2;
-                        } else if (anchor.type === 'terminal_kiosk') {
-                            icon = 'terminal';
-                            actionText = t ? t('prompt_terminal') : 'Terminal';
-                            hoverY = ay + 1.35;
-                        } else if (anchor.category === 'cafe_stool') {
-                            icon = 'coffee';
-                            actionText = t ? t('prompt_bar_stool') : 'Sit at Bar';
-                            hoverY = ay + 1.0;
-                        } else if (anchor.category === 'coding_desk') {
-                            icon = 'terminal';
-                            actionText = t ? t('prompt_coding_desk') : 'Coding Desk';
-                            hoverY = ay + 1.0;
-                        } else if (anchor.type === 'bicycle') {
-                            icon = 'bell';
-                            actionText = t ? t('prompt_ring_bell') : 'Ring Bell';
-                            hoverY = ay + 0.95;
-                        } else if (anchor.type === 'notice_board') {
-                            icon = 'file-text';
-                            actionText = t ? (window.TeleTermI18n?.currentLang === 'vi' ? 'Bảng Treo Thưởng' : 'Notice Board') : 'Notice Board';
-                            hoverY = ay + 1.25;
-                        } else if (anchor.category === 'party_boombox' || anchor.type === 'party_boombox') {
-                            icon = 'music';
-                            actionText = (window.TeleTermI18n?.currentLang === 'vi') ? 'Điều Khiển Boombox 📻' : 'Party Boombox 📻';
-                            hoverY = ay + 0.85;
-                        } else if (anchor.category === 'cooking_hearth') {
-                            icon = 'fire';
-                            actionText = (window.TeleTermI18n?.currentLang === 'vi') ? 'Nướng Cá Lửa Trại 🐟' : 'Roast Fish over Hearth 🐟';
-                            hoverY = ay + 0.85;
-                        } else if (anchor.category === 'pomodoro_sanctuary' || anchor.type === 'pomodoro_sanctuary') {
-                            icon = 'clock';
-                            actionText = (window.TeleTermI18n?.currentLang === 'vi') ? 'Tập Trung Pomodoro 🧘' : 'Zen Pomodoro Focus 🧘';
-                            hoverY = ay + 0.95;
-                        } else if (isSeat && cap > 1) {
-                            const occupants = this.interactionManager.getOccupants(anchor.id);
-                            if (occupants && occupants.length > 0) {
-                                const otherId = occupants[0];
-                                let otherName = '';
-                                if (otherId === 'sakura') otherName = 'Sakura';
-                                else if (otherId === 'kaede') otherName = 'Kaede';
-                                else if (otherId === 'lumina') otherName = 'Lumina';
-                                else if (otherId === 'ren') otherName = 'Ren';
-                                else if (otherId === 'kaito') otherName = 'Kaito';
-                                else if (window.multiplayerClient?.remotePlayers?.has(otherId)) {
-                                    otherName = window.multiplayerClient.remotePlayers.get(otherId).username;
-                                }
-
-                                if (otherName) {
-                                    actionText = (window.TeleTermI18n?.currentLang === 'vi')
-                                        ? `Ngồi chung ghế (cạnh ${otherName})`
-                                        : `Sit Together (next to ${otherName})`;
-                                } else {
-                                    actionText = (window.TeleTermI18n?.currentLang === 'vi')
-                                        ? 'Ngồi chung ghế'
-                                        : 'Share Bench';
-                                }
-                            }
-                        }
-
-                        const slot = getCandidateSlot(_interactionCandidates.length);
-                        slot.type = 'anchor';
-                        slot.data = anchor;
-                        slot.dist = d;
-                        slot.posX = checkX;
-                        slot.posY = hoverY;
-                        slot.posZ = checkZ;
-                        slot.icon = icon;
-                        slot.actionText = actionText;
-                        slot.action = () => {
-                            if (anchor.type === 'seat') this.sitDown(anchor);
-                            else if (anchor.type === 'terminal_kiosk') {
-                                if (this.onToggleUi) this.onToggleUi();
-                                this.onToast(t ? t('toast_terminal_opened') : 'Opened public Hologram Terminal!', 'info');
-                            } else if (anchor.type === 'notice_board') {
-                                if (this.noticeBoardModal) this.noticeBoardModal.open();
-                            } else if (anchor.type === 'bicycle') {
-                                this.playBicycleBellSound();
-                                window.dispatchEvent(new CustomEvent('teleterm:interact-object', { detail: { target: 'vintage-bicycle' } }));
-                                this.onToast(t ? t('toast_bicycle_bell') : '*Ding-ding!* The vintage bicycle bell chimes warmly.', 'info');
-                            } else if (anchor.type === 'vending_machine') {
-                                this.playVendingSound();
-                                if (window.playerInventory) {
-                                    const added = window.playerInventory.addItem({
-                                        id: 'drink_green_tea',
-                                        name: 'Iced Green Tea Can',
-                                        vi: 'Lon Trà Xanh Lạnh',
-                                        icon: 'coffee',
-                                        type: 'consumable',
-                                        holdable: true,
-                                        handPose: 'small_can',
-                                        useAnimation: 'DrinkCan',
-                                        useSound: 'drink_soft',
-                                        model: 'can_green_tea'
-                                    });
-                                    if (added) {
-                                        const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-                                        this.onToast(t ? t('toast_vending_purchased') : 'Retrieved an iced green tea from the vending machine!', 'success');
-                                    }
-                                } else {
-                                    this.onToast(t ? t('toast_vending_drink') : 'Retrieved an iced green tea from the vending machine!', 'info');
-                                }
-                            } else if (typeof anchor.action === 'function') {
-                                anchor.action();
-                            } else if (anchor.category === 'party_boombox' || anchor.type === 'party_boombox') {
-                                if (window.spatialBoomboxManager) {
-                                    window.spatialBoomboxManager.openControlPanel();
-                                }
-                            } else if (anchor.category === 'cooking_hearth') {
-                                if (window.campfireCookingSystem) {
-                                    window.campfireCookingSystem.open();
-                                }
-                            } else if (anchor.category === 'pomodoro_sanctuary' || anchor.type === 'pomodoro_sanctuary') {
-                                if (window.zenGardenPomodoro) {
-                                    window.zenGardenPomodoro.open();
-                                }
-                            }
-                        };
-                        _interactionCandidates.push(slot);
-                    }
-                }
+        for (let distance = 0.5; distance < clearance; distance += 0.5) {
+            const ground = this.getTerrainHeight(focus.x + direction.x * distance, focus.z + direction.z * distance);
+            if (focus.y + direction.y * distance < ground + 0.22) {
+                clearance = distance - 0.25;
+                break;
             }
+        }
+        return Math.max(0.22, clearance);
+    }
 
-            // 3. Check nearby NPCs
-            this.npcs.forEach(npc => {
-                const dx = this.player.position.x - npc.position.x;
-                const dy = this.player.position.y - npc.position.y;
-                const dz = this.player.position.z - npc.position.z;
-                const distSq = dx * dx + dy * dy + dz * dz;
-                const time = (performance.now() - this.worldStartTime) / 1000;
-                if (npc.userData && npc.userData.ring) {
-                    npc.userData.ring.material.opacity = (distSq < 12.96) ? (0.7 + Math.sin(time * 4) * 0.25) : 0.45;
+    checkInteractions(blocked = false) {
+        const i18n = window.TeleTermI18n;
+        const playerPos = this.player?.position;
+        interactionCandidates.length = 0;
+
+        if (!blocked && playerPos) {
+            if (this.isSitting) {
+                addInteractionCandidate('seat_exit', null, 0, playerPos, playerPos.y + 1.25, 'chair', i18n?.t('prompt_stand') ?? 'Stand Up');
+            } else if (this.isGrounded) {
+                this.collectNearbyAnchors(playerPos, i18n);
+                this.collectNearbyNpcs(playerPos, i18n);
+
+                const warp = this.worldComposition?.toriiWarp;
+                const warpPrompt = warp?.getNearbyPrompt(playerPos);
+                if (warpPrompt) {
+                    const { destination, groundY } = warp.nearbyShrine;
+                    const distance = Math.hypot(playerPos.x - destination.pos.x, playerPos.z - destination.pos.z);
+                    addInteractionCandidate('torii_warp', destination, distance, destination.pos, groundY + 1.8,
+                        'compass', warpPrompt.text.replace(/^\[E\]\s*/, ''));
                 }
 
-                if (distSq <= 12.25) {
-                    const d = Math.sqrt(distSq);
-                    const name = npc.userData?.name || 'NPC';
-                    const slot = getCandidateSlot(_interactionCandidates.length);
-                    slot.type = 'npc';
-                    slot.data = npc;
-                    slot.dist = d;
-                    slot.posX = npc.position.x;
-                    slot.posY = npc.position.y + 1.35;
-                    slot.posZ = npc.position.z;
-                    slot.icon = 'message-circle';
-                    slot.actionText = t ? t('prompt_talk', { name }) : `Talk (${name})`;
-                    slot.action = () => {
-                        const npcId = (npc.userData?.id || 'lumina').toLowerCase();
-                        window.dispatchEvent(new CustomEvent('teleterm:npc-talk', {
-                            detail: { npcName: npc.userData.name, npcId }
-                        }));
-                        if (this.timeOfDayQuestManager) {
-                            this.timeOfDayQuestManager.onNpcInteracted(npcId);
-                        }
-                        if (this.visualNovelDialogue) {
-                            const dialogue = this.getNpcVnDialogueData(npcId);
-                            this.visualNovelDialogue.open(npcId, dialogue.lines, dialogue.choices);
-                        } else if (this.onNpcInteract) {
-                            this.onNpcInteract(npc.userData.id);
-                        }
-                    };
-                    _interactionCandidates.push(slot);
+                const onsen = this.worldComposition?.bambooOnsen;
+                const onsenPrompt = onsen?.getNearbyPrompt(playerPos);
+                if (onsenPrompt) {
+                    const distance = Math.hypot(playerPos.x - onsen.center.x, playerPos.z - onsen.center.z);
+                    addInteractionCandidate('onsen_soak', onsen, onsen.isPlayerSoaking ? 0 : distance,
+                        onsen.center, onsen.waterY + 1.2, 'bath', onsenPrompt.text.replace(/^\[E\]\s*/, ''));
                 }
-            });
-
-            // 4. Check nearby Torii Fast-Travel Waystone Shrine
-            const toriiPrompt = this.worldComposition?.toriiWarp?.getNearbyPrompt();
-            if (toriiPrompt && this.worldComposition?.toriiWarp?.nearbyShrine) {
-                const shrine = this.worldComposition.toriiWarp.nearbyShrine;
-                const slot = getCandidateSlot(_interactionCandidates.length);
-                slot.type = 'torii_warp';
-                slot.data = shrine;
-                slot.dist = 1.0;
-                slot.posX = shrine.destination.pos.x;
-                slot.posY = shrine.groundY + 1.8;
-                slot.posZ = shrine.destination.pos.z;
-                slot.icon = 'compass';
-                slot.actionText = toriiPrompt.text.replace(/^\[E\]\s*/, '');
-                slot.action = () => toriiPrompt.action();
-                _interactionCandidates.push(slot);
-            }
-
-            // 5. Check nearby Arashiyama Onsen Soaking Spot
-            const onsenPrompt = this.worldComposition?.bambooOnsen?.getNearbyPrompt(this.player.position);
-            if (onsenPrompt) {
-                const onsen = this.worldComposition.bambooOnsen;
-                const slot = getCandidateSlot(_interactionCandidates.length);
-                slot.type = 'onsen_soak';
-                slot.data = onsen;
-                slot.dist = 1.1;
-                slot.posX = onsen.center.x;
-                slot.posY = onsen.waterY + 1.2;
-                slot.posZ = onsen.center.z;
-                slot.icon = 'bath';
-                slot.actionText = onsenPrompt.text.replace(/^\[E\]\s*/, '');
-                slot.action = () => onsenPrompt.action();
-                _interactionCandidates.push(slot);
             }
         }
 
-        // Prioritize strictly closest interactive object to the player!
-        _interactionCandidates.sort((a, b) => {
-            const isKaitoA = a.type === 'npc' && a.data?.userData?.id === 'kaito';
-            const isKaitoB = b.type === 'npc' && b.data?.userData?.id === 'kaito';
-            const isBarSeatA = a.type === 'anchor' && (a.data?.category === 'cafe_stool' || a.data?.id?.includes('cafe') || a.data?.id?.includes('bar'));
-            const isBarSeatB = b.type === 'anchor' && (b.data?.category === 'cafe_stool' || b.data?.id?.includes('cafe') || b.data?.id?.includes('bar'));
-
-            if (isKaitoA && isBarSeatB && a.dist <= 3.5) return -1;
-            if (isKaitoB && isBarSeatA && b.dist <= 3.5) return 1;
-
-            return a.dist - b.dist;
-        });
-        const closest = _interactionCandidates[0] || null;
-        this.activeInteractTarget = closest;
-        if (closest) {
-            _tempPromptPos.set(closest.posX, closest.posY, closest.posZ);
-            closest.pos = _tempPromptPos;
+        let target = null;
+        let bestScore = Infinity;
+        if (playerPos) {
+            const aimX = -Math.sin(this.cameraRotation.yaw);
+            const aimZ = -Math.cos(this.cameraRotation.yaw);
+            for (const candidate of interactionCandidates) {
+                const dx = candidate.posX - playerPos.x;
+                const dz = candidate.posZ - playerPos.z;
+                const ahead = (dx * aimX + dz * aimZ) / Math.max(0.5, Math.hypot(dx, dz));
+                const petBias = candidate.data?.category === 'pet_companion' ? 1.7 : 0;
+                const sticky = candidate.key === this.interactTargetKey ? 0.16 : 0;
+                const score = candidate.dist + 0.6 * (1 - ahead) + petBias - sticky;
+                if (score < bestScore) {
+                    bestScore = score;
+                    target = candidate;
+                }
+            }
         }
-
-        if (closest && closest.type === 'anchor') {
-            this.nearbyAnchor = closest.data;
-            this.nearbyNpc = null;
-        } else if (closest && closest.type === 'npc') {
-            this.nearbyNpc = closest.data;
-            this.nearbyAnchor = null;
-        } else {
-            this.nearbyAnchor = null;
-            this.nearbyNpc = null;
-        }
-
-        // Project position in 3D screen space
+        this.activeInteractTarget = target;
+        this.interactTargetKey = target?.key ?? null;
+        this.nearbyAnchor = target?.type === 'anchor' ? target.data : null;
+        this.nearbyNpc = target?.type === 'npc' ? target.data : null;
         this.updatePromptScreenPosition();
     }
 
-    updatePromptScreenPosition() {
-        if (!this.interactPromptEl) return;
-        if (!this.activeInteractTarget || !this.isExploreMode || document.body.classList.contains('mode-focus')) {
-            this.interactPromptEl.classList.add('hidden');
-            this.interactPromptEl.classList.remove('docked-bottom');
-            this.interactPromptEl.style.display = 'none';
-            return;
-        }
+    collectNearbyAnchors(playerPos, i18n) {
+        const manager = this.interactionManager;
+        if (!manager) return;
+        for (const anchor of manager.anchors.values()) {
+            const prompt = anchorPrompts[anchor.category] ?? anchorPrompts[anchor.type];
+            const isSeat = anchor.type === 'seat';
+            if ((!prompt && typeof anchor.action !== 'function') || (isSeat && manager.isOccupied(anchor.id))) continue;
+            if (anchor.category === 'pet_companion' && !this.petCompanionSystem && !window.petCompanionSystem) continue;
 
-        // When seated, dock cleanly to bottom center above hotbar/thumb-deck
-        // Completely eliminates any collision with head, hair, and overhead rank/identity badges!
-        if (this.isSitting && this.activeInteractTarget?.type === 'seat_exit') {
-            this.interactPromptEl.classList.remove('hidden');
-            this.interactPromptEl.classList.add('docked-bottom');
-            this.interactPromptEl.style.display = 'flex';
-            this.interactPromptEl.style.left = '50%';
-            this.interactPromptEl.style.top = 'auto';
-            this.interactPromptEl.style.bottom = '96px';
-            this.interactPromptEl.style.transform = 'translateX(-50%)';
+            const capacity = anchor.capacity || (anchor.category === 'bench' ? 2 : 1);
+            const position = isSeat && capacity > 1
+                ? (manager.getSeatSlotPosition(anchor.id, 'player', playerPos) ?? anchor.position)
+                : anchor.position;
+            const y = position.y ?? anchor.position.y ?? this.getTerrainHeight(position.x, position.z);
+            const dx = playerPos.x - position.x;
+            const dy = playerPos.y - y;
+            const dz = playerPos.z - position.z;
+            const distanceSq = dx * dx + dy * dy + dz * dz;
+            const radius = anchor.interactionRadius ?? 2.2;
+            if (distanceSq > radius * radius) continue;
 
-            const iconEl = document.getElementById('interact-prompt-icon');
-            const textEl = document.getElementById('interact-prompt-text');
-            const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-            const action = this.activeInteractTarget.actionText || (t ? t('prompt_stand') : 'Stand Up');
-            const pressWord = t ? t('prompt_press') : 'Press';
-            const toWord = t ? t('prompt_to') : 'to';
-            if (iconEl && textEl) {
-                const iconName = this.activeInteractTarget.icon || 'chair';
-                iconEl.innerHTML = window.TeleTermIcons ? window.TeleTermIcons.render(iconName, { size: 14 }) : '';
-                textEl.textContent = action;
-                const prefixEl = this.interactPromptEl.querySelector('.interact-prompt-prefix');
-                const toEl = this.interactPromptEl.querySelector('.interact-prompt-to');
-                if (prefixEl) prefixEl.textContent = pressWord;
-                if (toEl) toEl.textContent = toWord;
+            const icon = prompt?.[0] ?? 'circle';
+            const height = y + (prompt?.[3] ?? 0.95);
+            let label = prompt ? (i18n?.t(prompt[1]) ?? prompt[2]) : (anchor.label || 'Interact');
+            if (isSeat && capacity > 1) {
+                const occupantId = manager.getOccupants(anchor.id)?.[0];
+                if (occupantId) {
+                    const name = this.npcs.find(npc => npc.userData.id === occupantId)?.userData.name ??
+                        window.multiplayerClient?.remotePlayers?.get(occupantId)?.username;
+                    label = name
+                        ? (i18n?.t('prompt_sit_together', { name }) ?? `Sit Together (next to ${name})`)
+                        : (i18n?.t('prompt_share_bench') ?? 'Share Bench');
+                }
             }
+            addInteractionCandidate('anchor', anchor, Math.sqrt(distanceSq), position, height, icon, label);
+        }
+    }
+
+    collectNearbyNpcs(playerPos, i18n) {
+        const time = (performance.now() - this.worldStartTime) / 1000;
+        for (const npc of this.npcs) {
+            const dx = playerPos.x - npc.position.x;
+            const dy = playerPos.y - npc.position.y;
+            const dz = playerPos.z - npc.position.z;
+            const distanceSq = dx * dx + dy * dy + dz * dz;
+            const ring = npc.userData?.ring;
+            if (ring) {
+                ring.visible = distanceSq < 12.96;
+                if (ring.visible) ring.material.opacity = 0.42 + Math.sin(time * 3) * 0.11;
+            }
+            if (distanceSq > 12.25) continue;
+            const name = npc.userData?.name || 'NPC';
+            addInteractionCandidate('npc', npc, Math.sqrt(distanceSq), npc.position, npc.position.y + 1.35,
+                'message-circle', i18n?.t('prompt_talk', { name }) ?? `Talk (${name})`);
+        }
+    }
+
+    activateInteraction({ type, data }) {
+        if (type === 'seat_exit') {
+            this.standUp();
+        } else if (type === 'torii_warp') {
+            this.worldComposition.toriiWarp.openWarpModal();
+        } else if (type === 'onsen_soak') {
+            data.toggleSoaking(this.player.position);
+            this.teleportPlayer(this.player.position.x, this.player.position.z);
+            this.playerEmote = null;
+            this.retargeter?.setAnimation(data.isPlayerSoaking ? 'Meditate' : 'Idle');
+        } else if (type === 'npc') {
+            const npcId = (data.userData?.id || 'lumina').toLowerCase();
+            window.dispatchEvent(new CustomEvent('teleterm:npc-talk', {
+                detail: { npcName: data.userData.name, npcId }
+            }));
+            if (this.visualNovelDialogue) {
+                const dialogue = this.getNpcVnDialogueData(npcId);
+                this.visualNovelDialogue.open(npcId, dialogue.lines, dialogue.choices);
+            } else {
+                this.onNpcInteract?.(npcId);
+            }
+        } else if (type === 'anchor') {
+            this.activateAnchor(data);
+        }
+    }
+
+    activateAnchor(anchor) {
+        const i18n = window.TeleTermI18n;
+        switch (anchor.type) {
+            case 'seat':
+                this.sitDown(anchor);
+                return;
+            case 'terminal_kiosk':
+                this.openKiosk();
+                return;
+            case 'notice_board':
+                this.noticeBoardModal?.open();
+                return;
+            case 'telescope':
+                this.openTelescope(anchor);
+                return;
+            case 'bicycle':
+                this.playBicycleBellSound();
+                window.dispatchEvent(new CustomEvent('teleterm:interact-object', { detail: { target: 'vintage-bicycle' } }));
+                this.onToast(i18n?.t('toast_bicycle_bell') ?? 'The vintage bicycle bell chimes.', 'info');
+                return;
+            case 'vending_machine':
+                void this.vendGreenTea();
+                return;
+            default:
+                anchor.action?.();
+        }
+    }
+
+    openTelescope(anchor) {
+        if (this.telescopeFov !== undefined) return;
+        if (!this.telescopeOverlay) {
+            const overlay = document.createElement('div');
+            overlay.id = 'telescope-view';
+            overlay.className = 'telescope-view hidden';
+            overlay.setAttribute('role', 'dialog');
+            overlay.setAttribute('aria-modal', 'true');
+            const title = document.createElement('span');
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.addEventListener('click', () => this.closeTelescope());
+            overlay.append(title, close);
+            document.body.append(overlay);
+            this.telescopeOverlay = overlay;
+        }
+        const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+        const title = vi ? 'Hồ cá Koi · Thung lũng Phong' : 'Koi Pond · Maple Valley';
+        this.telescopeOverlay.firstElementChild.textContent = title;
+        this.telescopeOverlay.lastElementChild.textContent = vi ? 'Rời kính' : 'Leave telescope';
+        this.telescopeOverlay.setAttribute('aria-label', title);
+        const { target } = ALPINE_OVERLOOK.telescope;
+        const at = anchor.position;
+        const yaw = anchor.rotationY;
+        this.telescopeFov = this.camera.fov;
+        this.isCinematicCamera = true;
+        this.camera.position.set(at.x - Math.sin(yaw) * 0.68, at.y + 1.24, at.z - Math.cos(yaw) * 0.68);
+        this.camera.lookAt(target.x, target.y, target.z);
+        this.camera.fov = 27;
+        this.camera.updateProjectionMatrix();
+        document.body.classList.add('telescope-active');
+        this.telescopeOverlay.classList.remove('hidden');
+        this.telescopeOverlay.lastElementChild.focus({ preventScroll: true });
+    }
+
+    closeTelescope() {
+        if (this.telescopeFov === undefined) return;
+        this.camera.fov = this.telescopeFov;
+        this.telescopeFov = undefined;
+        this.camera.updateProjectionMatrix();
+        this.isCinematicCamera = false;
+        document.body.classList.remove('telescope-active');
+        this.telescopeOverlay.classList.add('hidden');
+        this.updateCamera(0);
+        this.canvas.focus({ preventScroll: true });
+    }
+
+    async vendGreenTea() {
+        const inventory = window.playerInventory;
+        if (!inventory || this.isVendingTea) return;
+        const i18n = window.TeleTermI18n;
+        const success = () => {
+            this.playVendingSound();
+            this.onToast(i18n?.t('toast_vending_purchased') ?? 'Retrieved an iced green tea.', 'success');
+            void this.questManager?.recordEvent('hold_item', { itemId: 'drink_green_tea' });
+        };
+
+        if (inventory.inventoryRevision == null && !document.body.classList.contains('game-only')) {
+            if (inventory.addItem({ id: 'drink_green_tea' })) success();
             return;
-        } else {
-            this.interactPromptEl.classList.remove('docked-bottom');
-            this.interactPromptEl.style.bottom = '';
         }
 
-        const targetPos = this.activeInteractTarget.pos;
-        if (!targetPos || !this.camera) {
-            this.interactPromptEl.classList.add('hidden');
-            this.interactPromptEl.style.display = 'none';
+        this.isVendingTea = true;
+        try {
+            this.vendingOperationId ||= window.multiplayerClient?.createInventoryOperationId?.() ||
+                Array.from(crypto.getRandomValues(new Uint32Array(4)), word => word.toString(16)).join('-');
+            const response = await fetch('/api/dev/vending/vend', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ operationId: this.vendingOperationId }),
+                signal: AbortSignal.timeout(8000)
+            });
+            const data = await response.json();
+            if (response.ok || response.status < 500) this.vendingOperationId = null;
+            inventory.applyServerInventory(data);
+            if (response.ok && data.success) success();
+            else if (data.error === 'inventory_full') {
+                this.onToast(i18n?.t('toast_vending_full') ?? 'Make room in your inventory first.', 'warning');
+            } else throw new Error(data.error);
+        } catch {
+            this.onToast(i18n?.t('toast_vending_unavailable') ?? 'The vending machine is unavailable. Try again in a moment.', 'warning');
+        } finally {
+            this.isVendingTea = false;
+        }
+    }
+
+    updatePromptScreenPosition() {
+        const prompt = this.interactPromptEl;
+        const target = this.activeInteractTarget;
+        if (!prompt) return;
+        if (!target || !this.camera) {
+            prompt.classList.add('hidden');
+            prompt.style.display = 'none';
             return;
         }
 
-        // 1. Behind camera culling: check angle between camera forward and target vector (Zero-Allocation)
-        _tempToTarget.copy(targetPos).sub(this.camera.position);
-        this.camera.getWorldDirection(_tempCamDir);
-        if (_tempCamDir.dot(_tempToTarget.normalize()) <= 0.05) {
-            this.interactPromptEl.classList.add('hidden');
-            this.interactPromptEl.style.display = 'none';
-            return;
+        // Update text and SVG only when the action changes. The position can change every frame.
+        const i18n = window.TeleTermI18n;
+        const contentKey = target.icon + '|' + target.actionText + '|' + i18n?.currentLang;
+        const contentChanged = this.promptContentKey !== contentKey;
+        if (contentChanged) {
+            this.promptContentKey = contentKey;
+            prompt.querySelector('.interact-prompt-prefix').textContent = i18n?.t('prompt_press') ?? 'Press';
+            prompt.querySelector('.interact-prompt-to').textContent = i18n?.t('prompt_to') ?? 'to';
+            prompt.querySelector('#interact-prompt-text').textContent = target.actionText;
+            prompt.querySelector('#interact-prompt-icon').innerHTML = window.TeleTermIcons?.render(target.icon, { size: 14 }) ?? '';
+            prompt.setAttribute('aria-label', target.actionText);
         }
+        prompt.classList.toggle('touch-prompt', this.isMobileDevice);
+        prompt.style.display = 'flex';
+        prompt.classList.remove('hidden');
 
-        // 2. Frustum projection to NDC [-1, 1] (Zero-Allocation)
-        _tempProj.copy(targetPos).project(this.camera);
-        if (_tempProj.z > 1.0 || _tempProj.z < -1.0 || Math.abs(_tempProj.x) > 0.95 || Math.abs(_tempProj.y) > 0.92) {
-            this.interactPromptEl.classList.add('hidden');
-            this.interactPromptEl.style.display = 'none';
-            return;
+        const rotated = document.body.classList.contains('force-landscape') && window.innerWidth < window.innerHeight;
+        const width = rotated ? window.innerHeight : window.innerWidth;
+        const height = rotated ? window.innerWidth : window.innerHeight;
+        if (contentChanged || this.promptViewportWidth !== width) {
+            this.promptViewportWidth = width;
+            this.promptEdgeMargin = prompt.offsetWidth / 2 + 12;
         }
+        _tempPromptPos.set(target.posX, target.posY, target.posZ);
+        _tempProj.copy(_tempPromptPos).project(this.camera);
+        const screenX = (_tempProj.x * 0.5 + 0.5) * width;
+        const petOverAvatar = target.data?.category === 'pet_companion' && Math.abs(_tempProj.x) < 0.25;
+        const docked = this.isMobileDevice || target.type === 'seat_exit' || petOverAvatar || _tempProj.z < -1 || _tempProj.z > 1 ||
+            Math.abs(_tempProj.x) > 0.79 || Math.abs(_tempProj.y) > 0.77 ||
+            screenX < this.promptEdgeMargin || screenX > width - this.promptEdgeMargin;
+        prompt.classList.toggle('docked-bottom', docked);
+        if (docked) return;
 
-        // 3. Convert NDC to screen pixels
-        const isForceLandscape = document.body.classList.contains('force-landscape') && window.innerWidth < window.innerHeight;
-        const w = isForceLandscape ? window.innerHeight : window.innerWidth;
-        const h = isForceLandscape ? window.innerWidth : window.innerHeight;
-
-        const rawX = (_tempProj.x * 0.5 + 0.5) * w;
-        const rawY = (-(_tempProj.y * 0.5) + 0.5) * h;
-
-        // Viewport safe boundary clamping
-        const safeX = Math.max(50, Math.min(w - 50, rawX));
-        const safeY = Math.max(60, Math.min(h - 75, rawY));
-
-        // 4. Update prompt content (explicit Press E to action format)
-        const iconEl = document.getElementById('interact-prompt-icon');
-        const textEl = document.getElementById('interact-prompt-text');
-        const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-        const action = this.activeInteractTarget.actionText || (t ? t('prompt_interact') : 'Interact');
-        const pressWord = t ? t('prompt_press') : 'Press';
-        const toWord = t ? t('prompt_to') : 'to';
-        const activeIcon = this.activeInteractTarget.icon || 'circle';
-        const iconSvg = window.TeleTermIcons ? window.TeleTermIcons.render(activeIcon, { size: 14 }) : '';
-
-        if (iconEl && textEl) {
-            iconEl.innerHTML = iconSvg;
-            textEl.textContent = action;
-            const prefixEl = this.interactPromptEl.querySelector('.interact-prompt-prefix');
-            const toEl = this.interactPromptEl.querySelector('.interact-prompt-to');
-            if (prefixEl) prefixEl.textContent = pressWord;
-            if (toEl) toEl.textContent = toWord;
-        } else {
-            this.interactPromptEl.innerHTML = `
-                <span class="interact-prompt-prefix">${pressWord}</span>
-                <span class="interact-key-pill">E</span>
-                <span class="interact-prompt-to">${toWord}</span>
-                <span id="interact-prompt-icon" class="interact-icon">${iconSvg}</span>
-                <span id="interact-prompt-text" class="interact-text">${action}</span>
-            `;
-        }
-        this.interactPromptEl.setAttribute('title', `Click or Tap to ${action} (Press E)`);
-
-        this.interactPromptEl.style.left = `${safeX}px`;
-        this.interactPromptEl.style.top = `${safeY}px`;
-        this.interactPromptEl.style.display = 'flex';
-        this.interactPromptEl.classList.remove('hidden');
+        prompt.style.left = `${screenX}px`;
+        prompt.style.top = `${(0.5 - _tempProj.y * 0.5) * height}px`;
     }
 
     setExploreMode(isExplore) {
         this.isExploreMode = isExplore;
         if (!isExplore) {
-            this.keys.forward = false;
-            this.keys.backward = false;
-            this.keys.left = false;
-            this.keys.right = false;
-            this.keys.sprint = false;
-            this.keys.jump = false;
-            this.joystickVector.x = 0;
-            this.joystickVector.y = 0;
-            if (this.interactPromptEl) {
-                this.interactPromptEl.classList.add('hidden');
-            }
+            this.clearPlayerInput();
+            this.checkInteractions(true);
         }
     }
 
@@ -4160,15 +4017,10 @@ export class OpenWorld3D {
         }
         const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768;
         this.isMobileDevice = isMobileDevice;
-        const targetDpr = (this.graphicsSettings && this.graphicsSettings.dpr !== undefined)
-            ? this.graphicsSettings.dpr
-            : (isMobileDevice ? 1.0 : 1.25);
-        this.renderer.setPixelRatio(targetDpr);
     }
 
     getNpcVnDialogueData(npcId) {
         const id = (npcId || 'lumina').toLowerCase();
-        const ret = this.retargeter;
         const toast = this.onToast ? this.onToast.bind(this) : console.log;
 
         if (id.includes('sakura')) {
@@ -4190,7 +4042,7 @@ export class OpenWorld3D {
                         icon: 'sparkles',
                         text: { en: "Meditate in Zen posture", vi: "Ngồi thiền định thanh lọc tâm trí" },
                         action: () => {
-                            if (ret) ret.setAnimation('Meditate');
+                            this.playPlayerEmote('Meditate');
                             toast("Bạn cùng Sakura tĩnh tâm thiền định. Tinh thần đạt trạng thái Zen! (+50 XP)", "success");
                         }
                     },
@@ -4198,7 +4050,7 @@ export class OpenWorld3D {
                         icon: 'users',
                         text: { en: "Bow respectfully to Sakura", vi: "Cúi chào trang trọng phong cách Nhật" },
                         action: () => {
-                            if (ret) ret.setAnimation('Bow');
+                            this.playPlayerEmote('Bow');
                             toast("Sakura khẽ cúi đầu mỉm cười đáp lễ bạn rất nhã nhặn.", "info");
                         }
                     },
@@ -4206,7 +4058,7 @@ export class OpenWorld3D {
                         icon: 'coffee',
                         text: { en: "Sip refreshing green tea", vi: "Thưởng thức một ngụm trà xanh" },
                         action: () => {
-                            if (ret) ret.setAnimation('DrinkCan');
+                            this.playPlayerEmote('DrinkCan');
                             toast("Hương trà thơm ngát giúp bạn hồi phục năng lượng!", "info");
                         }
                     }
@@ -4238,7 +4090,7 @@ export class OpenWorld3D {
                         icon: 'users',
                         text: { en: "Salute the System Auditor", vi: "Cúi chào chuyên viên kiểm định Ren" },
                         action: () => {
-                            if (ret) ret.setAnimation('Bow');
+                            this.playPlayerEmote('Bow');
                             toast("Ren nghiêm cẩn gật đầu chào lại bạn.", "info");
                         }
                     }
@@ -4263,7 +4115,7 @@ export class OpenWorld3D {
                         icon: 'camera',
                         text: { en: "Strike a cute Photo Pose (V-Sign)", vi: "Tạo dáng V-sign chụp ảnh cùng Kaede" },
                         action: () => {
-                            if (ret) ret.setAnimation('PhotoPose');
+                            this.playPlayerEmote('PhotoPose');
                             toast("Bức ảnh kỉ niệm tuyệt đẹp cùng Kaede đã được lưu! (+50 XP)", "success");
                         }
                     },
@@ -4271,7 +4123,7 @@ export class OpenWorld3D {
                         icon: 'sparkles',
                         text: { en: "Toast to a clean release (Kanpai!)", vi: "Cùng nâng ly chúc mừng bản phát hành (Kanpai!)" },
                         action: () => {
-                            if (ret) ret.setAnimation('DrinkCan');
+                            this.playPlayerEmote('DrinkCan');
                             toast("Kanpai! Chúc mừng hệ thống vận hành trơn tru không tì vết!", "success");
                         }
                     }
@@ -4297,7 +4149,7 @@ export class OpenWorld3D {
                         icon: 'sparkles',
                         text: { en: "Dance with Lumina (Vibe Dance)", vi: "Nhảy điệu Vibe Dance cùng Lumina" },
                         action: () => {
-                            if (ret) ret.setAnimation('VibeDance');
+                            this.playPlayerEmote('VibeDance');
                             toast("Bạn và Lumina cùng nhún nhảy theo nhịp điệu anime thật vui tươi! (+50 XP)", "success");
                         }
                     },
@@ -4305,7 +4157,7 @@ export class OpenWorld3D {
                         icon: 'users',
                         text: { en: "Wave back cheerfully", vi: "Vẫy tay chào lại Lumina thân thiện" },
                         action: () => {
-                            if (ret) ret.setAnimation('Wave');
+                            this.playPlayerEmote('Wave');
                             toast("Lumina mỉm cười rạng rỡ vẫy tay chào bạn!", "info");
                         }
                     },

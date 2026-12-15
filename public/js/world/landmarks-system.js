@@ -1,4 +1,8 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { HUB_DECK, HUB_DESKS, HUB_STOOLS, CHERRY_GROVE_BENCH } from './hub-layout.js';
+import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, TEA_PAVILION, TEA_STEPS, TEA_PAVERS, VILLAGE_BOARD, VILLAGE_COURT, getOverlookFloor } from './landmark-layout.js';
+import { batchFurniture, buildDeveloperHubFurniture, buildParkBench, createFurnitureMaterials } from './hub-furniture.js?v=3';
 
 /**
  * LANDMARKS & ENVIRONMENTAL STORYTELLING SYSTEM
@@ -24,6 +28,8 @@ class TerminalCanvasStreamer {
         this.canvas.height = this.height;
         this.ctx = this.canvas.getContext('2d');
         this.texture = new THREE.CanvasTexture(this.canvas);
+        this.texture.colorSpace = THREE.SRGBColorSpace;
+        this.texture.generateMipmaps = false;
         this.texture.minFilter = THREE.LinearFilter;
         this.texture.magFilter = THREE.LinearFilter;
 
@@ -31,7 +37,7 @@ class TerminalCanvasStreamer {
             '// TELETERM 3D CONPTY LIVE STREAM',
             '=======================================',
             'SESSION: PowerShell [conpty-active]',
-            'RUNTIME: Three.js WebGL + ConPTY 60FPS',
+            'RUNTIME: Three.js WebGL + ConPTY',
             'BIOME: Eastern Sakura Grove Hub',
             'STATUS: Ready for commands & tests...',
             '---------------------------------------',
@@ -175,7 +181,7 @@ export class LandmarksSystem {
         this.terminalCanvasStreamer = new TerminalCanvasStreamer();
         this.lanternLights = [];
         this.lanternMaterials = [];
-        this.screenMaterials = [];
+        this.furnitureMaterials = createFurnitureMaterials();
 
         if (typeof window !== 'undefined') {
             window.teletermStreamOutput = (text) => this.terminalCanvasStreamer.appendData(text);
@@ -192,58 +198,56 @@ export class LandmarksSystem {
         this.buildWoodenBench(5.5, -6.0, -0.3);
 
         // 2b. RIVER VALLEY VISTA BENCH (Overlooking river meander & arched bridge on north bluff)
-        this.buildWoodenBench(8.5, 19.2, -Math.PI * 0.65);
+        this.buildWoodenBench(8.5, 19.2, -Math.PI * 0.22);
 
         // 2c. CHERRY GROVE HILLSIDE BENCH (Under sakura canopy on east hill)
-        this.buildWoodenBench(25.0, -15.5, -Math.PI * 0.45);
+        const { x, z, rotationY } = CHERRY_GROVE_BENCH;
+        this.buildWoodenBench(x, z, rotationY);
 
         // 3. VILLAGE SQUARE LANDMARKS: Notice Board, Retro Vending Machine & Vintage Bicycle Parking
         // Placed along East side of village road in a dedicated rural rest stop (completely clear of rice fields)
-        this.buildVillageNoticeBoard(1.2, -23.5, 0.0);
+        this.buildVillageCourtyard();
+        this.buildVillageNoticeBoard(VILLAGE_BOARD.x, VILLAGE_BOARD.z, 0.0);
         this.buildRetroVendingMachine(3.6, -21.5, -Math.PI * 0.5);
         this.buildVintageBicycle(3.8, -19.5, -Math.PI * 0.45);
 
         // 4. HILLTOP ALPINE PANORAMA VIEWPOINT (Overlook snow peaks)
-        this.buildHilltopPanoramaViewpoint(34.0, -48.0);
+        this.buildHilltopPanoramaViewpoint(ALPINE_OVERLOOK.x, ALPINE_OVERLOOK.z);
 
         // 5. JAPANESE COUNTRYSIDE UTILITY POLES & OVERHEAD WIRES
         this.buildUtilityPoles();
 
         // 6. WEATHERED STONE LANTERNS (Warm ambient lighting at night)
-        this.buildStoneLantern(1.6, -11.8);
+        this.buildStoneLantern(-0.15, -12.6);
         this.buildStoneLantern(3.2, -23.8);
-        this.buildStoneLantern(24.0, -14.0);
+        this.buildStoneLantern(14.55, -14.35);
 
         // 7. RUSTIC WOODEN DIRECTION SIGNPOSTS
-        this.buildSignpost(4.5, -2.5, 0.2, '-> SAKURA CO-WORKING HUB');
-        this.buildSignpost(2.0, 18.5, -0.4, '-> RIVER / BEACH');
+        this.buildSignpost(4.5, -2.5, 0.2, 'SAKURA HUB');
+        this.buildSignpost(1.35, 18.5, 2.8, 'RIVER  /  BEACH');
+        this.buildSignpost(0.58, 2.05, 1.38, 'RICE TERRACES');
+        this.buildSignpost(5.35, 13.64, -1.5, 'CAMPFIRE');
+        this.buildSignpost(-5.6, -21.25, 1.9, 'TEA  /  ONSEN');
+        this.buildSignpost(2.4, -30.25, -0.36, 'SUMMIT TRAIL');
 
         // 8. RUSTIC RIVERSIDE CAMPFIRE — Upgraded to full CampfireSocialSystem with Lofi Radio & Seating
         // this.buildCampfire(12.5, 19.2);
 
         // 9. ZEN TEA PAVILION (Bamboo Meditation Forest at Northwest)
-        this.buildZenTeaPavilion(-22.0, -25.0);
+        this.buildZenTeaPavilion(TEA_PAVILION.x, TEA_PAVILION.z);
 
         // 10. MAPLE STREAM REST STOP (Autumn Maple Valley at Northeast)
         this.buildMapleStreamRestStop(42.0, -32.0);
 
-        // 120 FPS Master Optimization: Freeze Static Matrices & Prune Micro Shadow Casters on all built landmarks
-        if (this.scene && this.scene.children) {
-            for (let i = startIdx; i < this.scene.children.length; i++) {
-                const landmark = this.scene.children[i];
-                if (!landmark) continue;
-                landmark.traverse(child => {
-                    if (child.isMesh) {
-                        const name = child.name || '';
-                        const isBigCaster = name.includes('Canopy') || name.includes('umbrella') || name.includes('PavilionRoof') || name.includes('NoticeBoard');
-                        if (!isBigCaster) {
-                            child.castShadow = false;
-                        }
-                    }
-                    child.matrixAutoUpdate = false;
-                    child.updateMatrix();
-                });
-            }
+        for (const landmark of this.scene.children.slice(startIdx)) {
+            if (landmark.name === 'DeveloperHub') continue;
+            landmark.traverse(child => {
+                if (child.isMesh) {
+                    const name = child.name;
+                    const majorCaster = /Canopy|umbrella|PavilionRoof|NoticeBoard/.test(name);
+                    if (!majorCaster) child.castShadow = false;
+                }
+            });
         }
     }
 
@@ -253,590 +257,78 @@ export class LandmarksSystem {
      */
     syncAnchorPositions(interactionManager) {
         if (!interactionManager) return;
-        // 1. Developer Hub Deck platform surface (deck group Y + deck half-height)
-        const hubDeckGroupY = this.terrainSystem.getTerrainHeight(22.0, -11.0) + 0.06;
-        const hubSurfaceY = hubDeckGroupY + 0.07;
-        [
-            'hub_desk_chair_1', 'hub_desk_chair_2', 'hub_desk_chair_3', 'hub_desk_chair_4',
-            'hub_cafe_lounge_chair', 'hub_cafe_lounge_chair_2', 'hub_cafe_lounge_chair_3', 'hub_cafe_lounge_chair_4',
+        const hubAnchors = [
+            ...HUB_DESKS.map(desk => desk.id), ...HUB_STOOLS.map(stool => stool.id),
             'hub_kiosk_terminal', 'hub_barista_spot'
-        ].forEach(id => {
-            interactionManager.setAnchorWorldY(id, hubSurfaceY);
-        });
+        ];
+        for (const id of hubAnchors) interactionManager.setAnchorWorldY(id, HUB_DECK.surfaceY);
 
         // 2. Zen Tea Pavilion tatami mats top surface (pavilion group Y + matGroup Y + half mat height)
-        const pavGroupY = this.terrainSystem.getTerrainHeight(-22.0, -25.0);
+        const pavGroupY = this.terrainSystem.getTerrainHeight(TEA_PAVILION.x, TEA_PAVILION.z);
         const tatamiTopY = pavGroupY + 0.25 + 0.015;
         interactionManager.setAnchorWorldY('bamboo_tea_mat_1', tatamiTopY);
         interactionManager.setAnchorWorldY('bamboo_tea_mat_2', tatamiTopY);
 
         // Ground all outdoor anchors (benches, stools, vending machine, bike)
         interactionManager.syncAnchorHeights();
+        const { x, z } = ALPINE_OVERLOOK.telescope;
+        interactionManager.setAnchorWorldY('alpine_overlook_telescope', getOverlookFloor(this.terrainSystem, x, z));
     }
 
-    /**
-     * DEVELOPER HUB CO-WORKING DECK & OPEN-AIR CAFE
-     * Expanded Eastern Sakura Hillside Grove (22.0, -11.0)
-     * Features: 12.5m x 10.0m raised timber platform, coding stations, laptops,
-     * shaded dual umbrellas with real-time shadow casting, expanded artisan cafe bar,
-     * dedicated barista station, and grounded public terminal kiosk.
-     */
     buildDeveloperHubDeck() {
-        const hubGroup = new THREE.Group();
-        const deckX = 22.0;
-        const deckZ = -11.0;
-        const deckY = this.terrainSystem.getTerrainHeight(deckX, deckZ) + 0.06;
-        hubGroup.position.set(deckX, deckY, deckZ);
+        const hub = buildDeveloperHubFurniture(this.terrainSystem, this.furnitureMaterials, this.terminalCanvasStreamer.texture);
+        const lamp = new THREE.PointLight(0xffbb76, 0, 8, 2);
+        lamp.position.set(1.72, 2.42, 0.52);
+        hub.add(lamp);
+        this.lanternLights.push(lamp);
+        this.lanternMaterials.push(this.furnitureMaterials.paper);
+        this.scene.add(hub);
+    }
 
-        const woodMat = new THREE.MeshStandardMaterial({ color: 0x452c1e, roughness: 0.88 });
-        const deskMat = new THREE.MeshStandardMaterial({ color: 0x5a3d28, roughness: 0.85 });
-        const chairMat = new THREE.MeshStandardMaterial({ color: 0x6d4c33, roughness: 0.82 });
-        const laptopBaseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 });
-        const laptopScreenMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 }); // glowing cyan IDE code screen
-        const umbrellaMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.6 }); // red/rose cafe umbrella
-        const umbrellaMat2 = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.65 }); // crimson desk umbrella
-        const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.2 });
-
-        // 1. Expanded Raised Timber Platform Deck (12.5m x 10.0m x 0.14m)
-        const deckGeo = new THREE.BoxGeometry(12.5, 0.14, 10.0);
-        const deckMesh = new THREE.Mesh(deckGeo, woodMat);
-        deckMesh.receiveShadow = true;
-        hubGroup.add(deckMesh);
-
-        // Solid Foundation Timber Stilts & Skirt Fascia (grounded firmly into hillside terrain)
-        const postMat = new THREE.MeshStandardMaterial({ color: 0x3d271d, roughness: 0.95 });
-        const postPositions = [
-            [-5.8, -4.5], [-2.9, -4.5], [0, -4.5], [2.9, -4.5], [5.8, -4.5],
-            [-5.8, 0.0],  [-2.9, 0.0],  [0, 0.0],  [2.9, 0.0],  [5.8, 0.0],
-            [-5.8, 4.5],  [-2.9, 4.5],  [0, 4.5],  [2.9, 4.5],  [5.8, 4.5]
-        ];
-        postPositions.forEach(([lx, lz]) => {
-            const wx = deckX + lx;
-            const wz = deckZ + lz;
-            const groundY = this.terrainSystem.getTerrainHeight(wx, wz);
-            const drop = Math.max(0.35, (deckY - 0.07) - groundY + 0.35);
-            const stilt = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, drop, 8), postMat);
-            stilt.position.set(lx, -0.07 - drop * 0.5 + 0.17, lz);
-            stilt.castShadow = true;
-            hubGroup.add(stilt);
-        });
-
-        // Timber Skirt Fascia Boards along Deck Perimeter
-        const skirtMat = new THREE.MeshStandardMaterial({ color: 0x362217, roughness: 0.9 });
-        // North & South skirts (12.5m x 0.48m x 0.06m)
-        [-4.97, 4.97].forEach(sz => {
-            const skirt = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.48, 0.06), skirtMat);
-            skirt.position.set(0, -0.24, sz);
-            skirt.castShadow = true;
-            hubGroup.add(skirt);
-        });
-        // East skirt (solid continuous 10.0m)
-        const skirtEast = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 10.0), skirtMat);
-        skirtEast.position.set(6.22, -0.24, 0);
-        skirtEast.castShadow = true;
-        hubGroup.add(skirtEast);
-
-        // West skirt (split to provide open 2.4m flush entrance for stairs between z = -2.2 and 0.2)
-        // North section: z in [-5.0, -2.2], length 2.8m, center z = -3.6
-        const skirtWestN = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 2.8), skirtMat);
-        skirtWestN.position.set(-6.22, -0.24, -3.6);
-        skirtWestN.castShadow = true;
-        hubGroup.add(skirtWestN);
-        // South section: z in [0.2, 5.0], length 4.8m, center z = 2.6
-        const skirtWestS = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 4.8), skirtMat);
-        skirtWestS.position.set(-6.22, -0.24, 2.6);
-        skirtWestS.castShadow = true;
-        hubGroup.add(skirtWestS);
-
-        // =========================================================================
-        // RECONSTRUCTED SOLID TIMBER STAIRCASE (Flush Attached to Deck & Grounded)
-        // Spans from deck edge (x = -6.25, y = +0.07) down to trail (x = -8.35)
-        // Width: 2.4m along Z (centered at z = -1.0, spanning z in [-2.2, 0.2])
-        // =========================================================================
-        const stepTreadMat = new THREE.MeshStandardMaterial({ color: 0x4e3322, roughness: 0.82 });
-        const stepRiserMat = new THREE.MeshStandardMaterial({ color: 0x3d271d, roughness: 0.90 });
-        const stringerMat = new THREE.MeshStandardMaterial({ color: 0x362217, roughness: 0.92 });
-        const railMat = new THREE.MeshStandardMaterial({ color: 0x5a3d28, roughness: 0.85 });
-
-        const stepCount = 5;
-        const stepRun = 0.42;
-        const stairZ = -1.0;
-        const stairWidth = 2.4;
-        const stepDrop = 0.145; // comfortable 14.5cm rise per step
-        const treadThickness = 0.05;
-
-        for (let i = 0; i < stepCount; i++) {
-            const stepCenterX = -6.25 - (i + 0.5) * stepRun;
-            const stepTopY = 0.07 - (i * stepDrop); // Step 0 connects to deck top (+0.07)
-            const worldStepX = deckX + stepCenterX;
-            const worldStepZ = deckZ + stairZ;
-            const groundY = this.terrainSystem.getTerrainHeight(worldStepX, worldStepZ);
-            const localGroundY = groundY - deckY;
-
-            // 1. Solid Foundation Mass under step
-            // CRITICAL: Top of foundation sits strictly UNDER the tread plank (no coplanar top face = ZERO z-fighting)
-            // Foundation is slightly inset in X and Z so it remains fully encapsulated under the tread
-            const foundationTopY = stepTopY - treadThickness;
-            const foundationDepth = Math.max(0.40, foundationTopY - localGroundY + 0.25);
-            const solidFoundation = new THREE.Mesh(
-                new THREE.BoxGeometry(stepRun - 0.02, foundationDepth, stairWidth - 0.04),
-                stepRiserMat
-            );
-            solidFoundation.position.set(stepCenterX, foundationTopY - foundationDepth * 0.5, stairZ);
-            solidFoundation.castShadow = true;
-            solidFoundation.receiveShadow = true;
-            hubGroup.add(solidFoundation);
-
-            // 2. Heavy Timber Tread Plank with subtle nosing
-            const treadMesh = new THREE.Mesh(
-                new THREE.BoxGeometry(stepRun + 0.03, treadThickness, stairWidth),
-                stepTreadMat
-            );
-            treadMesh.position.set(stepCenterX - 0.015, stepTopY - treadThickness * 0.5, stairZ);
-            treadMesh.castShadow = true;
-            treadMesh.receiveShadow = true;
-            hubGroup.add(treadMesh);
-
-            // 3. Solid Vertical Riser Board at step edge (recessed under nosing)
-            const riserMesh = new THREE.Mesh(
-                new THREE.BoxGeometry(0.03, stepDrop, stairWidth - 0.02),
-                stepRiserMat
-            );
-            riserMesh.position.set(-6.25 - (i + 1) * stepRun + 0.015, stepTopY - stepDrop * 0.5, stairZ);
-            riserMesh.castShadow = true;
-            hubGroup.add(riserMesh);
+    buildVillageCourtyard() {
+        const { x, z, width, depth, surfaceLift } = VILLAGE_COURT;
+        const columns = 13;
+        const rows = 12;
+        const stepX = width / columns;
+        const stepZ = depth / rows;
+        const thickness = 0.046;
+        const tile = new THREE.BoxGeometry(stepX - 0.017, thickness, stepZ - 0.017);
+        const stone = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96 });
+        const beddingGeometry = new THREE.PlaneGeometry(width, depth, columns, rows);
+        beddingGeometry.rotateX(-Math.PI / 2);
+        const beddingPositions = beddingGeometry.getAttribute('position');
+        for (let i = 0; i < beddingPositions.count; i++) {
+            const wx = x + beddingPositions.getX(i);
+            const wz = z + beddingPositions.getZ(i);
+            beddingPositions.setY(i, this.terrainSystem.getTerrainHeight(wx, wz) + 0.012);
         }
-
-        // 4. Ground Foundation Footing Sleeper Beam (embedded at base of stairs)
-        const footingBeam = new THREE.Mesh(
-            new THREE.BoxGeometry(0.32, 0.35, stairWidth + 0.16),
-            stringerMat
-        );
-        const footX = -6.25 - stepCount * stepRun - 0.06;
-        const footWorldGround = this.terrainSystem.getTerrainHeight(deckX + footX, deckZ + stairZ);
-        footingBeam.position.set(footX, (footWorldGround - deckY) + 0.08, stairZ);
-        footingBeam.castShadow = true;
-        footingBeam.receiveShadow = true;
-        hubGroup.add(footingBeam);
-
-        // 5. Heavy Solid Side Stringer Beams & Precision Handrails
-        // Staircase gradient: from deck edge (-6.25, +0.07) to stair bottom (-8.32, -0.655)
-        const stairRunX = 2.07; // -6.25 to -8.32
-        const stairDropY = 0.725; // 0.07 down to -0.655
-        const stairSlope = Math.atan2(stairDropY, stairRunX); // ~0.3364 rad (19.27 deg)
-        const stringerLen = Math.hypot(stairRunX, stairDropY) + 0.18; // ~2.37m
-        const handrailLen = Math.hypot(stairRunX, stairDropY); // ~2.194m
-
-        [-stairWidth * 0.5, stairWidth * 0.5].forEach(offsetZ => {
-            const sz = stairZ + offsetZ;
-
-            // Diagonal side stringer board: correctly angled with slope of stairs
-            const stringerMesh = new THREE.Mesh(
-                new THREE.BoxGeometry(stringerLen, 0.42, 0.08),
-                stringerMat
-            );
-            stringerMesh.position.set(-6.25 - stairRunX * 0.5, -0.34, sz);
-            stringerMesh.rotation.z = stairSlope; // POSITIVE slope: rises as X increases towards deck
-            stringerMesh.castShadow = true;
-            hubGroup.add(stringerMesh);
-
-            // Rustic Timber Handrails: 3 vertical posts grounded into terrain & deck + flush sloped top rail
-            const railSideZ = sz + (offsetZ > 0 ? 0.04 : -0.04);
-            const railingHeight = 0.90; // 90cm above walking surface
-
-            // Post locations: Top at deck edge, Middle, Bottom at footing
-            const postConfigs = [
-                { x: -6.28, surfaceY: 0.07, groundBaseY: -0.35 },    // Top post: anchored into deck skirt
-                { x: -7.30, surfaceY: -0.29, groundBaseY: -0.65 },   // Mid post: anchored into step stringer
-                { x: -8.32, surfaceY: -0.655, groundBaseY: -0.92 }   // Bottom post: anchored deep into footing beam
-            ];
-
-            postConfigs.forEach(cfg => {
-                const railTopY = cfg.surfaceY + railingHeight;
-                const postH = railTopY - cfg.groundBaseY;
-                const postY = cfg.groundBaseY + postH * 0.5;
-                const post = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.04, 0.045, postH, 8),
-                    railMat
-                );
-                post.position.set(cfg.x, postY, railSideZ);
-                post.castShadow = true;
-                hubGroup.add(post);
-            });
-
-            // Sloped top handrail bar: connects bottom post flush to top post at deck level
-            const topPostRailY = 0.07 + railingHeight; // 0.97
-            const botPostRailY = -0.655 + railingHeight; // 0.245
-            const hrCenterX = (-6.28 + -8.32) * 0.5; // -7.30
-            const hrCenterY = (topPostRailY + botPostRailY) * 0.5; // 0.6075
-
-            const handrail = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.04, 0.04, handrailLen, 8),
-                railMat
-            );
-            handrail.position.set(hrCenterX, hrCenterY, railSideZ);
-            // Cylinder Y-axis rotated to match slope vector (+dx, +dy): rotZ = -Math.PI * 0.5 + stairSlope
-            handrail.rotation.z = -Math.PI * 0.5 + stairSlope;
-            handrail.castShadow = true;
-            hubGroup.add(handrail);
-
-            // Clean flush horizontal cap/joiner onto the deck post
-            const deckJoiner = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.042, 0.042, 0.16, 8),
-                railMat
-            );
-            deckJoiner.rotation.z = Math.PI * 0.5;
-            deckJoiner.position.set(-6.22, topPostRailY, railSideZ);
-            deckJoiner.castShadow = true;
-            hubGroup.add(deckJoiner);
-        });
-
-        // Helper to build a Coding Desk with Laptop & Chair
-        const buildCodingStation = (offsetX, offsetZ, rotY) => {
-            const station = new THREE.Group();
-            station.position.set(offsetX, 0.07, offsetZ);
-            station.rotation.y = rotY;
-
-            // Desk Table
-            const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.06, 0.75), deskMat);
-            tableTop.position.y = 0.72;
-            tableTop.castShadow = true;
-            tableTop.receiveShadow = true;
-            station.add(tableTop);
-
-            [-0.7, 0.7].forEach(tx => {
-                [-0.3, 0.3].forEach(tz => {
-                    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 8), deskMat);
-                    leg.position.set(tx, 0.36, tz);
-                    leg.castShadow = true;
-                    station.add(leg);
-                });
-            });
-
-            // Glowing Cyber Laptop
-            const laptop = new THREE.Group();
-            laptop.position.set(0, 0.75, 0.05);
-
-            const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.015, 0.22), laptopBaseMat);
-            base.castShadow = true;
-            laptop.add(base);
-
-            const screen = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.20, 0.012), laptopScreenMat);
-            screen.position.set(0, 0.10, -0.10);
-            screen.rotation.x = -0.22;
-            laptop.add(screen);
-
-            // Front-facing dynamic live streaming terminal screen
-            const laptopStreamMat = new THREE.MeshBasicMaterial({
-                map: this.terminalCanvasStreamer.texture
-            });
-            const screenFace = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.18), laptopStreamMat);
-            screenFace.position.set(0, 0, 0.007);
-            screen.add(screenFace);
-
-            station.add(laptop);
-
-            // Developer Coffee Mug — Replaced by ModularDeskDecorSystem
-            // const mugMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
-            // const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.08, 12), mugMat);
-            // mug.position.set(0.32, 0.79, 0.12);
-            // mug.castShadow = false;
-            // station.add(mug);
-
-            // Ergonomic Wooden Chair
-            const chair = new THREE.Group();
-            chair.position.set(0, 0, 0.55);
-
-            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.48), chairMat);
-            seat.position.y = 0.44;
-            seat.castShadow = true;
-            seat.receiveShadow = true;
-            chair.add(seat);
-
-            const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.40, 0.04), chairMat);
-            backrest.position.set(0, 0.68, 0.22);
-            backrest.castShadow = true;
-            chair.add(backrest);
-
-            [-0.2, 0.2].forEach(cx => {
-                [-0.18, 0.18].forEach(cz => {
-                    const cleg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.44, 8), chairMat);
-                    cleg.position.set(cx, 0.22, cz);
-                    cleg.castShadow = true;
-                    chair.add(cleg);
-                });
-            });
-            station.add(chair);
-
-            hubGroup.add(station);
-        };
-
-        // Coding Station #1 (Lumina's desk)
-        buildCodingStation(-1.4, -0.6, 0.0);
-        // Coding Station #2 (Ren's desk)
-        buildCodingStation(1.2, -0.6, 0.0);
-        // Coding Station #3 (Developer Hot Desk)
-        buildCodingStation(-3.8, -1.8, 0.2);
-        // Coding Station #4 (Hot Desk #2 - East Quadrant)
-        buildCodingStation(1.2, -2.95, 0.0);
-
-        // 2. EXPANDED ARTISAN CAFE BAR COUNTER & BARISTA STATION
-        // Positioned along East quadrant (X = 3.6, Z = 1.4), facing West
-        const barCounterGroup = new THREE.Group();
-        barCounterGroup.position.set(3.6, 0.07, 1.4);
-
-        // Sturdy Walnut Bar Counter Base & Overhang Top (expanded to 4.2m long x 0.88m wide x 0.92m high)
-        const barBaseMat = new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.85 });
-        const barTopMat = new THREE.MeshStandardMaterial({ color: 0x4e342e, roughness: 0.45 });
-        const counterBase = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.88, 4.2), barBaseMat);
-        counterBase.position.y = 0.44;
-        counterBase.castShadow = true;
-        counterBase.receiveShadow = true;
-        barCounterGroup.add(counterBase);
-
-        const counterTop = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 4.35), barTopMat);
-        counterTop.position.y = 0.92;
-        counterTop.castShadow = true;
-        counterTop.receiveShadow = true;
-        barCounterGroup.add(counterTop);
-
-        // Brass Footrest Rail for customer bar stools (front side X = -0.42)
-        const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.25 });
-        const footRail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 4.1, 12), brassMat);
-        footRail.rotation.x = Math.PI / 2;
-        footRail.position.set(-0.44, 0.18, 0);
-        barCounterGroup.add(footRail);
-
-        // Commercial Espresso Machine
-        const espressoMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.2 });
-        const espressoMachine = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.46, 0.45), espressoMat);
-        espressoMachine.position.set(0.05, 1.19, -0.8);
-        espressoMachine.castShadow = true;
-        barCounterGroup.add(espressoMachine);
-
-        // Coffee Grinder & Pour-Over Stand
-        const grinder = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.35, 12), espressoMat);
-        grinder.position.set(0.05, 1.14, -1.35);
-        grinder.castShadow = true;
-        barCounterGroup.add(grinder);
-
-        const pourOverStand = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.38), deskMat);
-        pourOverStand.position.set(0.05, 1.07, 0.2);
-        pourOverStand.castShadow = true;
-        barCounterGroup.add(pourOverStand);
-
-        // Illuminated Glass Pastry Display Case
-        const pastryGlassMat = new THREE.MeshPhysicalMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.45,
-            roughness: 0.1,
-            transmission: 0.9
-        });
-        const pastryCase = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.32, 0.90), pastryGlassMat);
-        pastryCase.position.set(0.05, 1.12, 1.15);
-        pastryCase.castShadow = true;
-        barCounterGroup.add(pastryCase);
-
-        const pastryLight = new THREE.PointLight(0xfef08a, 0.9, 2.5);
-        pastryLight.position.set(0.05, 1.18, 1.15);
-        barCounterGroup.add(pastryLight);
-
-        // Back-Bar Wooden Shelving Display (behind barista at X = 5.6, Z = 1.4)
-        const backBarGroup = new THREE.Group();
-        backBarGroup.position.set(5.5, 0.07, 1.4);
-        const shelfMesh = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.6, 4.0), barBaseMat);
-        shelfMesh.position.y = 0.80;
-        shelfMesh.castShadow = true;
-        backBarGroup.add(shelfMesh);
-
-        // Warm cafe lighting from back shelf
-        const barLight = new THREE.PointLight(0xfef08a, 1.6, 6.0);
-        barLight.position.set(-0.3, 1.3, 0);
-        backBarGroup.add(barLight);
-        hubGroup.add(backBarGroup);
-
-        hubGroup.add(barCounterGroup);
-
-        // Cafe Bar Stools in front of the counter (at X = 2.4, now 4 stools along 4.2m counter)
-        const cushionMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.5 }); // Azure blue cushion
-        const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.2 });
-
-        const buildCafeStool = (sx, sz) => {
-            const stool = new THREE.Group();
-            stool.position.set(sx, 0.07, sz);
-
-            // Chrome central post & base
-            const baseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.22, 0.03, 16), chromeMat);
-            baseMesh.position.y = 0.02;
-            stool.add(baseMesh);
-
-            const postMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.52, 10), chromeMat);
-            postMesh.position.y = 0.28;
-            stool.add(postMesh);
-
-            // Footrest ring
-            const footRing = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.015, 6, 16), chromeMat);
-            footRing.rotation.x = Math.PI / 2;
-            footRing.position.y = 0.20;
-            stool.add(footRing);
-
-            // Padded cushion seat
-            const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.07, 16), cushionMat);
-            cushion.position.y = 0.56;
-            cushion.castShadow = true;
-            stool.add(cushion);
-
-            hubGroup.add(stool);
-        };
-
-        buildCafeStool(2.4, 0.4); // Stool #1 (world: 24.4, -10.6)
-        buildCafeStool(2.4, 1.4); // Stool #2 (world: 24.4, -9.6)
-        buildCafeStool(2.4, 2.4); // Stool #3 (world: 24.4, -8.6)
-        buildCafeStool(2.4, 3.4); // Stool #4 (world: 24.4, -7.6)
-
-        // 3. SHADED SUN UMBRELLAS WITH REAL-TIME SHADOW CASTING & AMBIENT OCCLUSION DISCS
-        // Umbrella #1: Main Workstation Canopy (expanded radius 3.4m directly over central coding aisle)
-        const uDeskGroup = new THREE.Group();
-        uDeskGroup.name = 'landmark_hub_umbrella_1';
-        uDeskGroup.position.set(-0.1, 0.07, -1.8);
-
-        const uDeskPole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 3.2, 8), poleMat);
-        uDeskPole.position.y = 1.6;
-        uDeskPole.castShadow = true;
-        uDeskGroup.add(uDeskPole);
-
-        const uDeskCanopy = new THREE.Mesh(new THREE.ConeGeometry(3.4, 0.90, 16), umbrellaMat2);
-        uDeskCanopy.position.y = 3.05;
-        uDeskCanopy.castShadow = true;
-        uDeskCanopy.receiveShadow = true;
-        uDeskGroup.add(uDeskCanopy);
-        hubGroup.add(uDeskGroup);
-
-        // Umbrella #2: West Hot Desk Umbrella (located safely behind Desk #3 at northwest margin, 2.8m clear of all chairs)
-        const uWestGroup = new THREE.Group();
-        uWestGroup.name = 'landmark_hub_umbrella_2';
-        uWestGroup.position.set(-5.2, 0.07, -3.2);
-
-        const uWestPole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 3.2, 8), poleMat);
-        uWestPole.position.y = 1.6;
-        uWestPole.castShadow = true;
-        uWestGroup.add(uWestPole);
-
-        const uWestCanopy = new THREE.Mesh(new THREE.ConeGeometry(2.6, 0.80, 14), umbrellaMat2);
-        uWestCanopy.position.y = 3.05;
-        uWestCanopy.castShadow = true;
-        uWestCanopy.receiveShadow = true;
-        uWestGroup.add(uWestCanopy);
-        hubGroup.add(uWestGroup);
-
-        // Umbrella #3: Large Cafe Umbrella in lounge area (shading bar stools with wide canopy)
-        const uCafeGroup = new THREE.Group();
-        uCafeGroup.position.set(0.6, 0.07, 2.4);
-
-        const uCafePole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 3.4, 8), poleMat);
-        uCafePole.position.y = 1.7;
-        uCafePole.castShadow = true;
-        uCafeGroup.add(uCafePole);
-
-        const uCafeCanopy = new THREE.Mesh(new THREE.ConeGeometry(3.0, 0.85, 16), umbrellaMat);
-        uCafeCanopy.position.y = 3.25;
-        uCafeCanopy.castShadow = true;
-        uCafeCanopy.receiveShadow = true;
-        uCafeGroup.add(uCafeCanopy);
-        hubGroup.add(uCafeGroup);
-
-        // Soft ambient contact shadow discs on timber deck planking under each shaded zone
-        const contactShadowMat = new THREE.MeshBasicMaterial({
-            color: 0x1a0f08,
-            transparent: true,
-            opacity: 0.28,
-            depthWrite: false
-        });
-        const addDeskContactShadow = (cx, cz, radius) => {
-            const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(radius, 20), contactShadowMat);
-            shadowDisc.rotation.x = -Math.PI / 2;
-            shadowDisc.position.set(cx, 0.071, cz);
-            hubGroup.add(shadowDisc);
-        };
-        addDeskContactShadow(-0.1, -1.8, 3.4);
-        addDeskContactShadow(-5.2, -3.2, 2.6);
-        addDeskContactShadow(0.6, 2.4, 3.0);
-
-        // 4. PUBLIC TERMINAL STATION & HOLOGRAPHIC CONSOLE KIOSK
-        // Solidly grounded on the timber platform deck at local X = -4.2, Z = 2.8 (world 17.8, -8.2)
-        // Console angled facing towards local Z = 2.0 where the user stands comfortably in front
-        const kiosk = new THREE.Group();
-        kiosk.position.set(-4.2, 0.07, 2.8);
-
-        const kPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.95, 12), deskMat);
-        kPedestal.position.y = 0.48;
-        kPedestal.castShadow = true;
-        kPedestal.receiveShadow = true;
-        kiosk.add(kPedestal);
-
-        // Terminal Console Head / Keyboard stand angled towards user standing at -Z
-        const consoleHead = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.06, 0.44), deskMat);
-        consoleHead.position.set(0, 0.96, -0.06);
-        consoleHead.rotation.x = -0.22; // angled up toward user at -Z
-        consoleHead.castShadow = true;
-        kiosk.add(consoleHead);
-
-        // Holographic Terminal Screen Plane with Dynamic ConPTY Live Streaming
-        const holoScreenMat = new THREE.MeshBasicMaterial({
-            map: this.terminalCanvasStreamer.texture,
-            transparent: true,
-            opacity: 0.95,
-            side: THREE.DoubleSide
-        });
-
-        const holoScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.38), holoScreenMat);
-        holoScreen.name = 'hub_kiosk_holoscreen';
-        holoScreen.position.set(0, 1.25, -0.02);
-        holoScreen.rotation.y = Math.PI; // Face user standing at -Z
-        holoScreen.rotation.x = -0.15; // Angled slightly upward towards user eyes
-        holoScreen.scale.x = -1; // Unflip texture UV horizontal mapping so text reads left-to-right
-        kiosk.add(holoScreen);
-
-        const kHoloMat = new THREE.MeshStandardMaterial({
-            color: 0x00f0ff,
-            emissive: 0x00d0e0,
-            emissiveIntensity: 0.9,
-            roughness: 0.1,
-            metalness: 0.2,
-            transparent: true,
-            opacity: 0.85
-        });
-        this.screenMaterials.push(kHoloMat);
-
-        const kSpire = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), kHoloMat);
-        kSpire.position.y = 1.62;
-        kiosk.add(kSpire);
-        hubGroup.add(kiosk);
-
-        // Deck Entrance Torches / Lanterns with dynamic warm PointLights
-        [-2.2, 0.2].forEach(sz => {
-            const torchGroup = new THREE.Group();
-            torchGroup.position.set(-6.28, 1.05, sz);
-            const torchLanternMat = new THREE.MeshStandardMaterial({
-                color: 0xffedd5,
-                emissive: 0xf59e0b,
-                emissiveIntensity: 0.9,
-                roughness: 0.3
-            });
-            this.lanternMaterials.push(torchLanternMat);
-
-            const torchBulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), torchLanternMat);
-            torchGroup.add(torchBulb);
-
-            const torchLight = new THREE.PointLight(0xf59e0b, 1.6, 9.0, 1.8);
-            torchGroup.add(torchLight);
-            this.lanternLights.push(torchLight);
-
-            hubGroup.add(torchGroup);
-        });
-
-        this.scene.add(hubGroup);
+        beddingGeometry.computeVertexNormals();
+        const bedding = new THREE.Mesh(beddingGeometry, new THREE.MeshStandardMaterial({ color: 0x756e61, roughness: 1 }));
+        bedding.position.set(x, 0, z);
+        bedding.receiveShadow = true;
+        this.scene.add(bedding);
+
+        const slabs = new THREE.InstancedMesh(tile, stone, columns * rows);
+        slabs.name = 'VillageFlagstoneCourt';
+        slabs.receiveShadow = true;
+        const colors = [0x8c8574, 0xa59c86, 0x9e998c, 0xaba899, 0x777b72].map(color => new THREE.Color(color));
+        const transform = new THREE.Object3D();
+        const up = new THREE.Vector3(0, 1, 0);
+        for (let row = 0; row < rows; row++) {
+            for (let col = 0; col < columns; col++) {
+                const wx = x + (col + 0.5) * stepX - width / 2;
+                const wz = z + (row + 0.5) * stepZ - depth / 2;
+                const edge = row === 0 || col === 0 || row === rows - 1 || col === columns - 1;
+                const index = row * columns + col;
+                transform.position.set(wx, this.terrainSystem.getTerrainHeight(wx, wz) + surfaceLift - thickness / 2, wz);
+                transform.quaternion.setFromUnitVectors(up, this.terrainSystem.getTerrainNormal(wx, wz));
+                transform.updateMatrix();
+                slabs.setMatrixAt(index, transform.matrix);
+                slabs.setColorAt(index, colors[edge ? 4 : (row * 7 + col * 11 + (index % 7)) % 4]);
+            }
+        }
+        slabs.computeBoundingSphere();
+        this.scene.add(slabs);
     }
 
     /**
@@ -844,37 +336,67 @@ export class LandmarksSystem {
      */
     buildVillageNoticeBoard(x, z, rotY) {
         const boardGroup = new THREE.Group();
-        const ty = this.terrainSystem.getTerrainHeight(x, z);
+        const ty = this.terrainSystem.getTerrainHeight(x, z) + VILLAGE_COURT.surfaceLift;
         boardGroup.position.set(x, ty, z);
         boardGroup.rotation.y = rotY;
 
-        const woodMat = new THREE.MeshStandardMaterial({ color: 0x6c4427, roughness: 0.92 });
-        const paperMat = new THREE.MeshBasicMaterial({ color: 0xfef08a }); // yellow sticky notes
-
-        // Frame & Roof
-        const postL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), woodMat);
-        postL.position.set(-1.1, 1.1, 0);
-        boardGroup.add(postL);
-
-        const postR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), woodMat);
-        postR.position.set(1.1, 1.1, 0);
-        boardGroup.add(postR);
-
-        const backBoard = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.1, 0.05), woodMat);
+        boardGroup.name = 'VillageNoticeBoard';
+        const { walnut, frame, oxide } = this.furnitureMaterials;
+        for (const x of [-1.02, 1.02]) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.13, 2.16, 0.14), walnut);
+            post.position.set(x, 1.08, 0);
+            boardGroup.add(post);
+            const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.17, 0.23, 1, 0.019), frame);
+            shoe.position.set(x, 0.079, 0);
+            boardGroup.add(shoe);
+        }
+        const backBoard = new THREE.Mesh(new RoundedBoxGeometry(2.05, 1.08, 0.10, 1, 0.028), walnut);
         backBoard.position.set(0, 1.35, 0);
         boardGroup.add(backBoard);
 
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.4), woodMat);
-        roof.position.set(0, 2.05, 0);
-        boardGroup.add(roof);
-
-        // Pinned Developer Bounties & Notice Papers
-        for (let i = 0; i < 4; i++) {
-            const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.28), paperMat);
-            paper.position.set(-0.75 + i * 0.5, 1.35, 0.035);
-            boardGroup.add(paper);
+        for (const z of [-0.18, 0.18]) {
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.085, 0.40), oxide);
+            roof.position.set(0, 2.13, z);
+            roof.rotation.x = Math.sign(z) * 0.32;
+            boardGroup.add(roof);
         }
 
+        const canvas = document.createElement('canvas');
+        canvas.width = 768;
+        canvas.height = 384;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#304944';
+        ctx.fillRect(0, 0, 768, 384);
+        ctx.fillStyle = '#f7e4be';
+        ctx.font = '42px Georgia, serif';
+        ctx.fillText('Sakura Village', 35, 64);
+        const destinations = ['SAKURA TERRACE', 'RIVER & PIER', 'BAMBOO ONSEN'];
+        const colors = ['#e6d9ba', '#cddbdd', '#e0bda9'];
+        for (const [i, title] of destinations.entries()) {
+            const px = 30 + i * 244;
+            ctx.fillStyle = colors[i];
+            ctx.fillRect(px, 98, 218, 248);
+            ctx.fillStyle = '#a65543';
+            ctx.beginPath();
+            ctx.arc(px + 109, 110, 6, 0, 2 * Math.PI);
+            ctx.fill();
+            ctx.fillStyle = '#2e403a';
+            ctx.font = 'bold 20px system-ui, sans-serif';
+            ctx.fillText(title, px + 17, 158, 185);
+            ctx.strokeStyle = '#6b8474';
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(px + 37, 294);
+            ctx.quadraticCurveTo(px + 102, 304 - i * 45, px + 136, 216 + i * 19);
+            ctx.lineTo(px + 182, 211);
+            ctx.stroke();
+        }
+        const map = new THREE.CanvasTexture(canvas);
+        map.colorSpace = THREE.SRGBColorSpace;
+        const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.89, 0.95), new THREE.MeshBasicMaterial({ map }));
+        poster.position.set(0, 1.35, 0.053);
+        boardGroup.add(poster);
+        batchFurniture(boardGroup);
         this.scene.add(boardGroup);
     }
 
@@ -883,42 +405,44 @@ export class LandmarksSystem {
      */
     buildRetroVendingMachine(x, z, rotY) {
         const vm = new THREE.Group();
-        const ty = this.terrainSystem.getTerrainHeight(x, z);
+        const ty = this.terrainSystem.getTerrainHeight(x, z) + VILLAGE_COURT.surfaceLift;
         vm.position.set(x, ty, z);
         vm.rotation.y = rotY;
 
-        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 }); // Vibrant retro crimson
-        const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 }); // illuminated drink display
-        const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+        vm.name = 'VillageVendingMachine';
+        const { oxide, ceramic, frame, jade, brass, paper } = this.furnitureMaterials;
+        const box = (material, dimensions, position, radius = 0.02) => {
+            const part = new THREE.Mesh(new RoundedBoxGeometry(...dimensions, 1, radius), material);
+            part.position.set(...position);
+            part.receiveShadow = true;
+            vm.add(part);
+        };
+        box(oxide, [0.88, 1.68, 0.64], [0, 0.94, 0], 0.065);
+        box(frame, [0.69, 0.70, 0.065], [-0.02, 1.11, 0.341]);
+        box(ceramic, [0.76, 0.20, 0.06], [0, 1.63, 0.337], 0.028);
+        box(frame, [0.52, 0.16, 0.07], [-0.063, 0.44, 0.355]);
+        box(brass, [0.085, 0.19, 0.045], [0.304, 0.71, 0.355], 0.01);
+        box(frame, [1.54, 0.105, 0.99], [0.17, 0.047, -0.027], 0.026);
+        box(jade, [0.33, 0.63, 0.36], [0.69, 0.37, 0.018], 0.039);
+        box(frame, [0.33, 0.095, 0.36], [0.69, 0.69, 0.018], 0.029);
+        const glass = new THREE.MeshStandardMaterial({ color: 0xcde6df, transparent: true, depthWrite: false, opacity: 0.18, roughness: 0.23 });
+        box(glass, [0.65, 0.65, 0.018], [-0.02, 1.11, 0.44], 0.008);
 
-        // Main Cabinet
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.7, 0.7), bodyMat);
-        body.position.y = 0.85;
-        body.castShadow = true;
-        vm.add(body);
-
-        // Illuminated Drink Display Window
-        const windowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.75, 0.02), glassMat);
-        windowMesh.position.set(0, 1.12, 0.36);
-        vm.add(windowMesh);
-
-        // Concrete foundation pad
-        const padMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 1.2), padMat);
-        pad.position.set(0.18, 0.04, 0.05);
-        pad.receiveShadow = true;
-        vm.add(pad);
-
-        // Can Recycling Receptacle (Blue bin beside vending machine)
-        const binMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 });
-        const bin = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.74, 0.38), binMat);
-        bin.position.set(0.72, 0.41, 0.05);
-        bin.castShadow = true;
-        vm.add(bin);
-
-        const binHole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.02, 12), trimMat);
-        binHole.position.set(0.72, 0.79, 0.05);
-        vm.add(binHole);
+        const cans = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.040, 0.039, 0.125, 9), ceramic, 15);
+        const matrix = new THREE.Matrix4();
+        const tint = [0x6eac89, 0xe8ba71, 0xca8067, 0x549e94, 0xaab564].map(value => new THREE.Color(value));
+        for (let row = 0; row < 3; row++) {
+            const y = 0.844 + row * 0.205;
+            box(paper, [0.62, 0.018, 0.084], [-0.02, y, 0.394], 0.006);
+            for (let column = 0; column < 5; column++) {
+                const index = row * 5 + column;
+                matrix.makeTranslation(-0.265 + column * 0.12, y + 0.073, 0.397);
+                cans.setMatrixAt(index, matrix);
+                cans.setColorAt(index, tint[(row + column) % tint.length]);
+            }
+        }
+        vm.add(cans);
+        batchFurniture(vm);
 
         this.scene.add(vm);
     }
@@ -932,7 +456,7 @@ export class LandmarksSystem {
         vp.position.set(x, ty, z);
 
         // Panoramic Bench facing distant snowy alpine massif
-        this.buildWoodenBench(x, z, -Math.PI * 0.85);
+        this.buildWoodenBench(x, z, ALPINE_OVERLOOK.benchYaw, getOverlookFloor(this.terrainSystem, x, z));
 
         // Articulated Scenic Park Observation Telescope (Mounted on left side of panoramic bench)
         const castIronMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.88, roughness: 0.35 });
@@ -942,19 +466,17 @@ export class LandmarksSystem {
             color: 0x0284c7,
             metalness: 0.1,
             roughness: 0.05,
-            transmission: 0.6,
-            thickness: 0.5,
             clearcoat: 1.0,
             clearcoatRoughness: 0.05
         });
         const rubberMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.95 });
 
         const tele = new THREE.Group();
-        const teleX = x - 1.6;
-        const teleZ = z + 0.2;
-        const teleY = this.terrainSystem.getTerrainHeight(teleX, teleZ);
+        const { x: teleX, z: teleZ, rotationY } = ALPINE_OVERLOOK.telescope;
+        const teleY = getOverlookFloor(this.terrainSystem, teleX, teleZ);
         tele.position.set(teleX, teleY, teleZ);
-        tele.rotation.y = -Math.PI * 0.85;
+        tele.rotation.y = rotationY;
+        tele.name = 'AlpineOverlookTelescope';
 
         // 1. Stepped Octagonal Cast-Iron Base Plate with non-slip standing platform
         const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.40, 0.06, 8), castIronMat);
@@ -1020,7 +542,8 @@ export class LandmarksSystem {
         // 4. Optical Observation Head (Tilted 18° up towards alpine peaks)
         const headGroup = new THREE.Group();
         headGroup.position.set(0, 1.24, 0);
-        headGroup.rotation.x = -0.32; // Elevation angle towards mountain panorama
+        const target = ALPINE_OVERLOOK.telescope.target;
+        headGroup.rotation.x = Math.atan2(target.y - teleY - 1.24, Math.hypot(target.x - teleX, target.z - teleZ));
 
         // Central prism housing
         const prismBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.10, 0.22), enamelMat);
@@ -1064,69 +587,12 @@ export class LandmarksSystem {
         this.scene.add(tele);
     }
 
-    buildWoodenBench(x, z, rotY) {
+    buildWoodenBench(x, z, rotY, y = this.terrainSystem.getTerrainHeight(x, z)) {
         const benchGroup = new THREE.Group();
-        const ty = this.terrainSystem.getTerrainHeight(x, z);
-        benchGroup.position.set(x, ty, z);
+        benchGroup.position.set(x, y, z);
         benchGroup.rotation.y = rotY;
 
-        const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92 });
-        const ironMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.7 });
-
-        for (let i = 0; i < 3; i++) {
-            const plank = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.12), woodMat);
-            plank.position.set(0, 0.44, -0.12 + i * 0.14);
-            plank.castShadow = true;
-            benchGroup.add(plank);
-        }
-
-        for (let i = 0; i < 2; i++) {
-            const bPlank = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.04), woodMat);
-            bPlank.position.set(0, 0.65 + i * 0.16, -0.22);
-            bPlank.castShadow = true;
-            benchGroup.add(bPlank);
-        }
-
-        // Authentic Cast Iron Park Bench End Frames (Open bracket with front leg, back upright, and ground runner)
-        [-0.55, 0.55].forEach(bx => {
-            const frameGroup = new THREE.Group();
-            frameGroup.position.set(bx, 0, 0);
-
-            // Front leg
-            const frontLeg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.04), ironMat);
-            frontLeg.position.set(0, 0.21, 0.14);
-            frontLeg.castShadow = true;
-            frameGroup.add(frontLeg);
-
-            // Back leg extending up into backrest stanchion
-            const backStanchion = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.82, 0.04), ironMat);
-            backStanchion.position.set(0, 0.41, -0.22);
-            backStanchion.rotation.x = -0.12; // Gentle ergonomic backward recline
-            backStanchion.castShadow = true;
-            frameGroup.add(backStanchion);
-
-            // Horizontal seat support bearer
-            const seatBearer = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.38), ironMat);
-            seatBearer.position.set(0, 0.40, -0.02);
-            seatBearer.castShadow = true;
-            frameGroup.add(seatBearer);
-
-            // Diagonal bracing strut
-            const brace = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.30, 0.03), ironMat);
-            brace.position.set(0, 0.22, -0.04);
-            brace.rotation.x = 0.65;
-            brace.castShadow = true;
-            frameGroup.add(brace);
-
-            // Ground foot runner
-            const foot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.44), ironMat);
-            foot.position.set(0, 0.015, -0.03);
-            foot.castShadow = true;
-            frameGroup.add(foot);
-
-            benchGroup.add(frameGroup);
-        });
-
+        buildParkBench(benchGroup, this.furnitureMaterials);
         this.scene.add(benchGroup);
     }
 
@@ -1138,7 +604,7 @@ export class LandmarksSystem {
      */
     buildVintageBicycle(x, z, rotY = 0) {
         const bikeGroup = new THREE.Group();
-        const ty = this.terrainSystem.getTerrainHeight(x, z);
+        const ty = this.terrainSystem.getTerrainHeight(x, z) + VILLAGE_COURT.surfaceLift;
         bikeGroup.position.set(x, ty, z);
         bikeGroup.rotation.y = rotY;
 
@@ -1581,10 +1047,34 @@ export class LandmarksSystem {
         post.position.y = 0.7;
         sign.add(post);
 
-        const board = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.24, 0.04), woodMat);
-        board.position.set(0.15, 1.2, 0);
+        const face = document.createElement('canvas');
+        face.width = 384;
+        face.height = 108;
+        const paint = face.getContext('2d');
+        paint.fillStyle = '#704521';
+        paint.fillRect(0, 0, face.width, face.height);
+        paint.strokeStyle = '#c49864';
+        paint.strokeRect(9, 9, 366, 90);
+        paint.font = 'bold 28px sans-serif';
+        paint.textAlign = 'center';
+        paint.textBaseline = 'middle';
+        paint.fillStyle = '#fff0d1';
+        paint.fillText(text, 192, 55, 342);
+        const signTexture = new THREE.CanvasTexture(face);
+        signTexture.colorSpace = THREE.SRGBColorSpace;
+        const signMat = new THREE.MeshStandardMaterial({ map: signTexture, roughness: 0.88 });
+        const board = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.35, 0.07), woodMat);
+        board.position.y = 1.2;
         sign.add(board);
-
+        const panel = new THREE.PlaneGeometry(1.22, 0.34);
+        for (const side of [-1, 1]) {
+            const label = new THREE.Mesh(panel, signMat);
+            label.position.set(0, 1.2, side * 0.036);
+            label.rotation.y = side > 0 ? 0 : Math.PI;
+            sign.add(label);
+        }
+        sign.name = 'TrailSign';
+        sign.userData.label = text;
         this.scene.add(sign);
     }
 
@@ -1670,7 +1160,7 @@ export class LandmarksSystem {
         const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, transparent: true, opacity: 0.8 });
 
         // 1. Raised Timber Deck (4.8m x 4.8m x 0.16m, deck top at relative y = 0.24)
-        const deckGeo = new THREE.BoxGeometry(4.8, 0.16, 4.8);
+        const deckGeo = new THREE.BoxGeometry(TEA_PAVILION.deckSize, 0.16, TEA_PAVILION.deckSize);
         const deckMesh = new THREE.Mesh(deckGeo, woodMat);
         deckMesh.position.y = 0.16;
         deckMesh.receiveShadow = true;
@@ -1728,27 +1218,17 @@ export class LandmarksSystem {
         });
 
         // South Entrance Steps leading from path up onto the deck
-        const step1 = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.44), woodMat);
-        step1.position.set(0, 0.04, 2.65);
-        step1.castShadow = true;
-        step1.receiveShadow = true;
-        pavilion.add(step1);
+        for (const { width, depth, dz, top } of TEA_STEPS) {
+            const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.14, depth), woodMat);
+            step.position.set(0, top - 0.07, dz);
+            step.receiveShadow = true;
+            pavilion.add(step);
+        }
 
-        const step2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.38), woodMat);
-        step2.position.set(0, 0.14, 2.44);
-        step2.castShadow = true;
-        step2.receiveShadow = true;
-        pavilion.add(step2);
-
-        // Natural stone pavers approaching the entrance steps
-        [
-            { px: 0.10, pz: 3.12 },
-            { px: -0.15, pz: 3.65 },
-            { px: 0.12, pz: 4.18 }
-        ].forEach(p => {
-            const py = this.terrainSystem.getTerrainHeight(x + p.px, z + p.pz) - ty;
+        TEA_PAVERS.forEach(({ dx, dz }) => {
+            const py = this.terrainSystem.getTerrainHeight(x + dx, z + dz) - ty;
             const paver = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.12, 7), stoneMat);
-            paver.position.set(p.px, py + 0.04, p.pz);
+            paver.position.set(dx, py + 0.04, dz);
             paver.rotation.y = Math.random() * Math.PI;
             paver.castShadow = true;
             paver.receiveShadow = true;
@@ -1789,15 +1269,16 @@ export class LandmarksSystem {
 
         // 4. Traditional Two-Tier Japanese Hipped Roof (Irimoya / Shikoro-buki architecture)
         // Lower flared eave canopy tier (protects tatami deck from wind and rain)
-        const lowerRoofGeo = new THREE.ConeGeometry(4.35, 0.75, 4, 1, true);
+        const lowerRoofGeo = new THREE.CylinderGeometry(2.76, TEA_PAVILION.roofRadius, 0.59, 4, 1, true);
         lowerRoofGeo.rotateY(Math.PI / 4);
         const lowerRoof = new THREE.Mesh(lowerRoofGeo, roofMat);
-        lowerRoof.position.y = 2.95;
+        lowerRoof.name = 'PavilionRoofEaves';
+        lowerRoof.position.y = 2.86;
         lowerRoof.castShadow = true;
         pavilion.add(lowerRoof);
 
         // Underside Eaves Cedar Soffit (Keshō Nodaita - authentic warm Hinoki lining receiving lantern glow)
-        const lowerUndersideGeo = new THREE.ConeGeometry(4.33, 0.74, 4, 1, true);
+        const lowerUndersideGeo = new THREE.CylinderGeometry(2.74, 4.33, 0.59, 4, 1, true);
         lowerUndersideGeo.rotateY(Math.PI / 4);
         const hinokiUndersideMat = new THREE.MeshStandardMaterial({
             color: 0xa8714a,
@@ -1808,7 +1289,7 @@ export class LandmarksSystem {
             side: THREE.BackSide
         });
         const lowerUnderside = new THREE.Mesh(lowerUndersideGeo, hinokiUndersideMat);
-        lowerUnderside.position.y = 2.94;
+        lowerUnderside.position.y = 2.85;
         lowerUnderside.receiveShadow = true;
         pavilion.add(lowerUnderside);
 
@@ -1816,9 +1297,16 @@ export class LandmarksSystem {
         const upperRoofGeo = new THREE.ConeGeometry(3.30, 1.10, 4, 1, true);
         upperRoofGeo.rotateY(Math.PI / 4);
         const upperRoof = new THREE.Mesh(upperRoofGeo, roofMat);
+        upperRoof.name = 'PavilionRoof';
         upperRoof.position.y = 3.65;
         upperRoof.castShadow = true;
         pavilion.add(upperRoof);
+        for (const [height, radius] of [[2.57, TEA_PAVILION.roofRadius], [3.1, 3.3]]) {
+            const fascia = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.11, 4), ridgeMat);
+            fascia.rotation.y = Math.PI / 4;
+            fascia.position.y = height;
+            pavilion.add(fascia);
+        }
 
         // Timber Ridge Capping (Mune) & Ridge finials
         const ridgeBeamX = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.14), ridgeMat);
@@ -1942,6 +1430,7 @@ export class LandmarksSystem {
         pipeMesh.position.x = 0.15;
         rockerPipe.add(pipeMesh);
         fountainGroup.add(rockerPipe);
+        rockerPipe.userData.isDynamic = true;
         this.shishiOdoshiPipe = rockerPipe;
 
         // Steady bamboo water supply spout
@@ -1964,7 +1453,7 @@ export class LandmarksSystem {
         pavilion.add(fountainGroup);
 
         // 7. Stone Lantern framing Entrance Approach (shifted clear of entrance steps)
-        this.buildStoneLantern(x + 1.6, z + 3.4);
+        this.buildStoneLantern(x + 2.55, z + 2.8);
 
         this.scene.add(pavilion);
         return pavilion;
@@ -2028,17 +1517,15 @@ export class LandmarksSystem {
 
         this.scene.add(restGroup);
 
-        // 3. Wayside Bench overlooking stream and footbridge (Spacious 4.5m North of bridge exit)
-        this.buildWoodenBench(37.0, -23.5, -Math.PI * 0.65);
-
-        // 4. Wooden Direction Signpost (Positioned safely at path verge greeting arrivals)
-        this.buildSignpost(37.2, -26.0, 0.35, 'MAPLE REST STOP ->');
+        const { bench, sign } = MAPLE_PONDSIDE;
+        this.buildWoodenBench(bench.x, bench.z, bench.rotationY);
+        this.buildSignpost(sign.x, sign.z, sign.rotationY, 'MAPLE REST STOP');
 
         return restGroup;
     }
 
-    update(time, timeOfDaySystem = null) {
-        if (this.terminalCanvasStreamer) {
+    update(time, timeOfDaySystem = null, viewPos = null) {
+        if (!viewPos || Math.hypot(viewPos.x - HUB_DECK.x, viewPos.z - HUB_DECK.z) < 32) {
             this.terminalCanvasStreamer.update(time);
         }
 
@@ -2067,7 +1554,6 @@ export class LandmarksSystem {
         // Dynamic Day/Night lighting updates for lanterns and holographic screens
         if (timeOfDaySystem) {
             const lanternIntensity = timeOfDaySystem.lanternPointLightIntensity || 0;
-            const screenBoost = timeOfDaySystem.screenEmissiveBoost || 1.0;
 
             if (this.lanternLights && this.lanternLights.length > 0) {
                 for (let i = 0; i < this.lanternLights.length; i++) {
@@ -2088,14 +1574,6 @@ export class LandmarksSystem {
                 }
             }
 
-            if (this.screenMaterials && this.screenMaterials.length > 0) {
-                for (let i = 0; i < this.screenMaterials.length; i++) {
-                    const sm = this.screenMaterials[i];
-                    if (sm) {
-                        sm.emissiveIntensity = screenBoost;
-                    }
-                }
-            }
         }
     }
 

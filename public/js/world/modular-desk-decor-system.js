@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { HUB_DESKS, hubPosition } from './hub-layout.js';
 
 /**
  * MODULAR DESK DECOR & PERSONAL FOCUS ZONE SYSTEM
@@ -30,14 +31,7 @@ export class ModularDeskDecorSystem {
         this.group = new THREE.Group();
         this.group.name = 'ModularDeskDecorSystem';
 
-        // 4 Hub Desk Stations (positions relative to Hub Group or world)
-        // Hub timber platform is centered at x: 22.0, z: -11.0, surface y: 1.04
-        this.stations = [
-            { id: 'hub_desk_chair_1', worldPos: { x: 20.6, y: 1.04, z: -11.6 }, rotY: 0 },
-            { id: 'hub_desk_chair_2', worldPos: { x: 23.2, y: 1.04, z: -11.6 }, rotY: 0 },
-            { id: 'hub_desk_chair_3', worldPos: { x: 18.2, y: 1.04, z: -12.8 }, rotY: 0.2 },
-            { id: 'hub_desk_chair_4', worldPos: { x: 23.2, y: 1.04, z: -13.95 }, rotY: 0 }
-        ];
+        this.stations = HUB_DESKS.map(({ id, x, z }) => ({ id, worldPos: hubPosition(x, z) }));
 
         // Station Meshes Dictionary: stationId -> { minimalist, zen_nature, cyber_hacker, cozy_cafe }
         this.stationDecorPacks = new Map();
@@ -178,7 +172,6 @@ export class ModularDeskDecorSystem {
         this.stations.forEach((st) => {
             const stationGroup = new THREE.Group();
             stationGroup.position.set(st.worldPos.x, st.worldPos.y, st.worldPos.z);
-            stationGroup.rotation.y = st.rotY;
 
             const packs = {
                 minimalist: this.buildMinimalistPack(),

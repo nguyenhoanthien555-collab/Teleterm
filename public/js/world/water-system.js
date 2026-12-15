@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WaterTextureGenerator } from './water-texture-generator.js?v=37';
-import { createStylizedRiverMaterial, createStylizedPaddyMaterial } from './ocean-shader.js?v=37';
+import { createStylizedRiverMaterial, createStylizedPaddyMaterial } from './ocean-shader.js?v=38';
 
 /**
  * WATER SYSTEM
@@ -52,6 +52,8 @@ export class WaterSystem {
         const geo = new THREE.PlaneGeometry(width, length);
         geo.rotateX(-Math.PI / 2);
 
+        const uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * length / 3, uv.getX(i));
         const mesh = new THREE.Mesh(geo, this.streamMat);
         mesh.position.set(x, y, z);
         mesh.rotation.y = rotationY;
@@ -60,6 +62,17 @@ export class WaterSystem {
         this.scene.add(mesh);
         this.waterMeshes.push(mesh);
         return mesh;
+    }
+
+    updateLighting(sunDirection, sky) {
+        const daylight = THREE.MathUtils.smoothstep(sunDirection.y, -0.1, 0.28);
+        for (const material of [this.waterMat, this.streamMat]) {
+            if (!material) continue;
+            const uniforms = material.uniforms;
+            uniforms.uSkyColor.value.copy(sky);
+            uniforms.uDaylight.value = daylight;
+            if (uniforms.uSunPosition) uniforms.uSunPosition.value.copy(sunDirection).multiplyScalar(600);
+        }
     }
 
     update(delta, wind = null) {

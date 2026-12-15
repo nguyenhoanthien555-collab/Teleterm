@@ -22,7 +22,7 @@ export const QUALITY_PRESETS = {
  * - Three.js r186 OutputPass with ACES Filmic Tone Mapping and sRGB color space conversion
  * - Enforces Linear HDR input for Bloom and SMAA, placing OutputPass before LDR passes (FXAA)
  * - Subpixel Morphological Anti-Aliasing (SMAA) on Ultra, FXAA on High/Medium
- * - Seamless mobile / low-spec bypass to guarantee 60 FPS
+ * - Direct rendering on the low/mobile preset
  */
 export class CinematicPostProcessing {
     /**
@@ -36,13 +36,14 @@ export class CinematicPostProcessing {
         this.camera = camera;
 
         this.enabled = true;
-        this.width = window.innerWidth;
-        this.height = window.innerHeight;
-        this.currentPreset = QUALITY_PRESETS.HIGH;
+        const size = renderer.getSize(new THREE.Vector2());
+        this.width = size.x;
+        this.height = size.y;
+        this.resolutionScale = renderer.getPixelRatio();
+        this.currentPreset = null;
 
         // Configure Tone Mapping on renderer
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.0;
         if (THREE.SRGBColorSpace) {
             this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         } else if (THREE.sRGBEncoding) {
@@ -63,7 +64,7 @@ export class CinematicPostProcessing {
             const pixelRatio = this.renderer.getPixelRatio() || 1;
 
             // Target buffer with HalfFloatType for high dynamic range precision if supported
-            const isHalfFloatSupported = this.renderer.capabilities.isWebGL2 || !!this.renderer.extensions.get('OES_texture_half_float');
+            const isHalfFloatSupported = this.renderer.extensions.has('EXT_color_buffer_float');
             const renderTargetParams = {
                 minFilter: THREE.LinearFilter,
                 magFilter: THREE.LinearFilter,
@@ -95,7 +96,7 @@ export class CinematicPostProcessing {
             this.outputPass = new OutputPass();
 
             // Apply default quality profile and assemble pipeline passes
-            this.setQualityPreset(this.currentPreset);
+            this.setQualityPreset(QUALITY_PRESETS.HIGH);
         } catch (err) {
             console.warn('[CinematicPostProcessing] Failed to initialize post-processing pipeline, falling back to direct rendering:', err);
             this.enabled = false;
@@ -109,9 +110,8 @@ export class CinematicPostProcessing {
     setQualityPreset(presetLevel) {
         if (!this.composer) return;
         const normalized = (presetLevel || '').toLowerCase();
+        if (this.currentPreset === normalized) return;
         this.currentPreset = normalized;
-        // 120 FPS Native DPR: Clamp to 1.0 to avoid supersampling performance degradation
-        const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.0);
 
         // Remove active Anti-Aliasing pass if any
         if (this.aaPass) {
@@ -123,68 +123,63 @@ export class CinematicPostProcessing {
             case QUALITY_PRESETS.ULTRA:
             case 'max':
                 this.enabled = true;
-                this.composer.setPixelRatio(pixelRatio);
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.35;
-                    this.bloomPass.radius = 0.48;
-                    this.bloomPass.threshold = 0.82;
+                    this.bloomPass.strength = 0.23;
+                    this.bloomPass.radius = 0.37;
+                    this.bloomPass.threshold = 1.05;
                 }
 
                 // Subpixel Morphological Anti-Aliasing for crisp anime outlines (HDR linear)
                 try {
                     this.aaPass = new SMAAPass(
-                        Math.max(1, Math.floor(this.width * pixelRatio)),
-                        Math.max(1, Math.floor(this.height * pixelRatio))
+                        this.width, this.height
                     );
                     this.aaPass.isSMAAPass = true;
                 } catch (e) {
-                    this._setupFXAA(pixelRatio);
+                    this._setupFXAA();
                 }
                 break;
 
             case QUALITY_PRESETS.HIGH:
                 this.enabled = true;
-                this.composer.setPixelRatio(pixelRatio);
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.30;
-                    this.bloomPass.radius = 0.44;
-                    this.bloomPass.threshold = 0.84;
+                    this.bloomPass.strength = 0.21;
+                    this.bloomPass.radius = 0.34;
+                    this.bloomPass.threshold = 0.98;
                 }
-                this._setupFXAA(pixelRatio);
+                this._setupFXAA();
                 break;
 
             case QUALITY_PRESETS.MEDIUM:
                 this.enabled = true;
-                this.composer.setPixelRatio(Math.max(0.75, pixelRatio * 0.75));
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
                     this.bloomPass.strength = 0.22;
                     this.bloomPass.radius = 0.36;
                     this.bloomPass.threshold = 0.88;
                 }
-                this._setupFXAA(pixelRatio * 0.75);
+                this._setupFXAA();
                 break;
 
             case QUALITY_PRESETS.LOW:
             case 'mobile':
             default:
-                // Low / Mobile Profile: bypass heavy composer passes to guarantee 60 FPS
+                // Low / Mobile Profile bypasses post-processing.
                 this.enabled = false;
                 if (this.bloomPass) this.bloomPass.enabled = false;
                 break;
         }
 
         this._rebuildPassChain();
-        this.composer.setSize(this.width, this.height);
+        this.setResolutionScale(this.renderer.getPixelRatio());
     }
 
-    _setupFXAA(dpr) {
+    _setupFXAA() {
         try {
             this.aaPass = new ShaderPass(FXAAShader);
             this.aaPass.isSMAAPass = false;
-            this._updateFXAAUniforms(this.width * dpr, this.height * dpr);
         } catch (e) {
             console.warn('[CinematicPostProcessing] FXAA fallback unavailable:', e);
         }
@@ -219,28 +214,24 @@ export class CinematicPostProcessing {
         }
     }
 
+    setResolutionScale(dpr) {
+        if (!this.composer) return;
+        const maxDpr = this.currentPreset === 'max' || this.currentPreset === QUALITY_PRESETS.ULTRA ? 1.5 : 1;
+        const ratio = Math.min(maxDpr, dpr) * (this.currentPreset === QUALITY_PRESETS.MEDIUM ? 0.8 : 1);
+        if (this.resolutionScale !== ratio) {
+            this.resolutionScale = ratio;
+            this.composer.setPixelRatio(ratio);
+        }
+        this._updateFXAAUniforms(this.width * ratio, this.height * ratio);
+    }
+
     onResize(width, height) {
         this.width = width;
         this.height = height;
 
         if (!this.composer) return;
         this.composer.setSize(width, height);
-
-        if (this.bloomPass) {
-            this.bloomPass.setSize(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5)));
-        }
-
-        const effectivePixelRatio = this.composer.pixelRatio || 1;
-        const w = Math.max(1, Math.floor(width * effectivePixelRatio));
-        const h = Math.max(1, Math.floor(height * effectivePixelRatio));
-
-        if (this.aaPass) {
-            if (this.aaPass.isSMAAPass && this.aaPass.setSize) {
-                this.aaPass.setSize(w, h);
-            } else if (this.aaPass.material && this.aaPass.material.uniforms['resolution']) {
-                this._updateFXAAUniforms(w, h);
-            }
-        }
+        this._updateFXAAUniforms(width * this.resolutionScale, height * this.resolutionScale);
     }
 
     setEnabled(enabled) {
