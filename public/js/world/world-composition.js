@@ -186,15 +186,17 @@ export class WorldComposition {
             });
             window.teletermSetVerificationStatus = (status) => this.setVerificationStatus(status);
 
-            // Synchronize with initial verification state on world load
-            fetch('/api/ade/verify/last')
-                .then(r => r.json())
-                .then(data => {
-                    if (data.success && data.result?.status) {
-                        this.setVerificationStatus(data.result.status);
-                    }
-                })
-                .catch(() => {});
+            // Public multiplayer hosts do not run a private ADE workspace.
+            if (!document.body.classList.contains('game-only')) {
+                fetch('/api/ade/verify/last')
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data.success && data.result?.status) {
+                            this.setVerificationStatus(data.result.status);
+                        }
+                    })
+                    .catch(() => {});
+            }
         }
 
         // Pass 13: GPU Offload & Static Matrix Freeze (Zero CPU matrix recomputation bottleneck)

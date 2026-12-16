@@ -55,6 +55,12 @@ class MultiplayerClient {
 
         // Map<userId, RemotePlayerState>
         this.remotePlayers = new Map();
+        this.roster = new Map();
+        this.chatSeen = new Set();
+        this.rttMs = null;
+        this.interpolationDelay = 110;
+        this.lastSnapshotAt = null;
+        this.lastMove = null;
 
         // Clock synchronization (NTP-lite)
         this.serverTimeOffset = 0;
@@ -198,12 +204,17 @@ class MultiplayerClient {
 
             const urlParams = new URLSearchParams(window.location.search);
             const customUser = urlParams.get('user');
-            this.send({ type: 'join', customUser });
+            this.send({ type: 'join', customUser, deltaSnapshots: true });
+            this.lastMove = null;
+            this.lastPet = null;
+            this.lastSnapshotAt = null;
+            this.rttMs = null;
+            this.interpolationDelay = 110;
 
             // Clock synchronization
             this.syncServerClock();
             if (this.timeSyncInterval) clearInterval(this.timeSyncInterval);
-            this.timeSyncInterval = setInterval(() => this.syncServerClock(), 30000);
+            this.timeSyncInterval = setInterval(() => this.syncServerClock(), 5000);
 
             // 12 Hz Outbound sync tick loop
             if (this.sendTickTimer) clearInterval(this.sendTickTimer);
@@ -212,17 +223,26 @@ class MultiplayerClient {
             }, 1000 / 12);
         };
 
+        let reportedPacketError = false;
         this.ws.onmessage = (event) => {
             try {
                 const packet = JSON.parse(event.data);
                 this.handlePacket(packet);
-            } catch (e) {}
+            } catch (error) {
+                if (!reportedPacketError) {
+                    reportedPacketError = true;
+                    // Packet bodies and exception messages may contain private chat.
+                    console.warn('[Multiplayer] Failed to process world packet', error instanceof SyntaxError ? 'parse' : 'dispatch');
+                }
+            }
         };
 
         this.ws.onclose = async (event) => {
             this.isConnected = false;
             if (this.sendTickTimer) clearInterval(this.sendTickTimer);
             if (this.timeSyncInterval) clearInterval(this.timeSyncInterval);
+            this.roster.clear();
+            for (const id of this.remotePlayers.keys()) this.removeRemotePlayer(id);
             if (event.code === 4409) {
                 window.openWorld3D?.onToast?.('This account is active in another tab.', 'info');
                 return;
@@ -282,6 +302,7 @@ class MultiplayerClient {
         window.playerInventory?.applyServerInventory(packet);
         if (packet.xp && this.myProfile) {
             Object.assign(this.myProfile, packet.xp);
+            window.openWorld3D?.updatePlayerProfile?.(this.myProfile);
             window.xpHud?.updateProgression(this.myProfile);
         }
     }
@@ -317,7 +338,7 @@ class MultiplayerClient {
 
         // Seating state
         const seatAnchorId = ow.isSitting && ow.currentSeatAnchor ? ow.currentSeatAnchor.id : null;
-        const seatSlot = 0;
+        const seatSlot = ow.interactionManager?.entitySlotMap.get('player')?.slotIndex ?? 0;
 
         // Fishing state
         const isFishing = Boolean(ow.zenFishing && ow.zenFishing.state !== 'IDLE');
@@ -342,8 +363,12 @@ class MultiplayerClient {
             anim = ow.retargeter?.currentAnim || 'idle';
         }
 
-        this.send({
+        const movement = {
             type: 'move',
+            seatRevision: ow.seatRevision || 0,
+            jumpState: ow.jumpState,
+            verticalVelocity: Number((ow.verticalVelocity || 0).toFixed(2)),
+            moveSpeed: ow.isSitting ? 0 : Number((ow.locomotion?.speed || 0).toFixed(2)),
             position: {
                 x: Number(player.position.x.toFixed(3)),
                 y: Number(player.position.y.toFixed(3)),
@@ -360,7 +385,16 @@ class MultiplayerClient {
             isFishing,
             fishingState,
             bobberPos
-        });
+        };
+        const encoded = JSON.stringify(movement);
+        const now = performance.now();
+        // Preserve the last stop packet and one idle heartbeat per second.
+        if (this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 32768 &&
+            (this.lastMove !== encoded || now - this.lastMoveAt > 1000)) {
+            this.ws.send(encoded);
+            this.lastMove = encoded;
+            this.lastMoveAt = now;
+        }
 
         if (window.voiceChatManager && typeof window.voiceChatManager.updateSpatialPositions === 'function') {
             window.voiceChatManager.updateSpatialPositions(player.position, player.rotation.y, this.remotePlayers);
@@ -512,10 +546,13 @@ class MultiplayerClient {
     }
 
     sendPetSync(petData) {
-        this.send({
-            type: 'pet_sync',
-            ...petData
-        });
+        if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount >= 32768) return;
+        const payload = JSON.stringify({ type: 'pet_sync', ...petData });
+        const now = performance.now();
+        if (payload === this.lastPet && now - this.lastPetAt < 1000) return;
+        this.ws.send(payload);
+        this.lastPet = payload;
+        this.lastPetAt = now;
     }
 
     sendPetInteract(action, petId, pos) {
@@ -528,6 +565,20 @@ class MultiplayerClient {
         return action === 'feed' ? this.sendInventoryAction(packet) : this.send(packet);
     }
 
+    receiveChat(message, history = false) {
+        if (!window.mmoChat || !message || (message.id && this.chatSeen.has(message.id))) return;
+        if (message.id) {
+            this.chatSeen.add(message.id);
+            if (this.chatSeen.size > 512) this.chatSeen.delete(this.chatSeen.values().next().value);
+        }
+        window.mmoChat.onIncomingMessage(message, history);
+    }
+
+    syncVisiblePets(pets) {
+        if (!Array.isArray(pets) || !window.petCompanionSystem) return;
+        window.petCompanionSystem.syncRemotePets(pets.filter(pet => this.remotePlayers.has(pet.ownerId)));
+    }
+
     handlePacket(packet) {
         switch (packet.type) {
             case 'time_sync_ack': {
@@ -536,13 +587,24 @@ class MultiplayerClient {
                 const serverEstimatedTime = packet.serverReceiveTime + (rtt / 2);
                 const measuredOffset = serverEstimatedTime - now;
                 // Exponential moving average filter
-                this.serverTimeOffset = Math.round(this.serverTimeOffset * 0.7 + measuredOffset * 0.3);
+                if (rtt < 0 || rtt > 2500) break;
+                const first = this.rttMs === null;
+                this.rttMs = Math.round(first ? rtt : this.rttMs * 0.75 + rtt * 0.25);
+                this.serverTimeOffset = Math.round(first ? measuredOffset : this.serverTimeOffset * 0.8 + measuredOffset * 0.2);
+                if (first) {
+                    // Idle peers may send no further changes after the welcome packet.
+                    for (const rp of this.remotePlayers.values()) {
+                        const buffer = rp.snapshotBuffer;
+                        if (buffer.length > 1) buffer.splice(0, buffer.length - 1);
+                    }
+                }
                 break;
             }
 
             case 'welcome': {
                 this.myProfile = packet.profile;
                 this.myUserId = packet.profile?.id || null;
+                window.openWorld3D?.updatePlayerProfile?.(this.myProfile);
                 if (window.xpHud) window.xpHud.updateProgression(this.myProfile);
                 if (packet.profile?.inventory) {
                     window.playerInventory?.applyServerInventory(packet.profile);
@@ -568,25 +630,27 @@ class MultiplayerClient {
                     window.zenGardenPomodoro.syncState(packet.pomodoroSession);
                 }
 
-                if (packet.pets && window.petCompanionSystem) {
-                    window.petCompanionSystem.syncRemotePets(packet.pets);
-                }
-
                 if (packet.chatHistory && window.mmoChat) {
-                    packet.chatHistory.forEach(msg => window.mmoChat.onIncomingMessage(msg));
+                    packet.chatHistory.forEach(msg => this.receiveChat(msg, true));
                 }
 
+                this.roster.clear();
+                for (const peer of packet.roster || packet.players || []) {
+                    if (peer.id !== this.myUserId) this.roster.set(peer.id, peer.username);
+                }
                 if (packet.players) {
                     packet.players.forEach(p => {
-                        if (p.id !== this.myUserId) this.spawnRemotePlayer(p);
+                        if (p.id !== this.myUserId) this.updateRemotePlayer(p, packet.timeSync?.serverTime);
                     });
                 }
+                this.syncVisiblePets(packet.pets);
                 break;
             }
 
             case 'player_join': {
                 if (packet.player && packet.player.id !== this.myUserId) {
-                    this.spawnRemotePlayer(packet.player);
+                    this.roster.set(packet.player.id, packet.player.username);
+                    // Wait for the first nearby pose instead of showing a player at spawn.
                     if (window.mmoChat) {
                         window.mmoChat.addSystemMessage(`Developer [${packet.player.username}] joined the world!`);
                     }
@@ -595,6 +659,7 @@ class MultiplayerClient {
             }
 
             case 'player_leave': {
+                this.roster.delete(packet.id);
                 this.removeRemotePlayer(packet.id);
                 if (window.mmoChat && packet.username) {
                     window.mmoChat.addSystemMessage(`Developer [${packet.username}] left the world.`);
@@ -602,14 +667,53 @@ class MultiplayerClient {
                 break;
             }
 
-            case 'world_snapshot': {
-                if (Array.isArray(packet.players)) {
-                    packet.players.forEach(p => {
-                        if (p.id !== this.myUserId) {
-                            this.updateRemotePlayer(p);
-                        }
-                    });
+            case 'seat_rejected': {
+                const ow = window.openWorld3D;
+                const manager = ow?.interactionManager;
+                const claim = manager?.entitySlotMap.get('player');
+                if (!ow?.isSitting || ow.currentSeatAnchor?.id !== packet.seatAnchorId ||
+                    claim?.anchorId !== packet.seatAnchorId || claim.slotIndex !== packet.seatSlot ||
+                    packet.revision !== ow.seatRevision) break;
+                const anchor = ow.currentSeatAnchor;
+                // The rejection can arrive before the winner's first pose.
+                if (packet.reason === 'SEAT_OCCUPIED' && packet.availableSlot !== packet.seatSlot &&
+                    Number.isInteger(packet.availableSlot) && ow.seatRevision !== this.retriedSeatRevision &&
+                    manager.reserveRemoteSeat(anchor.id, packet.availableSlot, 'player')) {
+                    this.retriedSeatRevision = ++ow.seatRevision;
+                    ow.alignToSeat(anchor);
+                } else {
+                    ow.standUp();
+                    ow.onToast?.(window.TeleTermI18n?.t('toast_seat_occupied') || 'Seat occupied', 'info');
                 }
+                const peer = [...this.remotePlayers.values()].find(p =>
+                    p.seatAnchorId === anchor.id && p.seatSlot === packet.seatSlot);
+                if (peer) manager.reserveRemoteSeat(anchor.id, packet.seatSlot, peer.id);
+                this.sendMovementTick();
+                break;
+            }
+
+            case 'world_snapshot': {
+                if (!Array.isArray(packet.players)) break;
+                const now = performance.now();
+                const stamp = Number.isFinite(packet.timestamp) ? packet.timestamp : this.getSyncedServerTime();
+                if (this.lastSnapshotAt !== null) {
+                    const jitter = Math.abs((now - this.lastSnapshotAt) - (stamp - this.lastServerStamp));
+                    const target = Math.min(205, 98 + this.rttMs * 0.5 + jitter * 1.5);
+                    this.interpolationDelay += (target - this.interpolationDelay) * (target > this.interpolationDelay ? 0.25 : 0.04);
+                }
+                this.lastSnapshotAt = now;
+                this.lastServerStamp = stamp;
+                if (packet.full !== false) {
+                    const visible = new Set(packet.players.map(p => p.id));
+                    for (const id of this.remotePlayers.keys()) if (!visible.has(id)) this.removeRemotePlayer(id);
+                }
+                for (const id of packet.removed || []) this.removeRemotePlayer(id);
+                for (const peer of packet.players) {
+                    if (peer.id === this.myUserId) continue;
+                    this.roster.set(peer.id, peer.username);
+                    this.updateRemotePlayer(peer, stamp);
+                }
+                this.syncVisiblePets(packet.pets);
                 break;
             }
 
@@ -712,7 +816,7 @@ class MultiplayerClient {
             case 'chat_message':
             case 'chat_whisper': {
                 if (packet.message && window.mmoChat) {
-                    window.mmoChat.onIncomingMessage(packet.message);
+                    this.receiveChat(packet.message);
                 }
                 break;
             }
@@ -851,7 +955,7 @@ class MultiplayerClient {
             }
 
             case 'pet_sync_broadcast': {
-                if (window.petCompanionSystem) {
+                if (window.petCompanionSystem && this.remotePlayers.has(packet.ownerId)) {
                     window.petCompanionSystem.onRemotePetSync(packet);
                 }
                 break;
@@ -983,25 +1087,11 @@ class MultiplayerClient {
         `;
         document.body.appendChild(nameplate);
 
-        // Initial snapshot entry
-        const initialSnap = {
-            time: this.getSyncedServerTime(),
-            position: group.position.clone(),
-            yaw: group.rotation.y,
-            speedNorm: playerData.speedNorm || 0,
-            anim: playerData.anim || 'idle',
-            equippedItem: playerData.equippedItem || 'none',
-            isDrinking: Boolean(playerData.isDrinking),
-            seatAnchorId: playerData.seatAnchorId || null,
-            isFishing: Boolean(playerData.isFishing),
-            fishingState: playerData.fishingState || 'idle',
-            bobberPos: playerData.bobberPos ? new THREE.Vector3(playerData.bobberPos.x, playerData.bobberPos.y, playerData.bobberPos.z) : null
-        };
-
         const rp = {
             id: playerData.id,
             group,
             avatarMesh,
+            fallbackAvatar: !isClonedMaster,
             retargeter,
             faceRig,
             nameplate,
@@ -1012,7 +1102,8 @@ class MultiplayerClient {
             presetId: playerData.presetId,
 
             // Interpolation Buffer
-            snapshotBuffer: [initialSnap],
+            // updateRemotePlayer appends the first server-stamped pose.
+            snapshotBuffer: [],
             targetPos: group.position.clone(),
             targetYaw: group.rotation.y,
             currentYaw: group.rotation.y,
@@ -1025,8 +1116,9 @@ class MultiplayerClient {
             isDrinking: Boolean(playerData.isDrinking),
             drinkAngle: 0,
 
-            // Seating state
-            seatAnchorId: playerData.seatAnchorId || null,
+            ring,
+            seatAnchorId: null,
+            seatSlot: 0,
 
             // Fishing state
             isFishing: Boolean(playerData.isFishing),
@@ -1053,18 +1145,6 @@ class MultiplayerClient {
             if (rp.fishingLine) rp.fishingLine.visible = true;
         }
 
-        // Late-Joiner Hydration: Seated Pose Snapping
-        if (rp.seatAnchorId && window.openWorld3D?.interactionManager?.anchors) {
-            const anchor = window.openWorld3D.interactionManager.anchors.get(rp.seatAnchorId);
-            if (anchor) {
-                rp.group.position.x = anchor.position.x;
-                rp.group.position.y = anchor.position.y !== undefined ? anchor.position.y : 0.45;
-                rp.group.position.z = anchor.position.z;
-                rp.currentYaw = anchor.rotationY || 0;
-                rp.group.rotation.y = rp.currentYaw;
-            }
-        }
-
         // Synchronize initial equipped item
         if (rp.equippedItem && rp.equippedItem !== 'none') {
             this.updateRemotePlayerItem(rp, rp.equippedItem);
@@ -1074,19 +1154,19 @@ class MultiplayerClient {
     onMasterMeshLoaded(masterMesh) {
         if (!masterMesh || !window.THREE) return;
         for (const rp of this.remotePlayers.values()) {
-            if (!rp.retargeter && rp.group) {
-                if (rp.avatarMesh) {
-                    rp.group.remove(rp.avatarMesh);
-                }
+            if (rp.fallbackAvatar && rp.group) {
                 const newAvatarMesh = window.openWorld3D.cloneAnimeModelSafely(masterMesh);
                 window.openWorld3D.applyAvatarAppearance(newAvatarMesh, rp.presetId);
+                this.disposeRemoteAvatar(rp);
                 rp.group.add(newAvatarMesh);
                 rp.avatarMesh = newAvatarMesh;
+                rp.fallbackAvatar = false;
 
                 if (window.AvatarRetargeter) {
                     try {
                         rp.retargeter = new window.AvatarRetargeter(newAvatarMesh, { defaultAnim: rp.anim || 'Idle' });
                         rp.faceRig = rp.retargeter.faceRig;
+                        if (rp.seatAnchorId) rp.retargeter.setSeatConfig(window.openWorld3D.interactionManager.getAnchor(rp.seatAnchorId));
                     } catch (e) {
                         console.warn('[Multiplayer] Failed to attach AvatarRetargeter on loaded master mesh:', e);
                     }
@@ -1134,7 +1214,26 @@ class MultiplayerClient {
         return new THREE.Mesh(geo, mat);
     }
 
-    updateRemotePlayer(playerData) {
+    applyRemoteSeat(rp, id, index = 0) {
+        const manager = window.openWorld3D?.interactionManager;
+        if (!manager) return;
+        const anchor = manager.getAnchor(id);
+        if (rp.seatAnchorId && (rp.seatAnchorId !== id || rp.seatSlot !== index)) {
+            manager.releaseAnchor(rp.seatAnchorId, rp.id);
+            rp.seatAnchorId = null;
+            rp.retargeter?.setSeatConfig(null);
+        }
+        if (anchor?.type !== 'seat') return;
+        manager.reserveRemoteSeat(id, index, rp.id);
+        rp.seatAnchorId = id;
+        rp.seatSlot = index;
+        const slot = manager.computeSlotPosition(anchor, index);
+        rp.group.position.set(slot.x, slot.y, slot.z);
+        rp.group.rotation.y = rp.currentYaw = slot.rotationY;
+        rp.retargeter?.setSeatConfig(anchor);
+    }
+
+    updateRemotePlayer(playerData, stamp) {
         let rp = this.remotePlayers.get(playerData.id);
         if (!rp) {
             this.spawnRemotePlayer(playerData);
@@ -1143,7 +1242,7 @@ class MultiplayerClient {
         }
 
         const THREE = window.THREE;
-        const now = this.getSyncedServerTime();
+        const now = stamp ?? this.getSyncedServerTime();
 
         const newPos = playerData.position
             ? new THREE.Vector3(playerData.position.x, playerData.position.y, playerData.position.z)
@@ -1151,6 +1250,10 @@ class MultiplayerClient {
 
         const newSnap = {
             time: now,
+            moveSpeed: playerData.moveSpeed,
+            jumpState: playerData.jumpState || 'GROUNDED',
+            verticalVelocity: playerData.verticalVelocity || 0,
+            seatSlot: playerData.seatSlot ?? 0,
             position: newPos,
             yaw: typeof playerData.yaw === 'number' ? playerData.yaw : rp.targetYaw,
             speedNorm: typeof playerData.speedNorm === 'number' ? playerData.speedNorm : 0,
@@ -1163,16 +1266,26 @@ class MultiplayerClient {
             bobberPos: playerData.bobberPos ? new THREE.Vector3(playerData.bobberPos.x, playerData.bobberPos.y, playerData.bobberPos.z) : null
         };
 
-        rp.snapshotBuffer.push(newSnap);
-        // Keep at most 12 snapshots (~1 second buffer)
-        if (rp.snapshotBuffer.length > 12) {
-            rp.snapshotBuffer.shift();
+        const buffer = rp.snapshotBuffer;
+        const previous = buffer[buffer.length - 1];
+        const changedSeat = rp.seatAnchorId !== newSnap.seatAnchorId || rp.seatSlot !== newSnap.seatSlot;
+        if (!previous || changedSeat || now <= previous.time || newPos.distanceToSquared(previous.position) > 9) {
+            // Never sweep across the landscape during a warp or seat transition.
+            buffer.length = 0;
+            rp.group.position.copy(newPos);
+            rp.group.rotation.y = rp.currentYaw = newSnap.yaw;
+        } else if (now - previous.time > 250) {
+            // Resume after idle over one tick instead of the entire quiet period.
+            buffer.length = 0;
+            buffer.push({ ...previous, time: now - 1000 / 12 });
         }
-
+        buffer.push(newSnap);
+        if (buffer.length > 8) buffer.shift();
         rp.targetPos.copy(newSnap.position);
         rp.targetYaw = newSnap.yaw;
         rp.anim = newSnap.anim;
-        rp.seatAnchorId = newSnap.seatAnchorId;
+        if (changedSeat || newSnap.seatAnchorId) this.applyRemoteSeat(rp, newSnap.seatAnchorId, newSnap.seatSlot);
+        if (!newSnap.seatAnchorId) rp.seatSlot = 0;
 
         // Update item equipment if changed
         if (newSnap.equippedItem !== rp.equippedItem) {
@@ -1235,6 +1348,8 @@ class MultiplayerClient {
                 }
                 handBone.add(mesh);
                 rp.handheldItemMesh = mesh;
+                rp.itemPosition = mesh.position.clone();
+                rp.itemRotation = mesh.rotation.clone();
 
                 if (rp.retargeter.setHandPose) {
                     rp.retargeter.setHandPose(itemDef.handPose || itemDef.gripProfile || 'small_can');
@@ -1243,11 +1358,28 @@ class MultiplayerClient {
         }
     }
 
+    disposeRemoteAvatar(rp) {
+        rp.group.remove(rp.avatarMesh);
+        rp.avatarMesh.traverse(child => {
+            if (!child.isMesh) return;
+            // Only the fallback owns geometry. Avatar clones share it with the master.
+            if (rp.fallbackAvatar) child.geometry.dispose();
+            child.skeleton?.dispose();
+            if (Array.isArray(child.material)) child.material.forEach(material => material.dispose());
+            else child.material?.dispose();
+        });
+    }
+
     removeRemotePlayer(userId) {
+        window.petCompanionSystem?.removeRemotePet(userId);
         const rp = this.remotePlayers.get(userId);
         if (rp) {
             if (window.openWorld3D && window.openWorld3D.scene) {
+                if (rp.seatAnchorId) window.openWorld3D.interactionManager?.releaseAnchor(rp.seatAnchorId, userId);
                 window.openWorld3D.scene.remove(rp.group);
+                rp.ring.geometry.dispose();
+                rp.ring.material.dispose();
+                this.disposeRemoteAvatar(rp);
                 if (rp.fishingBobber) {
                     window.openWorld3D.scene.remove(rp.fishingBobber);
                     rp.fishingBobber.traverse(c => {
@@ -1438,10 +1570,19 @@ class MultiplayerClient {
         }
 
         const { headPos, screenCoords } = getScratchpads();
-        const renderTime = this.getSyncedServerTime() - 100; // 100ms interpolation buffer delay
+        const renderTime = this.getSyncedServerTime() - this.interpolationDelay;
         const camPos = camera ? camera.position : null;
+        // Inline coordinates come from the last overhead layout. Reading them
+        // doesn't force the browser to lay out a DOM node for each peer.
+        const localBadge = window.openWorld3D?.overheadUi?.getEntry('player')?.badgeEl?.style;
+        const localX = localBadge?.display === 'flex' ? parseFloat(localBadge.left) : NaN;
+        const localY = parseFloat(localBadge?.top);
 
         for (const [id, rp] of this.remotePlayers.entries()) {
+            // Recover if the master's load notification preceded client setup.
+            if (rp.fallbackAvatar && window.openWorld3D?.characterMeshMaster) {
+                this.onMasterMeshLoaded(window.openWorld3D.characterMeshMaster);
+            }
             const distToCam = camPos ? rp.group.position.distanceTo(camPos) : 0;
 
             // Distance LOD determinations
@@ -1450,120 +1591,60 @@ class MultiplayerClient {
             // LOD 2 (>45m): minimal simulation, physics weight 0
             const physicsWeight = distToCam < 22 ? 1.0 : (distToCam < 45 ? 0.3 : 0.0);
 
-            // 1. POSITION & YAW INTERPOLATION
-            let speedNorm = 0;
-            if (rp.seatAnchorId && window.openWorld3D?.interactionManager?.anchors) {
-                // Seated Avatar: lock directly to seat anchor transform
-                const anchor = window.openWorld3D.interactionManager.anchors.get(rp.seatAnchorId);
-                if (anchor) {
-                    rp.group.position.x = anchor.position.x;
-                    rp.group.position.y = anchor.position.y !== undefined ? anchor.position.y : 0.45;
-                    rp.group.position.z = anchor.position.z;
-                    rp.currentYaw = anchor.rotationY || 0;
-                    rp.group.rotation.y = rp.currentYaw;
-                }
-            } else {
-                // Standing/Moving Avatar: Hermite / Spline buffer interpolation
-                const buf = rp.snapshotBuffer;
-                if (buf.length >= 2) {
-                    let s0 = buf[0];
-                    let s1 = buf[buf.length - 1];
-
-                    // Find surrounding snapshots around renderTime
-                    for (let i = 0; i < buf.length - 1; i++) {
-                        if (buf[i].time <= renderTime && buf[i + 1].time >= renderTime) {
-                            s0 = buf[i];
-                            s1 = buf[i + 1];
-                            break;
-                        }
-                    }
-
-                    const span = Math.max(1, s1.time - s0.time);
-                    const rawT = Math.min(1, Math.max(0, (renderTime - s0.time) / span));
-                    // Smoothstep cubic
-                    const t = rawT * rawT * (3 - 2 * rawT);
-
-                    const prevPos = rp.group.position.clone();
-                    rp.group.position.lerpVectors(s0.position, s1.position, t);
-
-                    // Shortest-arc yaw interpolation
-                    let diff = s1.yaw - s0.yaw;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-                    rp.currentYaw = s0.yaw + diff * t;
-                    rp.group.rotation.y = rp.currentYaw;
-
-                    // Derived speed norm & Deadzone (<0.05 m/s)
-                    const traveledDist = prevPos.distanceTo(rp.group.position);
-                    const derivedSpeed = delta > 0 ? (traveledDist / delta) : 0;
-                    if (derivedSpeed < 0.05) {
-                        speedNorm = 0.0;
-                    } else {
-                        speedNorm = s1.speedNorm !== undefined ? s1.speedNorm : Math.min(1, derivedSpeed / 4.5);
-                    }
-                } else {
-                    // Smooth lerp fallback
-                    const smooth = Math.min(1, delta * 14);
-                    rp.group.position.lerp(rp.targetPos, smooth);
-                    let diff = rp.targetYaw - rp.currentYaw;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-                    rp.currentYaw += diff * smooth;
-                    rp.group.rotation.y = rp.currentYaw;
-                    speedNorm = rp.targetPos.distanceTo(rp.group.position) > 0.05 ? 0.5 : 0.0;
-                }
+            // Linear interpolation avoids easing to a stop at every network tick.
+            const buf = rp.snapshotBuffer;
+            if (!buf.length) continue;
+            while (buf.length > 2 && buf[1].time <= renderTime) buf.shift();
+            const from = buf[0], to = buf[1] ?? from;
+            const span = Math.max(1, to.time - from.time);
+            const t = Math.max(0, Math.min(1, (renderTime - from.time) / span));
+            const pose = t < 0.5 ? from : to;
+            const position = rp.group.position;
+            const oldX = position.x, oldZ = position.z;
+            if (!rp.seatAnchorId) {
+                position.lerpVectors(from.position, to.position, t);
+                const yawDelta = to.yaw - from.yaw;
+                rp.currentYaw = from.yaw + Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta)) * t;
+                rp.group.rotation.y = rp.currentYaw;
             }
+            const distance = Math.hypot(position.x - oldX, position.z - oldZ);
+            const stale = renderTime - to.time > 200;
+            const speedNorm = rp.seatAnchorId || stale ? 0 : from.speedNorm + (to.speedNorm - from.speedNorm) * t;
             rp.derivedSpeedNorm = speedNorm;
-
-            // 2. PROCEDURAL GAIT & RETARGETER KINEMATICS
             const holograms = window.inworldHologramSystem;
             const holo = holograms?.remoteHolos.get(id);
             if (holo) holo.retargeter = rp.retargeter;
-            if (rp.retargeter) {
-                const isMoving = speedNorm > 0.05;
-                const isSprinting = speedNorm > 0.7;
-
-                if (rp.seatAnchorId) {
-                    rp.retargeter.setAnimation(rp.anim || 'SitIdle');
-                    rp.retargeter.update(delta, false, false, { physicsWeight });
-                } else if (rp.anim === 'dance' || rp.anim === 'vibe_dance') {
-                    // Lockstep group emote synchronization
-                    const dancePeriod = 2.4;
-                    const syncedPhase = ((this.getSyncedServerTime() / 1000) % dancePeriod) / dancePeriod;
-                    rp.retargeter.setAnimation('vibe_dance');
-                    rp.retargeter.gaitPhase = syncedPhase * Math.PI * 2;
-                    rp.retargeter.update(delta, false, false, { physicsWeight });
-                } else if (isMoving) {
-                    rp.retargeter.setAnimation(isSprinting ? 'run' : 'walk');
-                    rp.retargeter.update(delta, true, isSprinting, { physicsWeight });
-                } else {
-                    rp.retargeter.setAnimation(rp.anim || 'Idle');
-                    rp.retargeter.update(delta, false, false, { physicsWeight, hologramTyping: holograms?.enabled && holo?.visible });
+            const rig = rp.retargeter;
+            if (rig) {
+                const isMoving = speedNorm > 0.025;
+                const jump = rp.seatAnchorId ? 'GROUNDED' : pose.jumpState || 'GROUNDED';
+                if (rig.jumpState === 'AIRBORNE' && (jump === 'LANDING' || jump === 'GROUNDED')) {
+                    rig.triggerLanding(Math.abs(rig.jumpVerticalVelocity), speedNorm);
                 }
-
-                // 3. FACE RIG UPDATE (Close camera LOD < 20m)
-                if (rp.faceRig && distToCam <= 20) {
-                    rp.faceRig.update(delta);
-                }
-
-                // 4. HANDHELD ITEM & DRINKING ADJUSTMENT
-                if (rp.isDrinking && rp.handheldItemMesh) {
-                    // Raise can smoothly towards mouth
-                    rp.drinkAngle = Math.min(1.0, rp.drinkAngle + delta * 3.5);
-                    rp.handheldItemMesh.position.y += Math.sin(rp.drinkAngle * Math.PI * 0.5) * 0.02;
-                    rp.handheldItemMesh.rotation.x += Math.sin(rp.drinkAngle * Math.PI * 0.5) * 0.35;
-                } else if (rp.drinkAngle > 0) {
-                    rp.drinkAngle = Math.max(0.0, rp.drinkAngle - delta * 3.5);
-                }
-
-                // Clink drinks animation
+                rig.setJumpState(jump, pose.verticalVelocity);
+                const name = pose.anim || 'Idle';
+                const action = /^(idle|walk|run|sprint|jump)$/i.test(name) ? 'Idle' : name;
+                rig.setAnimation(rp.seatAnchorId ? rp.anim : (isMoving ? 'Idle' : action));
+                const moveSpeed = stale || rp.seatAnchorId ? 0 : pose.moveSpeed;
+                rig.update(delta, isMoving, speedNorm > 0.7, {
+                    physicsWeight, travelDistance: distance, moveSpeed,
+                    groundHeight: distToCam < 22 ? window.openWorld3D?.samplePlayerGround : undefined,
+                    groundClearance: jump === 'AIRBORNE' ? Math.max(0, position.y - window.openWorld3D.getTerrainHeight(position.x, position.z)) : 0,
+                    hologramTyping: holograms?.enabled && holo?.visible
+                });
+                // AvatarRetargeter updates its own face rig.
+                rp.drinkAngle = Math.min(1, Math.max(0, rp.drinkAngle + (rp.isDrinking ? 3.5 : -3.5) * delta));
                 if (rp.isClinking) {
                     rp.clinkTimer -= delta;
-                    if (rp.clinkTimer <= 0) {
-                        rp.isClinking = false;
-                    } else if (rp.handheldItemMesh) {
-                        rp.handheldItemMesh.position.z += Math.sin(rp.clinkTimer * 8.0) * 0.015;
-                    }
+                    if (rp.clinkTimer <= 0) rp.isClinking = false;
+                }
+                if (rp.handheldItemMesh && rp.itemPosition) {
+                    const lift = Math.sin(rp.drinkAngle * Math.PI * 0.5);
+                    rp.handheldItemMesh.position.copy(rp.itemPosition);
+                    rp.handheldItemMesh.rotation.copy(rp.itemRotation);
+                    rp.handheldItemMesh.position.y += lift * 0.02;
+                    rp.handheldItemMesh.rotation.x += lift * 0.35;
+                    if (rp.isClinking) rp.handheldItemMesh.position.z += Math.sin(rp.clinkTimer * 8) * 0.015;
                 }
             }
 
@@ -1627,13 +1708,21 @@ class MultiplayerClient {
                     headPos.y += rp.seatAnchorId ? 1.45 : 2.05;
 
                     screenCoords.copy(headPos).project(camera);
-                    if (screenCoords.z > 1) {
+                    if (Math.abs(screenCoords.z) > 1 || Math.abs(screenCoords.y) > 1) {
                         rp.nameplate.style.display = 'none';
                     } else {
                         const x = (screenCoords.x * 0.5 + 0.5) * window.innerWidth;
-                        const y = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
-                        rp.nameplate.style.display = 'flex';
-                        rp.nameplate.style.left = `${x}px`;
+                        let y = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
+                        const aligned = Math.abs(localX - x) < 80 && Math.abs(localY - y) < 44;
+                        if (aligned) y = localY - 48;
+                        // Keep the name attached to the avatar, without drawing a
+                        // clipped level badge at the edge of chat or the viewport.
+                        const chat = window.mmoChat?.chatBounds;
+                        const left = chat && y < chat.bottom + 42 ? chat.right : 0;
+                        const room = Math.min(x - left, window.innerWidth - x);
+                        rp.nameplate.style.display = room >= 18 && y >= 74 ? 'flex' : 'none';
+                        rp.nameplate.classList.toggle('name-only', aligned || room < 88);
+                        rp.nameplate.style.left = `${Math.min(window.innerWidth - 32, Math.max(left + 32, x))}px`;
                         rp.nameplate.style.top = `${y}px`;
 
                         // Compact styling when medium distance

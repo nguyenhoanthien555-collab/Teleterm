@@ -698,8 +698,19 @@ export class OpenWorld3D {
         );
     }
 
+    updatePlayerProfile(profile) {
+        if (!profile) return;
+        this.playerName = profile.displayName || profile.username || 'Developer';
+        this.playerLevel = profile.level || 1;
+        this.overheadUi?.updateBadgeContent('player', undefined, {
+            name: this.playerName,
+            level: this.playerLevel
+        });
+    }
+
     initPlayerBadge() {
         if (!this.overheadUi) return;
+        this.updatePlayerProfile(window.multiplayerClient?.myProfile);
         const initialStatus = this.developerPresence ? this.developerPresence.getStatusText() : '*vibing*';
         const level = this.playerLevel || 1;
         const name = this.playerName || 'Developer';
@@ -2511,6 +2522,19 @@ export class OpenWorld3D {
     /* =========================================================================
        SEATING & INTERACTIVE ANCHORS
        ========================================================================= */
+    alignToSeat(anchor) {
+        const seatPos = this.interactionManager.getSeatSlotPosition(anchor.id, 'player', this.player.position) || anchor.position;
+        this.player.position.x = seatPos.x;
+        this.player.position.z = seatPos.z;
+        const ty = seatPos.y !== undefined ? seatPos.y : this.getTerrainHeight(seatPos.x, seatPos.z);
+        this.player.position.y = ty;
+        this.player.rotation.y = anchor.rotationY || 0;
+
+        if (this.playerContactShadow) {
+            this.playerContactShadow.position.set(seatPos.x, ty + 0.02, seatPos.z);
+        }
+    }
+
     sitDown(anchor) {
         if (this.isSitting) return;
         if (!anchor) return;
@@ -2523,20 +2547,10 @@ export class OpenWorld3D {
         }
         this.isSitting = true;
         this.currentSeatAnchor = anchor;
+        this.seatRevision = (this.seatRevision || 0) + 1;
         this.resetJump();
         this.locomotion.reset();
-
-        // Align player smoothly onto assigned seat slot (supports 2-seater side-by-side seating)
-        const seatPos = this.interactionManager.getSeatSlotPosition(anchor.id, 'player', this.player.position) || anchor.position;
-        this.player.position.x = seatPos.x;
-        this.player.position.z = seatPos.z;
-        const ty = seatPos.y !== undefined ? seatPos.y : this.getTerrainHeight(seatPos.x, seatPos.z);
-        this.player.position.y = ty;
-        this.player.rotation.y = anchor.rotationY || 0;
-
-        if (this.playerContactShadow) {
-            this.playerContactShadow.position.set(seatPos.x, ty + 0.02, seatPos.z);
-        }
+        this.alignToSeat(anchor);
 
         if (this.retargeter) {
             if (this.retargeter.setSeatConfig) {

@@ -2834,12 +2834,14 @@ input[type="checkbox"] {
 
 .mob-tools-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
 
 .mob-tool-tile {
     display: flex;
+    min-width: 0;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
@@ -2905,18 +2907,14 @@ input[type="checkbox"] {
     font-size: 12px;
     font-weight: 700;
     color: #f8fafc;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
 }
 
 .mob-tool-sub {
     font-family: var(--font-sans);
     font-size: 9.5px;
     color: var(--text-dim);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
     margin-top: 1px;
 }
 
@@ -3810,7 +3808,7 @@ body:not(.mode-explore) .mobile-rpg-actions .btn-jump {
 .world-interact-prompt.docked-bottom {
     position: fixed !important;
     top: auto !important;
-    bottom: 96px !important;
+    bottom: var(--interaction-bottom, 96px) !important;
     left: 50% !important;
     transform: translateX(-50%) !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6) !important;
@@ -3827,7 +3825,7 @@ body:not(.mode-explore) .mobile-rpg-actions .btn-jump {
 }
 
 body:has(#campfire-lofi-badge:not([inert])) .world-interact-prompt.docked-bottom {
-    bottom: 135px !important;
+    bottom: var(--interaction-bottom, 135px) !important;
 }
 
 .world-interact-prompt.docked-bottom::after {
@@ -4024,7 +4022,7 @@ body:not(.mode-explore) .anime-comic-speech-bubble {
         bottom: 18px !important;
         right: 24px !important;
         display: flex !important;
-        flex-direction: row !important;
+        flex-direction: column !important;
         gap: 8px !important;
     }
     body.force-landscape .mobile-rpg-action-btn {
@@ -4091,7 +4089,7 @@ body:not(.mode-explore) .anime-comic-speech-bubble {
         bottom: 16px !important;
         right: 24px !important;
         display: flex !important;
-        flex-direction: row !important;
+        flex-direction: column !important;
         gap: 8px !important;
     }
     .btn-toggle-terminal {
@@ -7262,7 +7260,11 @@ body.ade-studio-active .floating-mobile-cluster {
 }
 
 body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker {
-    top: 76px;
+    top: 94px;
+}
+
+body:has(.mmo-chat-container.chat-closed):has(#trail-bearing:not([hidden])) .genshin-quest-tracker {
+    top: calc(108px + env(safe-area-inset-top)) !important;
 }
 
 body.mode-focus .genshin-quest-tracker {
@@ -7870,7 +7872,7 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 .radial-emote-overlay {
     position: fixed;
     inset: 0;
-    z-index: 95;
+    z-index: 100001;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -8005,6 +8007,11 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
     padding: 4px 12px;
     border-radius: 12px;
     border: 1px solid var(--claude-border);
+}
+
+@media (max-height: 400px), (max-width: 400px) and (orientation: portrait) {
+    .radial-wheel-hint { display: none; }
+    .radial-wheel-container { scale: .9; }
 }
 
 /* =========================================================================
@@ -9074,7 +9081,6 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 .radial-emote-overlay {
     position: fixed;
     inset: 0;
-    z-index: 99995;
     background: rgba(10, 10, 15, 0.45);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
@@ -9088,6 +9094,10 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 @keyframes fadeInWheel {
     0% { opacity: 0; transform: scale(0.88); }
     100% { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .radial-emote-overlay, .radial-slice { animation: none; transition: none; }
 }
 
 .radial-emote-wrap {
@@ -9981,7 +9991,44 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
     .game-only #btn-open-private-host { display: none !important; }
     .tod-quest-toast { top: auto; bottom: max(155px, 23dvh); z-index: 500; padding: 9px 12px; }
     body:has(#modal-mobile-full-tools:not(.hidden)) .tod-quest-toast { display: none; }
-    body:has(#trail-bearing:not([hidden])) .genshin-quest-tracker { top: 114px; }
+}
+
+/* Keep the nine inventory slots between the thumb controls in landscape. */
+@media (orientation: landscape) and (max-height: 550px) {
+    .player-inventory-hotbar { width: min(466px, calc(100% - 280px)); }
+    .inventory-slot { flex: 1 1 0; min-width: 0; }
+}
+@media (orientation: portrait) and (max-width: 900px) {
+    body.force-landscape .player-inventory-hotbar { width: min(466px, calc(100% - 292px)); }
+    body.force-landscape .inventory-slot { flex: 1 1 0; min-width: 0; }
+}
+
+@media (max-width: 900px) {
+    #campfire-lofi-badge {
+        width: min(300px, calc(100% - 24px));
+        justify-content: space-between;
+        padding: 4px 8px 4px 14px !important;
+    }
+    #campfire-lofi-badge span:nth-child(-n+2) { display: none !important; }
+    #btn-toggle-campfire-radio { min-height: 44px; white-space: nowrap; border-radius: 20px !important; }
+    body:has(#campfire-lofi-badge:not([inert])) { --interaction-bottom: 146px; }
+    .genshin-quest-tracker { top: calc(64px + min(250px, 36vh)); }
+}
+@media (max-width: 550px) and (orientation: portrait) {
+    body:not(.force-landscape) .world-interact-prompt {
+        --interaction-bottom: calc(210px + env(safe-area-inset-bottom));
+    }
+    body:not(.force-landscape) #campfire-lofi-badge {
+        bottom: calc(262px + env(safe-area-inset-bottom)) !important;
+    }
+    body:not(.force-landscape) .tod-quest-toast { bottom: calc(262px + env(safe-area-inset-bottom)); }
+    body:not(.force-landscape):has(#campfire-lofi-badge:not([inert])) .tod-quest-toast {
+        bottom: calc(324px + env(safe-area-inset-bottom));
+    }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+    .genshin-quest-tracker { max-width: calc(50% - 120px); }
+    .tod-quest-toast { top: 108px; bottom: auto; width: min(300px, 40vw); font-size: 12px; padding: 6px 10px; }
 }
 
 

@@ -517,16 +517,6 @@ export class OverheadUiSystem {
         for (const [id, entry] of this.entries.entries()) {
             if (!entry.rootObj || !entry.badgeEl) continue;
 
-            const hasSpeechBubble = window.mmoChat && window.mmoChat.speechBubbles && (
-                window.mmoChat.speechBubbles.has(id) ||
-                (id === 'player' && (window.mmoChat.speechBubbles.has('player') || (window.multiplayerClient && window.mmoChat.speechBubbles.has(window.multiplayerClient.myUserId))))
-            );
-
-            if (hasSpeechBubble) {
-                entry.badgeEl.style.display = 'none';
-                continue;
-            }
-
             if (entry.headBone) {
                 entry.headBone.getWorldPosition(this.tempVec);
                 this.tempVec.y += 0.35;

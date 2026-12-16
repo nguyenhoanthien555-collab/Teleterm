@@ -5,14 +5,35 @@
 
 const VISIBILITY_RADIUS = 65; // 65 meters visibility threshold
 
+// Capacity belongs to the world, never to a client-supplied slot count.
+const doubleSeats = new Set([
+    'hub_terrace_bench', 'wayside_sakura_bench', 'river_valley_bench', 'cherry_grove_bench',
+    'hilltop_panorama_bench', 'beach_pier_bench', 'beach_shore_bench', 'maple_stream_bench_1',
+    'campfire_bench_1', 'campfire_bench_2', 'campfire_bench_3'
+]);
+const singleSeats = new Set([
+    'hub_desk_chair_1', 'hub_desk_chair_2', 'hub_desk_chair_3', 'hub_desk_chair_4',
+    'hub_cafe_lounge_chair', 'hub_cafe_lounge_chair_2', 'hub_cafe_lounge_chair_3', 'hub_cafe_lounge_chair_4',
+    'bamboo_tea_mat_1', 'bamboo_tea_mat_2', 'maple_picnic_stool_1', 'maple_picnic_stool_2',
+    'maple_picnic_stool_3', 'maple_picnic_stool_4'
+]);
+
 function clampCoordinate(value, previous, min, max) {
     return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : previous;
+}
+
+function applyPosition(target, pos) {
+    target.x = clampCoordinate(pos?.x, target.x, -65, 65);
+    target.y = clampCoordinate(pos?.y, target.y, -5, 35);
+    // Include the end of the southern pier at z = 100.5.
+    target.z = clampCoordinate(pos?.z, target.z, -85, 101);
+    return target;
 }
 
 class RoomManager {
     constructor() {
         this.players = new Map(); // Map<userId, PlayerState>
-        this.seatLocks = new Map(); // Map<seatAnchorId, userId> atomic occupancy lock
+        this.seatLocks = new Map(); // Map<anchorId:slot, userId> atomic occupancy lock
     }
 
     addPlayer(userId, ws, profile, initialPosition = null) {
@@ -26,11 +47,7 @@ class RoomManager {
             presetId: profile.presetId || 'sakura_alice',
             customColors: profile.customColors || { hair: '#ffffff', outfit: '#38bdf8', aura: '#00f0ff' },
             customModelUrl: profile.customModelUrl || null,
-            position: initialPosition ? {
-                x: Number(initialPosition.x) || 0,
-                y: Number(initialPosition.y) || 0.05,
-                z: Number(initialPosition.z) || 0
-            } : { x: 0, y: 0.05, z: 0 },
+            position: applyPosition({ x: 0, y: 0.05, z: 0 }, initialPosition),
             yaw: 0,
             anim: 'idle',
             activeTool: 'NONE',
@@ -66,42 +83,47 @@ class RoomManager {
         return this.players.get(userId)?.ws || null;
     }
 
-    claimSeatAnchor(seatAnchorId, userId) {
-        if (!seatAnchorId) {
+    claimSeatAnchor(anchorId, userId, slot = 0) {
+        const player = this.players.get(userId);
+        if (!player) return { success: false, reason: 'UNKNOWN_PLAYER' };
+        if (!anchorId) {
             this.releasePlayerSeat(userId);
             return { success: true };
         }
-        const existing = this.seatLocks.get(seatAnchorId);
-        if (existing && existing !== userId) {
-            return { success: false, reason: 'SEAT_OCCUPIED', occupantId: existing };
+        const capacity = doubleSeats.has(anchorId) ? 2 : singleSeats.has(anchorId) ? 1 : 0;
+        if (!Number.isInteger(slot) || slot < 0 || slot >= capacity) {
+            return { success: false, reason: 'INVALID_SLOT' };
         }
-        this.releasePlayerSeat(userId);
-        this.seatLocks.set(seatAnchorId, userId);
-        const p = this.players.get(userId);
-        if (p) p.seatAnchorId = seatAnchorId;
+        const key = anchorId + ':' + slot;
+        const owner = this.seatLocks.get(key);
+        if (owner && owner !== userId) {
+            const other = 1 - slot;
+            const availableSlot = capacity === 2 && !this.seatLocks.has(anchorId + ':' + other) ? other : undefined;
+            return { success: false, reason: 'SEAT_OCCUPIED', availableSlot };
+        }
+        if (owner !== userId) {
+            this.releasePlayerSeat(userId);
+            this.seatLocks.set(key, userId);
+            player.seatAnchorId = anchorId;
+            player.seatSlot = slot;
+        }
         return { success: true };
     }
 
     releasePlayerSeat(userId) {
-        for (const [seatId, occupantId] of this.seatLocks.entries()) {
-            if (occupantId === userId) {
-                this.seatLocks.delete(seatId);
-                const p = this.players.get(userId);
-                if (p) p.seatAnchorId = null;
-                return seatId;
-            }
-        }
-        return null;
+        const player = this.players.get(userId);
+        const id = player?.seatAnchorId;
+        if (!id) return null;
+        const key = id + ':' + player.seatSlot;
+        if (this.seatLocks.get(key) === userId) this.seatLocks.delete(key);
+        player.seatAnchorId = null;
+        player.seatSlot = 0;
+        return id;
     }
 
-    releaseSeatAnchor(seatAnchorId, userId) {
-        if (this.seatLocks.get(seatAnchorId) === userId) {
-            this.seatLocks.delete(seatAnchorId);
-            const p = this.players.get(userId);
-            if (p) p.seatAnchorId = null;
-            return true;
-        }
-        return false;
+    releaseSeatAnchor(anchorId, userId) {
+        if (this.players.get(userId)?.seatAnchorId !== anchorId) return false;
+        return !!this.releasePlayerSeat(userId);
     }
 
     getPlayer(userId) {
@@ -128,30 +150,27 @@ class RoomManager {
         const p = this.players.get(userId);
         if (!p) return;
 
-        // Include the end of the southern pier at z = 100.5.
-        p.position.x = clampCoordinate(pos.x, p.position.x, -65, 65);
-        p.position.y = clampCoordinate(pos.y, p.position.y, -5, 35);
-        p.position.z = clampCoordinate(pos.z, p.position.z, -85, 101);
+        // Reject the whole pose when a competing player won the seat.
+        if (extra.seatAnchorId !== undefined) {
+            const requested = extra.seatAnchorId ? String(extra.seatAnchorId).slice(0, 64) : null;
+            const result = this.claimSeatAnchor(requested, userId, extra.seatSlot ?? 0);
+            if (!result.success) return result;
+        }
+        p.jumpState = extra.jumpState || 'GROUNDED';
+        p.verticalVelocity = extra.verticalVelocity || 0;
+        p.moveSpeed = extra.moveSpeed;
+        applyPosition(p.position, pos);
         if (typeof yaw === 'number') p.yaw = yaw;
         if (anim) p.anim = anim;
         if (holoTool) p.activeTool = holoTool;
         if (typeof extra.speedNorm === 'number') p.speedNorm = Math.max(0, Math.min(1.0, extra.speedNorm));
         if (extra.equippedItem !== undefined) p.equippedItem = String(extra.equippedItem).slice(0, 48);
         if (extra.isDrinking !== undefined) p.isDrinking = Boolean(extra.isDrinking);
-        if (extra.seatAnchorId !== undefined) {
-            const requestedSeat = extra.seatAnchorId ? String(extra.seatAnchorId).slice(0, 64) : null;
-            if (requestedSeat) {
-                this.claimSeatAnchor(requestedSeat, userId);
-            } else {
-                this.releasePlayerSeat(userId);
-                p.seatAnchorId = null;
-            }
-        }
-        if (typeof extra.seatSlot === 'number') p.seatSlot = extra.seatSlot;
         if (extra.isFishing !== undefined) p.isFishing = Boolean(extra.isFishing);
         if (extra.fishingState !== undefined) p.fishingState = String(extra.fishingState).slice(0, 24);
         if (extra.bobberPos !== undefined) p.bobberPos = extra.bobberPos;
         p.lastActive = Date.now();
+        return { success: true };
     }
 
     updateHoloState(userId, tool, lines = null) {
@@ -191,52 +210,16 @@ class RoomManager {
         }
     }
 
-    /**
-     * Get nearby players for a specific player (65m visibility radius)
-     */
-    getNearbyPlayers(userId) {
+    inRange(center, target) {
+        const dx = center.position.x - target.position.x;
+        const dz = center.position.z - target.position.z;
+        return dx * dx + dz * dz <= VISIBILITY_RADIUS * VISIBILITY_RADIUS;
+    }
+
+    getNearbyPlayers(userId, snapshots = this.getAllPlayerSnapshots()) {
         const center = this.players.get(userId);
         if (!center) return [];
-
-        const nearby = [];
-        for (const [id, target] of this.players.entries()) {
-            if (id === userId) continue;
-
-            const dx = center.position.x - target.position.x;
-            const dz = center.position.z - target.position.z;
-            const dist = Math.hypot(dx, dz);
-
-            if (dist <= VISIBILITY_RADIUS) {
-                nearby.push({
-                    id: target.id,
-                    username: target.displayName || target.username,
-                    level: target.level,
-                    title: target.title,
-                    presetId: target.presetId,
-                    customColors: target.customColors,
-                    customModelUrl: target.customModelUrl,
-                    position: target.position,
-                    yaw: target.yaw,
-                    anim: target.anim,
-                    speedNorm: target.speedNorm || 0,
-                    equippedItem: target.equippedItem || 'none',
-                    isDrinking: Boolean(target.isDrinking),
-                    seatAnchorId: target.seatAnchorId || null,
-                    seatSlot: target.seatSlot || 0,
-                    isFishing: Boolean(target.isFishing),
-                    fishingState: target.fishingState || 'idle',
-                    bobberPos: target.bobberPos || null,
-                    activeTool: target.activeTool || 'NONE',
-                    snippetLines: target.snippetLines || [],
-                    presenceState: target.presenceState,
-                    isUmbrellaOpen: Boolean(target.isUmbrellaOpen),
-                    isDancing: Boolean(target.isDancing),
-                    voiceMuted: Boolean(target.voiceMuted !== false),
-                    voiceSpeaking: Boolean(target.voiceSpeaking)
-                });
-            }
-        }
-        return nearby;
+        return snapshots.filter(target => target.id !== userId && this.inRange(center, target));
     }
 
     updatePlayerPet(userId, petData) {
@@ -264,10 +247,10 @@ class RoomManager {
         return p.petState;
     }
 
-    getAllPetSnapshots() {
+    getNearbyPets(viewer) {
         const list = [];
         for (const [userId, target] of this.players.entries()) {
-            if (target.petState) {
+            if (target.petState && target !== viewer && this.inRange(viewer, target)) {
                 list.push({
                     ownerId: userId,
                     ownerName: target.displayName || target.username,
@@ -293,6 +276,9 @@ class RoomManager {
                 yaw: target.yaw,
                 anim: target.anim,
                 speedNorm: target.speedNorm || 0,
+                moveSpeed: target.moveSpeed,
+                jumpState: target.jumpState || 'GROUNDED',
+                verticalVelocity: target.verticalVelocity || 0,
                 equippedItem: target.equippedItem || 'none',
                 isDrinking: Boolean(target.isDrinking),
                 seatAnchorId: target.seatAnchorId || null,

@@ -126,6 +126,111 @@ function connect(port, userId) {
     return { ws, packet, send };
 }
 
+// Drive individual gateway ticks synchronously so the tests can control slow
+// readers, simultaneous seat claims and refreshes without sleeps or real timers.
+function joinViewer(t, id, position, deltaSnapshots = true) {
+    const packets = [];
+    const ws = {
+        readyState: WebSocket.OPEN, bufferedAmount: 0,
+        send: json => packets.push(JSON.parse(json))
+    };
+    const session = { userId: id, displayName: id };
+    gateway.handlePacket(ws, null, { type: 'join', position, deltaSnapshots }, session);
+    const send = (type, fields) => gateway.handlePacket(ws, id, { type, ...fields }, session);
+    const take = type => packets.splice(0).filter(p => p.type === type);
+    const welcome = take('welcome')[0];
+    assert.equal(welcome.profile.id, id);
+    t.after(() => gateway.removePlayer(id));
+    return { ws, send, take, welcome };
+}
+
+test('validates world seats and suggests one free side before the next snapshot', async t => {
+    const { InteractionManager } = await import('../public/js/interaction/interaction-manager.js');
+    const alice = joinViewer(t, 'seat_a', { x: 10, y: 0.2, z: 98 });
+    const bob = joinViewer(t, 'seat_b', { x: 11, y: 0.2, z: 98 });
+    const third = joinViewer(t, 'seat_c');
+    const seats = [...new InteractionManager().anchors.values()].filter(a => a.type === 'seat');
+    for (let i = 1; i <= 3; i++) seats.push({ id: 'campfire_bench_' + i, capacity: 2 });
+    for (const seat of seats) {
+        const capacity = seat.capacity || 1;
+        assert.ok(roomManager.claimSeatAnchor(seat.id, 'seat_a', capacity - 1).success, seat.id);
+        assert.equal(roomManager.claimSeatAnchor(seat.id, 'seat_a', capacity).reason, 'INVALID_SLOT', seat.id);
+    }
+    const claim = { seatAnchorId: 'beach_pier_bench', seatSlot: 0, seatRevision: 7, anim: 'SitIdle' };
+    alice.send('move', claim);
+    bob.send('move', { ...claim, position: { x: 10 } });
+    const [denied] = bob.take('seat_rejected');
+    assert.equal(denied.revision, 7);
+    assert.equal(denied.availableSlot, 1);
+    assert.equal(roomManager.getPlayer('seat_b').position.x, 11);
+    bob.send('move', { ...claim, seatSlot: denied.availableSlot, seatRevision: 8 });
+    third.send('move', claim);
+    assert.equal(third.take('seat_rejected')[0].availableSlot, undefined);
+    assert.equal(roomManager.seatLocks.size, 2);
+    assert.equal(roomManager.releaseSeatAnchor(claim.seatAnchorId, 'seat_c'), false);
+    for (const bad of [{ seatSlot: -1 }, { seatSlot: '0' }, { seatSlot: 0.1 }, { seatAnchorId: 'unknown' }]) {
+        third.send('move', { ...claim, ...bad });
+        assert.equal(third.take('seat_rejected')[0].reason, 'INVALID_SLOT');
+    }
+    alice.send('move', { seatAnchorId: null });
+    third.send('move', claim);
+    assert.equal(roomManager.getPlayer('seat_c').seatSlot, 0);
+    gateway.removePlayer('seat_b');
+    assert.equal(roomManager.seatLocks.size, 1);
+});
+
+test('limits avatar and pet updates by range, restores deltas and respects slow readers', t => {
+    const a = joinViewer(t, 'range_a', { x: 83, y: 0, z: 111 });
+    assert.deepEqual(roomManager.getPlayer('range_a').position, { x: 65, y: 0, z: 101 });
+    a.send('move', { position: { x: 0, z: 0 } });
+    a.send('pet_sync', { species: 'shiba' });
+    const b = joinViewer(t, 'range_b', { x: 65, z: 0 });
+    const legacy = joinViewer(t, 'range_c', { x: 0, z: -70 }, false);
+    assert.equal(b.welcome.pets[0].ownerId, 'range_a');
+    assert.equal(legacy.welcome.pets.length, 0);
+    assert.equal(legacy.welcome.players.length, 0);
+    assert.equal(legacy.welcome.roster.length, 3);
+    assert.ok(a.take('player_join').every(p => !p.player.position));
+    const tick = () => { gateway.broadcastWorldSnapshots(); return b.take('world_snapshot'); };
+    assert.equal(tick()[0].full, true);
+    b.ws.fullSnapshotAt = Infinity;
+    assert.equal(tick().length, 0);
+    assert.equal(legacy.take('world_snapshot').length, 2);
+    a.send('move', { anim: 'jump', jumpState: 'AIRBORNE', moveSpeed: 3, verticalVelocity: 4 });
+    const [delta] = tick();
+    assert.equal(delta.full, false);
+    assert.equal(delta.players[0].jumpState, 'AIRBORNE');
+    assert.equal(delta.players[0].verticalVelocity, 4);
+    a.send('move', { position: { x: -0.1 } });
+    assert.deepEqual(tick()[0].removed, ['range_a']);
+    a.send('pet_sync', { species: 'shiba', position: { x: 2 } });
+    a.send('pet_interact', { action: 'pet' });
+    assert.equal(b.take('pet_sync_broadcast').length, 0);
+    assert.equal(legacy.take('pet_interact_broadcast').length, 0);
+    a.send('move', { position: { x: 0 } });
+    assert.equal(tick()[0].pets[0].position.x, 2);
+    b.ws.bufferedAmount = 140000;
+    a.send('move', { position: { x: 4 } });
+    assert.equal(tick().length, 0);
+    b.ws.bufferedAmount = 0;
+    const [recovered] = tick();
+    assert.equal(recovered.full, true);
+    assert.equal(recovered.players[0].position.x, 4);
+});
+
+test('private pins use the sender position and never enter public history', t => {
+    const sender = joinViewer(t, 'pin_a', { x: 8, z: 98 });
+    const recipient = joinViewer(t, 'pin_b', { x: 0, z: -80 });
+    const observer = joinViewer(t, 'pin_c');
+    sender.send('whisper', { recipientId: 'pin_b', sharePin: true, pin: { x: 999, z: 999 } });
+    const [packet] = recipient.take('chat_whisper');
+    assert.deepEqual(packet.message.pin, { x: 8, z: 98 });
+    assert.equal(sender.take('chat_whisper')[0].message.id, packet.message.id);
+    assert.deepEqual(observer.take('chat_whisper'), []);
+    const late = joinViewer(t, 'pin_d');
+    assert.ok(late.welcome.chatHistory.every(msg => !msg.pin && msg.channel !== 'whisper'));
+});
+
 test('keeps two players synchronized and restores durable gameplay after reconnect', { timeout: 22000 }, async (t) => {
     const server = http.createServer();
     const accounts = new Map([

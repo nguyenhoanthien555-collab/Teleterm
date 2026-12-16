@@ -87,13 +87,22 @@ export class TrailGuide {
         this.dialog = el('dialog');
         this.dialog.id = 'trail-atlas';
         this.dialog.setAttribute('aria-labelledby', 'trail-title');
-        this.dialog.addEventListener('close', () => game.canvas.focus());
+        this.dialog.addEventListener('close', () => {
+            clearInterval(this.refreshTimer);
+            if (this.whisper) {
+                window.mmoChat?.setWhisperTarget(...this.whisper);
+                this.whisper = null;
+            } else game.canvas.focus();
+        });
         this.chip = el('button');
         this.chip.id = 'trail-bearing';
         this.chip.hidden = true;
         this.arrow = el('span', '↑');
         this.label = el('span');
-        this.chip.append(this.arrow, this.label, el('span', '×'));
+        this.label.className = 'trail-name';
+        this.distance = el('span');
+        this.distance.className = 'trail-distance';
+        this.chip.append(this.arrow, this.label, this.distance, el('span', '×'));
         this.chip.onclick = () => this.stop();
         document.body.append(this.dialog, this.chip);
         game.scene.children.filter(o => o.name === 'TrailSign').forEach((sign, i) => {
@@ -115,7 +124,9 @@ export class TrailGuide {
         const close = el('button', '×');
         close.setAttribute('aria-label', vi ? 'Đóng' : 'Close');
         close.onclick = () => this.dialog.close();
-        header.append(title, close);
+        const toggle = el('button');
+        toggle.className = 'trail-toggle';
+        header.append(title, toggle, close);
         const canvas = el('canvas');
         canvas.width = 600;
         canvas.height = 800;
@@ -132,10 +143,11 @@ export class TrailGuide {
                 const d = Math.hypot(place[2] - x, place[3] - z);
                 if (d < best) { selected = i; best = d; }
             });
-            if (selected !== undefined) list.querySelectorAll('button')[selected].click();
+            if (selected !== undefined) places.querySelectorAll('button')[selected].click();
         };
         list.className = 'trail-list';
-        list.append(el('p', vi ? 'Chọn nơi muốn đến' : 'Pick a destination'));
+        const places = el('section');
+        places.append(el('p', vi ? 'Chọn nơi muốn đến' : 'Pick a destination'));
         destinations.forEach((place, i) => {
             const distance = Math.hypot(place[2] - player.x, place[3] - player.z);
             const row = el('button');
@@ -146,8 +158,79 @@ export class TrailGuide {
                 else this.target = place;
                 this.dialog.close();
             };
-            list.append(row);
+            places.append(row);
         });
+        const people = el('section');
+        people.className = 'trail-people';
+        people.hidden = true;
+        const status = el('p');
+        const empty = el('p', vi ? 'Hiện chưa có người chơi khác.' : 'No other players online yet.');
+        people.append(status, empty);
+        list.append(places, people);
+        const rows = new Map();
+        const refresh = () => {
+            const net = window.multiplayerClient;
+            const connected = net?.isConnected && net.myUserId;
+            const count = connected ? net.roster.size + 1 : 0;
+            toggle.textContent = people.hidden
+                ? (vi ? 'Người chơi ' : 'Players ') + '(' + count + ')'
+                : (vi ? 'Địa điểm' : 'Places');
+            if (people.hidden) return;
+            status.textContent = connected
+                ? count + (vi ? ' trực tuyến' : ' online') + (net.rttMs == null ? '' : '  ·  ' + net.rttMs + ' ms')
+                : (vi ? 'Đang mất kết nối' : 'Disconnected');
+            empty.hidden = count !== 1;
+            for (const [id, row] of rows) {
+                if (!net?.roster.has(id)) {
+                    row.card.remove();
+                    rows.delete(id);
+                }
+            }
+            if (!connected) return;
+            for (const [id, name] of net.roster) {
+                let row = rows.get(id);
+                if (!row) {
+                    const card = el('article');
+                    const who = el('strong');
+                    const range = el('small');
+                    const track = el('button', vi ? 'Tìm bạn' : 'Find');
+                    const chat = el('button', vi ? 'Nhắn riêng' : 'Whisper');
+                    const share = el('button', vi ? 'Gửi vị trí' : 'Share pin');
+                    share.title = vi ? 'Gửi riêng vị trí hiện tại của bạn' : 'Send your current location privately';
+                    track.onclick = () => {
+                        if (!net.remotePlayers.has(id)) return;
+                        this.target = { peer: id, 0: who.textContent, 1: who.textContent };
+                        this.dialog.close();
+                    };
+                    chat.onclick = () => {
+                        this.whisper = [id, who.textContent];
+                        this.dialog.close();
+                    };
+                    share.onclick = () => {
+                        net.sendMovementTick();
+                        if (net.send({ type: 'whisper', recipientId: id, sharePin: true })) this.dialog.close();
+                    };
+                    card.append(who, range, track, chat, share);
+                    people.append(card);
+                    row = { card, who, range, track };
+                    rows.set(id, row);
+                }
+                row.who.textContent = name;
+                const pos = net.remotePlayers.get(id)?.group.position;
+                row.track.disabled = !pos;
+                row.range.textContent = pos ? Math.round(Math.hypot(player.x - pos.x, player.z - pos.z)) + ' m'
+                    : (vi ? 'Ở xa' : 'Far away');
+            }
+        };
+        toggle.onclick = () => {
+            people.hidden = !people.hidden;
+            places.hidden = !people.hidden;
+            toggle.setAttribute('aria-pressed', String(!people.hidden));
+            list.scrollTop = 0;
+            refresh();
+        };
+        refresh();
+        this.refreshTimer = setInterval(refresh, 600);
         const legend = el('footer', vi ? '●  Vị trí của bạn' : '●  Your location');
         this.dialog.replaceChildren(header, canvas, list, legend);
         this.dialog.showModal();
@@ -164,19 +247,27 @@ export class TrailGuide {
         this.chip.hidden = blocked;
         if (blocked) return;
         const p = this.game.player.position;
-        const dx = this.target[2] - p.x, dz = this.target[3] - p.z;
-        const distance = Math.hypot(dx, dz);
         const vi = lang();
+        const peer = this.target.peer;
+        const pos = peer && window.multiplayerClient?.remotePlayers.get(peer)?.group.position;
+        if (peer && !pos) {
+            this.game.onToast(vi ? 'Bạn chơi đã ra khỏi tầm nhìn.' : 'Player out of range.', 'info');
+            this.stop();
+            return;
+        }
+        const dx = (pos?.x ?? this.target[2]) - p.x, dz = (pos?.z ?? this.target[3]) - p.z;
+        const distance = Math.hypot(dx, dz);
         if (distance < 2.1) {
             this.game.onToast((vi ? 'Đã đến ' : 'Arrived at ') + this.target[vi], 'success');
             this.stop();
             return;
         }
         this.arrow.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + this.game.cameraRotation.yaw) + 'rad)';
-        const text = this.target[vi] + ' · ' + Math.round(distance) + ' m';
-        if (this.label.textContent !== text) {
-            this.label.textContent = text;
+        if (this.label.textContent !== this.target[vi]) {
+            this.label.textContent = this.target[vi];
             this.chip.title = vi ? 'Dừng chỉ đường' : 'Stop tracking';
         }
+        const text = ' · ' + Math.round(distance) + ' m';
+        if (this.distance.textContent !== text) this.distance.textContent = text;
     }
 }

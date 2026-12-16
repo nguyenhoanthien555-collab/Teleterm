@@ -22,6 +22,9 @@ function getBubbleScreenCoords() {
 class MmoChatClient {
     constructor() {
         this.isOpen = false;
+        this.unreadWhispers = 0;
+        this.pendingDirections = null;
+        this.chatBounds = null;
         this.currentChannel = 'global';
         this.whisperTargetId = null;
         this.whisperTargetName = '';
@@ -45,6 +48,13 @@ class MmoChatClient {
             this.btnFloatingOpen = document.getElementById('btn-floating-chat-open');
 
             if (this.container) {
+                this.isOpen = !this.container.classList.contains('chat-closed');
+                // Cache panel geometry outside the 3D render loop.
+                const measureChat = () => {
+                    this.chatBounds = this.isOpen ? this.container.getBoundingClientRect() : null;
+                };
+                new ResizeObserver(measureChat).observe(this.container);
+                window.addEventListener('resize', measureChat);
                 this.container.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
                 this.container.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true });
             }
@@ -122,13 +132,6 @@ class MmoChatClient {
     }
 
     openChat() {
-        if (this.container) {
-            this.container.classList.remove('chat-closed');
-        }
-        if (this.btnFloatingOpen) {
-            this.btnFloatingOpen.classList.add('hidden');
-        }
-        this.isOpen = true;
         this.focusChat();
     }
 
@@ -140,6 +143,7 @@ class MmoChatClient {
             this.btnFloatingOpen.classList.remove('hidden');
         }
         this.isOpen = false;
+        this.chatBounds = null;
         if (this.chatInput) {
             this.chatInput.blur();
         }
@@ -155,10 +159,37 @@ class MmoChatClient {
 
     focusChat() {
         if (!this.container || !this.chatInput) return;
+        const reopening = !this.isOpen;
         this.container.classList.remove('chat-closed');
         if (this.btnFloatingOpen) this.btnFloatingOpen.classList.add('hidden');
         this.chatInput.focus();
         this.isOpen = true;
+        if (reopening) {
+            requestAnimationFrame(() => {
+                if (!this.isOpen) return;
+                this.scrollToLatest();
+                this.pendingDirections?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+                this.pendingDirections = null;
+                this.unreadWhispers = 0;
+                this.btnFloatingOpen?.removeAttribute('data-unread');
+                this.btnFloatingOpen?.removeAttribute('aria-label');
+            });
+        }
+    }
+
+    isAtBottom() {
+        const list = this.messagesList;
+        return this.isOpen && list && list.scrollHeight - list.scrollTop - list.clientHeight <= 8;
+    }
+
+    scrollToLatest() {
+        this.messagesList.scrollTop = this.messagesList.scrollHeight;
+    }
+
+    appendMessage(item) {
+        const follow = this.isAtBottom();
+        this.messagesList.appendChild(item);
+        if (follow) this.scrollToLatest();
     }
 
     unfocusChat() {
@@ -167,6 +198,7 @@ class MmoChatClient {
     }
 
     switchChannel(channel) {
+        const follow = this.isAtBottom();
         this.currentChannel = channel;
         if (this.tabGlobal) this.tabGlobal.classList.toggle('active', channel === 'global');
         if (this.tabWhisper) this.tabWhisper.classList.toggle('active', channel === 'whisper');
@@ -189,6 +221,7 @@ class MmoChatClient {
                 }
             }
         }
+        if (follow) this.scrollToLatest();
     }
 
     setWhisperTarget(userId, name) {
@@ -315,14 +348,24 @@ class MmoChatClient {
         }
     }
 
-    onIncomingMessage(msg) {
+    onIncomingMessage(msg, history = false) {
         if (!this.messagesList) return;
 
         const isWhisper = msg.channel === 'whisper';
+        const pin = isWhisper && Number.isFinite(msg.pin?.x) && Number.isFinite(msg.pin?.z) ? msg.pin : null;
+        const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+        if (pin) msg = { ...msg, text: vi ? 'Điểm hẹn' : 'Meeting point' };
         const myId = (window.multiplayerClient && window.multiplayerClient.myUserId) ? window.multiplayerClient.myUserId : 'player';
         const isFromMe = msg.senderId === myId;
 
         if (isWhisper && !isFromMe) {
+            if (!history && !this.isOpen && this.btnFloatingOpen) {
+                const count = ++this.unreadWhispers;
+                this.btnFloatingOpen.dataset.unread = count > 99 ? '99+' : String(count);
+                this.btnFloatingOpen.setAttribute('aria-label', vi
+                    ? `Chat, ${count} tin nhắn riêng chưa đọc`
+                    : `Chat, unread whispers: ${count}`);
+            }
             this.lastWhisperSender = {
                 id: msg.senderId,
                 name: msg.senderName
@@ -383,11 +426,30 @@ class MmoChatClient {
             }
         }
 
-        this.messagesList.appendChild(item);
-        this.messagesList.scrollTop = this.messagesList.scrollHeight;
+        if (pin && isFromMe && !history) {
+            window.openWorld3D?.onToast(vi ? 'Đã gửi vị trí riêng.' : 'Location sent privately.', 'success');
+        } else if (pin && !isFromMe) {
+            const guide = document.createElement('button');
+            guide.type = 'button';
+            guide.className = 'chat-whisper-reply-btn chat-meeting-pin';
+            guide.textContent = vi ? 'Chỉ đường' : 'Directions';
+            guide.onclick = () => {
+                const world = window.openWorld3D;
+                if (!world?.trailGuide) return;
+                world.trailGuide.target = ['Meeting point', 'Điểm hẹn', pin.x, pin.z];
+                if (innerWidth <= 768) this.closeChat();
+                world.canvas.focus();
+            };
+            item.append(guide);
+            if (!history && !this.isOpen) {
+                this.pendingDirections = guide;
+                window.openWorld3D?.onToast(vi ? 'Có điểm hẹn mới trong chat.' : 'New meeting point in chat.', 'info');
+            }
+        }
+        this.appendMessage(item);
 
         // Trigger 3D overhead speech bubble if user is present in open world
-        this.displaySpeechBubble(msg.senderId, msg.text);
+        if (!history && !isWhisper) this.displaySpeechBubble(msg.senderId, msg.text);
     }
 
     onChatError(data) {
@@ -407,8 +469,7 @@ class MmoChatClient {
         item.className = 'chat-message-row is-system';
         const bellIcon = window.TeleTermIcons ? window.TeleTermIcons.render('bell', { size: 11 }) : '';
         item.innerHTML = `<span class="chat-system-tag" style="display:inline-flex;align-items:center;gap:4px;">${bellIcon} <span>System:</span></span> <span class="chat-content">${escapeHtml(text)}</span>`;
-        this.messagesList.appendChild(item);
-        this.messagesList.scrollTop = this.messagesList.scrollHeight;
+        this.appendMessage(item);
     }
 
     displaySpeechBubble(userId, text) {
@@ -427,6 +488,7 @@ class MmoChatClient {
 
         const bubbleEl = document.createElement('div');
         bubbleEl.className = 'anime-comic-speech-bubble';
+        bubbleEl.style.visibility = 'hidden';
         bubbleEl.innerHTML = `<div class="bubble-arrow"></div><div class="bubble-text">${escapeHtml(text)}</div>`;
         document.body.appendChild(bubbleEl);
 
@@ -434,15 +496,19 @@ class MmoChatClient {
             bubbleEl.classList.add('fading');
             setTimeout(() => {
                 bubbleEl.remove();
-                this.speechBubbles.delete(key);
+                if (this.speechBubbles.get(key)?.element === bubbleEl) this.speechBubbles.delete(key);
             }, 500);
         }, 7000); // 7s lifetime as specified in Master Architecture v2
 
-        this.speechBubbles.set(key, { element: bubbleEl, timer });
+        this.speechBubbles.set(key, {
+            element: bubbleEl, timer,
+            halfWidth: bubbleEl.offsetWidth / 2,
+            height: bubbleEl.offsetHeight
+        });
     }
 
     updateSpeechBubblesPositions(camera, openWorld3D) {
-        if (!camera || !openWorld3D) return;
+        if (!camera || !openWorld3D || !this.speechBubbles.size) return;
 
         const isModalActive = document.body.classList.contains('mode-focus') ||
             !document.body.classList.contains('mode-explore') ||
@@ -450,7 +516,7 @@ class MmoChatClient {
 
         if (isModalActive) {
             for (const [, bubble] of this.speechBubbles.entries()) {
-                if (bubble.element) bubble.element.style.display = 'none';
+                if (bubble.element) bubble.element.style.visibility = 'hidden';
             }
             return;
         }
@@ -518,33 +584,44 @@ class MmoChatClient {
             }
 
             if (!anchorPos) {
-                bubble.element.style.display = 'none';
+                bubble.element.style.visibility = 'hidden';
                 continue;
             }
 
             // Project 3D head position to screen space (Zero-Allocation)
             const screenCoords = getBubbleScreenCoords();
             if (!screenCoords) {
-                bubble.element.style.display = 'none';
+                bubble.element.style.visibility = 'hidden';
                 continue;
             }
             screenCoords.copy(anchorPos).project(camera);
-            if (screenCoords.z > 1.0 || screenCoords.z < -1.0) {
-                bubble.element.style.display = 'none'; // Behind camera or outside frustum
+            if (Math.abs(screenCoords.z) > 1 || Math.abs(screenCoords.x) > 1 || Math.abs(screenCoords.y) > 1) {
+                bubble.element.style.visibility = 'hidden';
                 continue;
             }
 
             const rawX = (screenCoords.x * 0.5 + 0.5) * window.innerWidth;
             const rawY = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
 
-            // Viewport clamping to prevent bubble from clipping off top or sides
-            const halfW = 95;
-            const x = Math.max(halfW + 12, Math.min(window.innerWidth - halfW - 12, rawX));
-            const y = Math.max(50, Math.min(window.innerHeight - 60, rawY));
-
-            bubble.element.style.display = 'block';
-            bubble.element.style.left = `${x}px`;
-            bubble.element.style.top = `${y}px`;
+            // Use the label's inline position after badge collision resolution, without a layout read.
+            const badge = openWorld3D.overheadUi?.getEntry?.(isLocalPlayer ? 'player' : userId)?.badgeEl
+                || window.multiplayerClient?.remotePlayers.get(userId)?.nameplate;
+            const labelY = badge?.style.display === 'flex' ? parseFloat(badge.style.top) : rawY;
+            const y = Math.min(rawY, labelY || rawY, window.innerHeight - 65) - 58;
+            const halfW = bubble.halfWidth;
+            const rightLimit = window.innerWidth - halfW - 12;
+            let x = Math.max(halfW + 12, Math.min(rightLimit, rawX));
+            const panel = this.chatBounds;
+            if (panel && y - bubble.height < panel.bottom + 8 && x - halfW < panel.right + 8) {
+                x = panel.right + halfW + 8;
+            }
+            // Hide when no space remains near the speaker. Chat still holds the full text.
+            if (y - bubble.height < 52 || x > rightLimit || Math.abs(x - rawX) > halfW + 12) {
+                bubble.element.style.visibility = 'hidden';
+                continue;
+            }
+            bubble.element.style.visibility = 'visible';
+            bubble.element.style.translate = `${x}px ${y}px`;
         }
     }
 }

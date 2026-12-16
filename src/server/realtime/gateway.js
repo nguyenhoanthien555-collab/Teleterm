@@ -207,6 +207,9 @@ class RealtimeGateway {
                     previousSocket.close(4409, 'session replaced');
                 }
 
+                ws.deltaSnapshots = packet.deltaSnapshots === true;
+                ws.visibleStates = new Map();
+                ws.fullSnapshotAt = 0;
                 // Send welcome sync packet to the joined player
                 this.sendToClient(ws, {
                     type: 'welcome',
@@ -227,7 +230,8 @@ class RealtimeGateway {
                         customModelUrl: profile.customModelUrl
                     },
                     chatHistory: chatService.getHistory(),
-                    players: roomManager.getAllPlayerSnapshots(),
+                    players: roomManager.getNearbyPlayers(userId),
+                    roster: Array.from(roomManager.players.values(), p => ({ id: p.id, username: p.displayName || p.username })),
                     boomboxState: {
                         ...this.boomboxState,
                         serverTime: Date.now()
@@ -244,25 +248,13 @@ class RealtimeGateway {
                         participants: Array.from(this.pomodoroSession.participants),
                         serverTime: Date.now()
                     },
-                    pets: roomManager.getAllPetSnapshots()
+                    pets: roomManager.getNearbyPets(state)
                 });
 
-                // Notify all other players
+                // Presence is global. Position and appearance arrive via nearby snapshots.
                 if (!existing) this.broadcastToAll({
                     type: 'player_join',
-                    player: {
-                        id: state.id,
-                        username: state.username,
-                        level: state.level,
-                        title: state.title,
-                        presetId: state.presetId,
-                        customColors: state.customColors,
-                        customModelUrl: state.customModelUrl,
-                        position: state.position,
-                        yaw: state.yaw,
-                        anim: state.anim,
-                        presenceState: state.presenceState
-                    }
+                    player: { id: state.id, username: state.displayName || state.username }
                 }, userId);
 
                 return userId;
@@ -300,10 +292,14 @@ class RealtimeGateway {
                 
                 const extra = {
                     speedNorm: finite(speedNorm) ? speedNorm : 0,
+                    moveSpeed: finite(packet.moveSpeed) ? Math.max(0, Math.min(6, packet.moveSpeed)) : undefined,
+                    jumpState: ['ANTICIPATION', 'AIRBORNE', 'LANDING'].includes(packet.jumpState)
+                        ? packet.jumpState : (safeAnim === 'jump' ? 'AIRBORNE' : 'GROUNDED'),
+                    verticalVelocity: finite(packet.verticalVelocity) ? Math.max(-18, Math.min(8, packet.verticalVelocity)) : 0,
                     equippedItem: typeof equippedItem === 'string' ? equippedItem : 'none',
                     isDrinking: Boolean(isDrinking),
                     seatAnchorId: typeof seatAnchorId === 'string' ? seatAnchorId : null,
-                    seatSlot: typeof seatSlot === 'number' ? seatSlot : 0,
+                    seatSlot: seatSlot === undefined ? 0 : Number.isInteger(seatSlot) ? seatSlot : -1,
                     isFishing: Boolean(isFishing),
                     fishingState: typeof fishingState === 'string' ? fishingState : 'idle',
                     bobberPos: bobberPos && finite(bobberPos.x) && finite(bobberPos.y) && finite(bobberPos.z) ? {
@@ -313,7 +309,16 @@ class RealtimeGateway {
                     } : null
                 };
 
-                roomManager.updatePlayerMovement(currentUserId, safePosition, safeYaw, safeAnim, safeHoloTool, extra);
+                const result = roomManager.updatePlayerMovement(currentUserId, safePosition, safeYaw, safeAnim, safeHoloTool, extra);
+                if (result && !result.success) {
+                    this.telemetry.seatCollisions++;
+                    this.sendToClient(ws, {
+                        type: 'seat_rejected', reason: result.reason,
+                        availableSlot: result.availableSlot,
+                        seatAnchorId: extra.seatAnchorId.slice(0, 64), seatSlot: extra.seatSlot,
+                        revision: Number.isSafeInteger(packet.seatRevision) ? packet.seatRevision : 0
+                    });
+                }
                 return currentUserId;
             }
 
@@ -380,8 +385,13 @@ class RealtimeGateway {
                 }
 
                 const recipientName = targetPlayer.displayName || targetPlayer.username;
-                const result = chatService.postMessage(profile, packet.text, 'whisper', targetPlayer.id, recipientName);
+                const sharePin = packet.sharePin === true;
+                const result = chatService.postMessage(profile, sharePin ? 'Meet here' : packet.text, 'whisper', targetPlayer.id, recipientName);
                 if (result.success) {
+                    if (sharePin) {
+                        const { x, z } = roomManager.getPlayer(currentUserId).position;
+                        result.message.pin = { x, z };
+                    }
                     // Send to recipient if not sending to self
                     if (targetPlayer.ws && targetPlayer.ws.readyState === WebSocket.OPEN && targetPlayer.id !== currentUserId) {
                         this.sendToClient(targetPlayer.ws, {
@@ -865,7 +875,7 @@ class RealtimeGateway {
                 if (!currentUserId) return currentUserId;
                 const petState = roomManager.updatePlayerPet(currentUserId, packet);
                 if (petState) {
-                    this.broadcastToAll({
+                    this.broadcastNearby(currentUserId, {
                         type: 'pet_sync_broadcast',
                         ownerId: currentUserId,
                         ...petState
@@ -901,8 +911,7 @@ class RealtimeGateway {
                     if (!feedOutcome.success || feedOutcome.replayed) return currentUserId;
                 }
 
-                // Broadcast pet interaction to all players so hearts float for everyone
-                this.broadcastToAll({
+                this.broadcastNearby(currentUserId, {
                     type: 'pet_interact_broadcast',
                     ownerId: currentUserId,
                     petId: petId || 'pet_' + currentUserId.slice(0, 8),
@@ -919,23 +928,59 @@ class RealtimeGateway {
         }
     }
 
-    broadcastWorldSnapshots() {
-        for (const [userId, player] of roomManager.players.entries()) {
-            if (player.ws.readyState !== WebSocket.OPEN) continue;
+    broadcastNearby(ownerId, data, excludeUserId = null) {
+        const owner = roomManager.getPlayer(ownerId);
+        if (!owner) return;
+        this.broadcastToAll(data, excludeUserId, owner);
+    }
 
-            const nearby = roomManager.getNearbyPlayers(userId);
-            this.sendToClient(player.ws, {
-                type: 'world_snapshot',
-                timestamp: Date.now(),
-                players: nearby
-            });
+    broadcastWorldSnapshots() {
+        if (roomManager.players.size === 0) return;
+        const timestamp = Date.now();
+        const snapshots = roomManager.getAllPlayerSnapshots();
+        // Compare one serialized state per player across all viewers. Each
+        // viewer keeps its own baseline because visibility and backpressure differ.
+        const states = new Map(snapshots.map(p => [p.id, JSON.stringify(p)]));
+        for (const [userId, player] of roomManager.players) {
+            const ws = player.ws;
+            if (!ws || ws.readyState !== WebSocket.OPEN) continue;
+            if (ws.bufferedAmount > 128 * 1024) {
+                ws.fullSnapshotAt = 0;
+                continue;
+            }
+            const nearby = roomManager.getNearbyPlayers(userId, snapshots);
+            if (!ws.deltaSnapshots) {
+                this.sendToClient(ws, { type: 'world_snapshot', timestamp, players: nearby });
+                continue;
+            }
+            const full = timestamp >= ws.fullSnapshotAt;
+            const visible = new Map();
+            const players = [];
+            const pets = [];
+            for (const p of nearby) {
+                const state = states.get(p.id);
+                visible.set(p.id, state);
+                if (full || ws.visibleStates.get(p.id) !== state) players.push(p);
+                if (full || !ws.visibleStates.has(p.id)) {
+                    const pet = roomManager.getPlayer(p.id).petState;
+                    if (pet) pets.push({ ownerId: p.id, ...pet });
+                }
+            }
+            const removed = [];
+            for (const id of ws.visibleStates.keys()) if (!visible.has(id)) removed.push(id);
+            if (!full && !players.length && !removed.length) continue;
+            this.sendToClient(ws, { type: 'world_snapshot', timestamp, full, players, removed,
+                pets: pets.length ? pets : undefined });
+            ws.visibleStates = visible;
+            if (full) ws.fullSnapshotAt = timestamp + 1000;
         }
     }
 
-    broadcastToAll(data, excludeUserId = null) {
+    broadcastToAll(data, excludeUserId = null, nearbyOwner = null) {
         const payload = JSON.stringify(data);
         for (const [userId, player] of roomManager.players.entries()) {
             if (excludeUserId && userId === excludeUserId) continue;
+            if (nearbyOwner && (player.ws.bufferedAmount > 128 * 1024 || !roomManager.inRange(player, nearbyOwner))) continue;
             if (player.ws.readyState === WebSocket.OPEN) {
                 try {
                     this.telemetry.packetsOut += 1;

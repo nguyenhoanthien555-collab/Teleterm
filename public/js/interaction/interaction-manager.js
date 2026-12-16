@@ -525,6 +525,24 @@ export class InteractionManager {
         return free;
     }
 
+    reserveRemoteSeat(anchorId, slotIndex, id) {
+        const anchor = this.getAnchor(anchorId);
+        if (!anchor || anchor.type !== 'seat' || !Number.isInteger(slotIndex) ||
+            slotIndex < 0 || slotIndex >= (anchor.capacity || 1)) return false;
+        const current = this.slotOccupants.get(anchorId)?.get(slotIndex);
+        if (current === id) return true;
+        // Let the server resolve a simultaneous local claim. NPCs are simulated locally.
+        if (current === 'player') return false;
+        if (current) this.releaseAnchor(anchorId, current);
+        const previous = this.entitySlotMap.get(id);
+        if (previous) this.releaseAnchor(previous.anchorId, id);
+        if (!this.slotOccupants.has(anchorId)) this.slotOccupants.set(anchorId, new Map());
+        this.slotOccupants.get(anchorId).set(slotIndex, id);
+        this.entitySlotMap.set(id, { anchorId, slotIndex });
+        this.occupants.set(anchorId, id);
+        return true;
+    }
+
     claimAnchor(anchorId, entity, currentPos = null) {
         if (anchorId === 'maple_picnic_bench_1') anchorId = 'maple_picnic_stool_1';
         const anchor = this.anchors.get(anchorId);

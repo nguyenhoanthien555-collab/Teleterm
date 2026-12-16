@@ -500,6 +500,13 @@ export class NpcLifeAgent {
     }
 
     update(delta, playerPos = null) {
+        if (this.claimedAnchorId && this.interactionManager?.entitySlotMap.get(this.def.id)?.anchorId !== this.claimedAnchorId) {
+            // A networked player took this slot while the NPC was resting.
+            this.claimedAnchorId = null;
+            this.retargeter?.setSeatConfig(null);
+            this.routineIndex = (this.routineIndex + 1) % this.def.routine.length;
+            this.applyCurrentRoutineStep();
+        }
         this.stepTimer += delta;
         const step = this.def.routine[this.routineIndex];
 
