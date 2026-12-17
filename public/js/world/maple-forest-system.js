@@ -1,3 +1,4 @@
+import { dressBank } from './shoreline.js';
 import * as THREE from 'three';
 import { MAPLE_BRIDGE, getMapleBridgeFloor, isInKoiClearing, mapleStreamX, obstructsOverlook } from './landmark-layout.js';
 
@@ -328,6 +329,11 @@ export class MapleForestSystem {
         const bedIndices = [];
 
         let prevWaterY = Infinity;
+        const bridgeClearance = (x, z) => {
+            const distance = Math.abs(z - MAPLE_BRIDGE.z) - MAPLE_BRIDGE.width / 2;
+            if (distance > 0.7) return Infinity;
+            return getMapleBridgeFloor(this.terrain, x) - 0.07 + Math.max(0, distance - 0.18) * 0.68;
+        };
 
         // Continuous quad strip following the meandering hillside channel
         for (let i = 0; i <= segCount; i++) {
@@ -357,9 +363,12 @@ export class MapleForestSystem {
             const waterY = Math.min(prevWaterY, rawWaterY);
             prevWaterY = waterY;
 
-            // Add water vertices: Left then Right
-            positions.push(xL, waterY, zL);
-            positions.push(xR, waterY, zR);
+            // Cap each bank independently under the sloped deck, leaving the
+            // upstream channel visible all the way to the abutments.
+            const leftY = Math.min(waterY, bridgeClearance(xL, zL));
+            const rightY = Math.min(waterY, bridgeClearance(xR, zR));
+            positions.push(xL, leftY, zL);
+            positions.push(xR, rightY, zR);
 
             uvs.push(t * 12, 0);
             uvs.push(t * 12, 1);
@@ -371,7 +380,7 @@ export class MapleForestSystem {
             }
 
             // Dark stone / gravel bed ribbon underneath (seals gaps and forms authentic stream channel)
-            const bedW = streamWidth + 0.8;
+            const bedW = streamWidth + 0.39 + Math.sin(i * 1.56) * 0.17;
             const bHalfW = bedW / 2;
             const bxL = x - nx * bHalfW;
             const bzL = z - nz * bHalfW;
@@ -379,9 +388,9 @@ export class MapleForestSystem {
             const bzR = z + nz * bHalfW;
             const bedFloorY = waterY - 0.22;
 
-            bedPositions.push(bxL, waterY - 0.02, bzL);
+            bedPositions.push(bxL, leftY - 0.05, bzL);
             bedPositions.push(x, bedFloorY, z);
-            bedPositions.push(bxR, waterY - 0.02, bzR);
+            bedPositions.push(bxR, rightY - 0.05, bzR);
 
             bedUvs.push(0, t * 12.0);
             bedUvs.push(0.5, t * 12.0);
@@ -407,7 +416,7 @@ export class MapleForestSystem {
         bedGeo.computeVertexNormals();
 
         const channelMat = new THREE.MeshStandardMaterial({
-            color: 0x44403c, // Dark wet river stone
+            color: 0x797564, // Wet river gravel
             roughness: 0.90,
             metalness: 0.05
         });
@@ -440,41 +449,26 @@ export class MapleForestSystem {
             this.waterSystem.waterMeshes.push(streamMesh);
         }
 
-        // Riverbed pebble stones along banks (filtered clear of walking trails and footbridge)
-        const stoneMat = new THREE.MeshStandardMaterial({
-            color: 0x57534e,
-            roughness: 0.92
-        });
-
-        for (let i = 0; i <= segCount; i += 3) {
-            const z = -50.0 + (i / segCount) * 36.0;
-            const x = mapleStreamX(z);
-
-            const sGeo = new THREE.DodecahedronGeometry(0.28 + Math.random() * 0.18, 0);
-            const s1x = x - 1.25;
-            const s1z = z;
-            if (!this.isNearTrail(s1x, s1z, 2.8) && Math.abs(s1z - MAPLE_BRIDGE.z) >= 2.0) {
-                const sMesh1 = new THREE.Mesh(sGeo, stoneMat);
-                sMesh1.position.set(s1x, this.terrain.getTerrainHeight(s1x, s1z) + 0.06, s1z);
-                sMesh1.castShadow = false;
-                sMesh1.receiveShadow = true;
-                sMesh1.matrixAutoUpdate = false;
-                sMesh1.updateMatrix();
-                group.add(sMesh1);
-            }
-
-            const s2x = x + 1.25;
-            const s2z = z + 0.3;
-            if (!this.isNearTrail(s2x, s2z, 2.8) && Math.abs(s2z - MAPLE_BRIDGE.z) >= 2.0) {
-                const sMesh2 = new THREE.Mesh(sGeo, stoneMat);
-                sMesh2.position.set(s2x, this.terrain.getTerrainHeight(s2x, s2z) + 0.06, s2z);
-                sMesh2.castShadow = false;
-                sMesh2.receiveShadow = true;
-                sMesh2.matrixAutoUpdate = false;
-                sMesh2.updateMatrix();
-                group.add(sMesh2);
+        const points = [];
+        for (let i = 0; i <= segCount; i += 2) {
+            const z = -50 + (i / segCount) * 36;
+            if (Math.abs(z - MAPLE_BRIDGE.z) < 1.35) continue;
+            for (const side of [-1, 1]) {
+                const x = mapleStreamX(z) + side * (1.13 + 0.12 * Math.cos(i + side));
+                if (this.isNearTrail(x, z, 0.9) && Math.abs(z - MAPLE_BRIDGE.z) > 5) continue;
+                const y = Math.max(this.terrain.getTerrainHeight(x, z), positions[i * 6 + 1] - 0.08);
+                points.push([x, y, z, 0.37 + 0.14 * Math.sin(i * 2.7 + side)]);
             }
         }
+        // Set a low stone sill across the upstream lip where the path mesh
+        // meets the descending channel. Keep it outside the walking surface.
+        const lipZ = MAPLE_BRIDGE.z - MAPLE_BRIDGE.width / 2 - 0.61;
+        for (let i = -2; i <= 2; i++) {
+            const x = mapleStreamX(lipZ) + i * 0.47;
+            const z = lipZ + Math.cos(i * 2.3) * 0.12;
+            points.push([x, this.terrain.getTerrainHeight(x, z) + 0.05, z, 0.37 + Math.sin(i) * 0.07]);
+        }
+        dressBank(group, points, 'MapleShingle');
     }
 
     buildStreamFootbridge(group) {

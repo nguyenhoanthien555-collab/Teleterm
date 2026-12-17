@@ -1,4 +1,4 @@
-import * as THREE from '/vendor/three/build/three.module.js';
+import * as THREE from 'three';
 
 /**
  * TELETERM 3D WORLD 24-MINUTE DAY/NIGHT CYCLE & CYBERPUNK LIGHTING ENGINE
@@ -52,6 +52,8 @@ export class TimeOfDaySystem {
             const saved = localStorage.getItem('teleterm_time_of_day_phase');
             if (saved && ['auto', 'dawn', 'day', 'sunset', 'night'].includes(saved)) {
                 this.lockTime(saved, false);
+            } else if (saved && Number.isFinite(Number(saved))) {
+                this.lockTime(Number(saved), false);
             }
         } catch (_) {}
     }
@@ -85,8 +87,12 @@ export class TimeOfDaySystem {
      * Options: 'auto' | 'dawn' | 'day' | 'sunset' | 'night'
      */
     lockTime(phase, persist = true) {
-        this.lockedPhase = phase || 'auto';
-        if (phase === 'dawn') {
+        this.lockedPhase = phase ?? 'auto';
+        if (Number.isFinite(phase)) {
+            this.isLocked = true;
+            this.setTime(phase);
+            this.lockedPhase = this.time;
+        } else if (phase === 'dawn') {
             this.isLocked = true;
             this.setTime(6.5); // 06:30 AM
         } else if (phase === 'day' || phase === 'midday') {
@@ -103,6 +109,10 @@ export class TimeOfDaySystem {
             this.lockedPhase = 'auto';
         }
 
+        if (this.clock) {
+            if (this.isLocked) this.clock.lockTime(this.time);
+            else this.clock.unlock();
+        }
         if (persist) {
             this.savePreference();
         }
@@ -147,7 +157,11 @@ export class TimeOfDaySystem {
      * Advance clock and compute dynamic atmosphere parameters
      */
     update(delta, verificationStatus = null) {
-        if (!this.isLocked) {
+        // The sky, weather, quest phase, lanterns and water must all follow
+        // the same time, including temporary time overrides in photo mode.
+        if (this.clock) {
+            this.setTime(this.clock.time);
+        } else if (!this.isLocked) {
             this.time = (this.time + delta * this.timeSpeed) % 24;
         }
 

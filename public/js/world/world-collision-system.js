@@ -1,3 +1,4 @@
+import { COTTAGES, GALLERY } from './landmark-layout.js';
 import {
     HUB_DECK, HUB_DESKS, HUB_DESK, HUB_BAR, HUB_KIOSK, HUB_LOUNGE, HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS,
     hubPosition, hubStepHeight, isOnHubDeck, isOnHubStairs
@@ -35,6 +36,7 @@ export class WorldCollisionSystem {
         const { bowl, lantern } = MAPLE_PONDSIDE;
         this.obstacles = [
             ...hubObstacles,
+            ...COTTAGES,
             { minX: TEA_PAVILION.x - 0.35, maxX: TEA_PAVILION.x + 0.35,
                 minZ: TEA_PAVILION.z - 0.25, maxZ: TEA_PAVILION.z + 0.25 },
             // Village Vending Machine (Roadside Rest Stop)
@@ -90,6 +92,11 @@ export class WorldCollisionSystem {
         }
         for (const sign of world?.scene?.children ?? []) {
             if (sign.name === 'TrailSign') solid(sign.position.x, sign.position.z, 0.12);
+        }
+        // A row of circles follows the rotated plinth without blocking the nearby path.
+        for (let i = -3; i <= 3; i++) {
+            const offset = i * (GALLERY.width - GALLERY.depth) / 6;
+            solid(GALLERY.x + offset * Math.cos(GALLERY.yaw), GALLERY.z - offset * Math.sin(GALLERY.yaw), GALLERY.depth / 2);
         }
         this.rockRegions = [foothillRocks, riverBoulders, koiLantern, ...rows.values()].map(rocks => ({
             rocks,

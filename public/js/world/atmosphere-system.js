@@ -251,6 +251,13 @@ export class AtmosphereSystem {
 
         if (!timeOfDaySystem) return;
 
+        if (this.rimLight) {
+            const hour = timeOfDaySystem.time;
+            const daylight = THREE.MathUtils.smoothstep(hour, 5, 8) * (1 - THREE.MathUtils.smoothstep(hour, 17, 20));
+            this.rimLight.intensity = (this.rimLight.userData.dayIntensity ?? .22) * (.22 + .78 * daylight);
+            this.rimLight.color.setRGB(.52 + .48 * daylight, .67 + .21 * daylight, 1 - .21 * daylight);
+        }
+
         if (this.scene.fog && timeOfDaySystem.currentFogColor) {
             this.scene.fog.color.copy(timeOfDaySystem.currentFogColor);
             if (this.scene.background) {

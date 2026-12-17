@@ -22,27 +22,29 @@ import { TrailGuide } from './ui/trail-guide.js';
 import * as THREE from '/vendor/three/build/three.module.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
-import { WorldComposition } from './world/world-composition.js?v=45';
-import { WorldCollisionSystem } from './world/world-collision-system.js?v=38';
+import { WorldComposition } from './world/world-composition.js?v=46';
+import { isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
+import { WorldCollisionSystem } from './world/world-collision-system.js?v=39';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
 import { OverheadUiSystem } from './ui/overhead-ui-system.js?v=36';
 import { FootstepAudioSystem } from './world/footstep-audio-system.js?v=36';
 import { FootfallEffects } from './world/footfall-effects.js';
 import { SurfaceDetector } from './world/surface-detector.js?v=37';
 import { HumanoidContract } from './animation/humanoid-contract.js?v=36';
-import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=46';
+import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=47';
 import { DEFAULT_AVATAR_PRESET, applyAvatarPalette, applyAvatarPreset, normalizeAvatarPreset } from './animation/avatar-styling.js?v=2';
-import { InteractionManager } from './interaction/interaction-manager.js?v=38';
+import { InteractionManager } from './interaction/interaction-manager.js?v=39';
 import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.js?v=4';
 import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
-import { GRIP_PROFILES } from './inventory/player-inventory.js?v=27';
+import { createHandheldItemMesh, attachHandheld } from './inventory/handheld-items.js';
+import { GRIP_PROFILES, ITEM_REGISTRY } from './inventory/player-inventory.js?v=27';
 import { InWorldHologramSystem } from './ui/inworld-hologram-system.js?v=37';
 import { worldContext } from './world/world-context.js?v=36';
 import { QuestManager } from './quest/quest-manager.js?v=5';
 import { QuestTrackerHud } from './ui/quest-tracker-hud.js';
 import { NoticeBoardModal } from './ui/notice-board-modal.js?v=4';
-import { EmoteWheel } from './ui/emote-wheel.js?v=2';
+import { EmoteWheel } from './ui/emote-wheel.js?v=3';
 import { MinimapRadarSystem } from './ui/minimap-radar-system.js?v=38';
 import { PhotoModeSystem } from './camera/photo-mode-system.js?v=39';
 import { themeManager } from './ui/theme-manager.js';
@@ -51,7 +53,7 @@ import { DynamicWeatherSpatialSystem } from './world/dynamic-weather-spatial-sys
 import { visualNovelDialogueModal } from './ui/visual-novel-dialogue-modal.js';
 import { persistenceManager } from './core/persistence-manager.js';
 import { dynamicQualityScaler } from './core/dynamic-quality-scaler.js';
-import { DayNightCycleSystem } from './world/day-night-cycle.js?v=2';
+import { DayNightCycleSystem } from './world/day-night-cycle.js?v=3';
 import { GroupEmoteSyncManager } from './animation/group-emote-sync.js';
 import { LivingNpcScheduleManager } from './npc/living-npc-schedule.js';
 import { photoStudioModal } from './ui/photo-studio-modal.js';
@@ -59,7 +61,7 @@ import { DiegeticTerminalKiosk } from './world/diegetic-terminal-kiosk.js?v=3';
 import { TimeOfDayQuestManager } from './quest/time-of-day-quest-manager.js?v=2';
 import { XpShopModal } from './ui/xp-shop-modal.js';
 import { InworldPhotoBillboard } from './world/inworld-photo-billboard.js';
-import { ZenFishingSystem } from './minigames/zen-fishing-system.js?v=41';
+import { ZenFishingSystem } from './minigames/zen-fishing-system.js?v=42';
 import { FishDexModal } from './minigames/fish-dex-modal.js?v=41';
 import { ThermalGovernor } from './core/thermal-governor.js?v=47';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -219,6 +221,7 @@ export class OpenWorld3D {
         // Entities
         this.npcs = [];
         this.interactPromptEl = document.getElementById('world-interact-prompt');
+        this.chatPanel = document.getElementById('mmo-chat-container');
         this.activeInteractTarget = null;
         this.interactTargetKey = null;
 
@@ -304,6 +307,9 @@ export class OpenWorld3D {
             ...(this.worldComposition.mountains.cragsGroup?.children ?? []),
             ...this.scene.children.filter(object => /^(TreeTrunks|SakuraCanopies|CedarCanopies)$/.test(object.name))
         ];
+        this.scene.traverse(obj => {
+            if (obj.isMesh && obj.userData.cameraSolid) this.cameraObstacles.push(obj);
+        });
         this.worldComposition.toriiWarp.group.traverse(obj => {
             if (obj.isMesh && !obj.material.transparent) this.cameraObstacles.push(obj);
         });
@@ -366,7 +372,7 @@ export class OpenWorld3D {
         window.spatialAudioZoneManager = spatialAudioZoneManager;
 
         // 3f. Dynamic Biome Weather & Spatial Atmosphere System
-        this.dynamicWeather = new DynamicWeatherSpatialSystem(this.scene);
+        this.dynamicWeather = new DynamicWeatherSpatialSystem(this.scene, this.worldComposition.terrain);
         this.dynamicWeatherSystem = this.dynamicWeather;
         window.dynamicWeatherSpatialSystem = this.dynamicWeather;
 
@@ -382,6 +388,9 @@ export class OpenWorld3D {
             ambientLight: weatherHemi
         });
         window.dayNightCycleSystem = this.dayNightCycle;
+        const lighting = this.worldComposition.timeOfDay;
+        lighting.clock = this.dayNightCycle;
+        if (lighting.isLocked) this.dayNightCycle.lockTime(lighting.time);
 
         // 3i. Group Emote Synchronization (Vibe Harmony Engine)
         this.groupEmoteSync = new GroupEmoteSyncManager(this.scene);
@@ -433,6 +442,7 @@ export class OpenWorld3D {
 
         // 3p. In-World Photo Billboard & Multiplayer Showcase
         this.photoBillboard = new InworldPhotoBillboard(this.scene, this.worldComposition.terrain);
+        this.cameraObstacles.push(this.photoBillboard.frame);
         window.inworldPhotoBillboard = this.photoBillboard;
 
         // 3q. Zen Fishing Minigame & Fish Dex Modal (Sprint 2.2)
@@ -625,20 +635,33 @@ export class OpenWorld3D {
         this.playerContactShadow.position.set(startX, startY + 0.02, startZ);
         this.scene.add(this.playerContactShadow);
 
-        // Fallback placeholder while GLB model loads
-        const fallbackMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.5 });
-        const fallbackBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 1.45, 12), fallbackMat);
-        fallbackBody.position.y = 0.85;
+        // A paper lantern marks the spawn point until the complete rig is ready.
+        const fallbackBody = new THREE.Group();
+        fallbackBody.name = 'ArrivalLantern';
+        const paper = new THREE.MeshBasicMaterial({ color: 0xffcf87 });
+        const frame = new THREE.MeshStandardMaterial({ color: 0x5a2d22 });
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(.21, 14, 10), paper);
+        globe.scale.y = 1.3;
+        fallbackBody.add(globe);
+        const cap = new THREE.CylinderGeometry(.126, .126, .055, 14);
+        for (const y of [-.243, .243]) {
+            const ring = new THREE.Mesh(cap, frame);
+            ring.position.y = y;
+            fallbackBody.add(ring);
+        }
+        fallbackBody.position.y = .98;
         this.player.add(fallbackBody);
 
         const loader = new GLTFLoader();
         const avatarUrl = document.getElementById('player-avatar-preload')?.href ?? '/models/anime-character.glb';
-        loader.load(
+        const loadAvatar = attempt => loader.load(
             avatarUrl,
             (gltf) => {
                 fallbackBody.removeFromParent();
-                fallbackBody.geometry.dispose();
-                fallbackMat.dispose();
+                globe.geometry.dispose();
+                cap.dispose();
+                frame.dispose();
+                paper.dispose();
                 const baseModel = gltf.scene;
 
                 const box = new THREE.Box3().setFromObject(baseModel);
@@ -694,8 +717,18 @@ export class OpenWorld3D {
                 }
             },
             undefined,
-            (err) => console.warn('[OpenWorld3D] GLTF load error:', err)
+            err => {
+                if (attempt < 2 && fallbackBody.parent) {
+                    setTimeout(() => {
+                        if (fallbackBody.parent) loadAvatar(attempt + 1);
+                    }, 900 * (attempt + 1));
+                    return;
+                }
+                console.warn('[OpenWorld3D] GLTF load error:', err);
+                this.onToast(window.TeleTermI18n?.t('toast_model_error') || 'Could not load avatar.', 'error');
+            }
         );
+        loadAvatar(0);
     }
 
     updatePlayerProfile(profile) {
@@ -1539,312 +1572,29 @@ export class OpenWorld3D {
     }
 
     createHandheldItemMesh(itemDef) {
-        if (!itemDef) return null;
-    const group = new THREE.Group();
-    group.name = `handheld_item_${itemDef.id}`;
-
-    if (itemDef.id === 'drink_green_tea') {
-        const topMat = new THREE.MeshStandardMaterial({
-            color: 0xe2e8f0,
-            roughness: 0.32,
-            metalness: 0.40
-        });
-
-        // Authentic Japanese Ocha Can Texture (Emerald green metallic gradient, gold borders, tea kanji)
-        const canCanvas = document.createElement('canvas');
-        canCanvas.width = 256;
-        canCanvas.height = 256;
-        const cctx = canCanvas.getContext('2d');
-
-        const cgrad = cctx.createLinearGradient(0, 0, 256, 0);
-        cgrad.addColorStop(0.0, '#064e3b');
-        cgrad.addColorStop(0.2, '#059669');
-        cgrad.addColorStop(0.5, '#10b981');
-        cgrad.addColorStop(0.8, '#059669');
-        cgrad.addColorStop(1.0, '#064e3b');
-        cctx.fillStyle = cgrad;
-        cctx.fillRect(0, 0, 256, 256);
-
-        // Gold metallic trim lines
-        cctx.fillStyle = '#fbbf24';
-        cctx.fillRect(0, 16, 256, 6);
-        cctx.fillRect(0, 234, 256, 6);
-
-        // Gold tea seal badge
-        cctx.strokeStyle = '#fef3c7';
-        cctx.lineWidth = 3;
-        cctx.strokeRect(88, 70, 80, 116);
-        cctx.fillStyle = '#fef3c7';
-        cctx.font = 'bold 38px "Noto Serif JP", serif, sans-serif';
-        cctx.textAlign = 'center';
-        cctx.textBaseline = 'middle';
-        cctx.fillText('お茶', 128, 120);
-
-        cctx.font = 'bold 12px sans-serif';
-        cctx.fillText('GREEN TEA', 128, 165);
-
-        const canTex = new THREE.CanvasTexture(canCanvas);
-        const canMat = new THREE.MeshStandardMaterial({
-            map: canTex,
-            roughness: 0.32,
-            metalness: 0.45
-        });
-
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.098, 20), canMat);
-        body.position.set(0, 0, 0);
-        group.add(body);
-
-        // Silver beveled rim & lid (top of can)
-        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.0244, 0.024, 0.006, 20), topMat);
-        rim.position.set(0, 0.048, 0);
-        group.add(rim);
-
-        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.0238, 0.004, 20), topMat);
-        lid.position.set(0, 0.051, 0);
-        group.add(lid);
-
-        const tab = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.002, 0.013), topMat);
-        tab.position.set(0, 0.053, 0.005);
-        group.add(tab);
-
-        // Silver bottom rim
-        const bottomRim = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.0244, 0.005, 20), topMat);
-        bottomRim.position.set(0, -0.048, 0);
-        group.add(bottomRim);
-    } else if (itemDef.id === 'reward_coffee_mug') {
-        const mugMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3 });
-        const coffeeMat = new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.1 });
-        const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.022, 0.065, 16), mugMat);
-        group.add(mug);
-        const coffee = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.01, 16), coffeeMat);
-        coffee.position.y = 0.028;
-        group.add(coffee);
-    } else if (itemDef.id === 'drink_water_bottle') {
-        const bottleMat = new THREE.MeshStandardMaterial({
-            color: 0x38bdf8,
-            roughness: 0.15,
-            metalness: 0.1,
-            transparent: true,
-            opacity: 0.82
-        });
-        const capMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 });
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 16), bottleMat);
-        group.add(body);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.018, 16), capMat);
-        cap.position.y = 0.068;
-        group.add(cap);
-    } else if (itemDef.id === 'item_cyber_phone') {
-        const phoneMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.2, metalness: 0.8 });
-        const screenMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-        const phone = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.09, 0.006), phoneMat);
-        group.add(phone);
-        const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.040, 0.082), screenMat);
-        screen.position.z = 0.0032;
-        group.add(screen);
-    } else if (itemDef.id === 'item_dev_book') {
-        const coverMat = new THREE.MeshStandardMaterial({ color: 0x831843, roughness: 0.6 });
-        const pageMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
-        const book = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.02), coverMat);
-        group.add(book);
-        const pages = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.106, 0.016), pageMat);
-        pages.position.x = 0.003;
-        group.add(pages);
-    } else if (itemDef.id === 'item_bamboo_rod' || itemDef.id === 'item_golden_rod') {
-        const rodMat = new THREE.MeshStandardMaterial({
-            color: itemDef.id === 'item_golden_rod' ? 0xffcc5c : 0xd97706,
-            roughness: 0.42,
-            metalness: itemDef.id === 'item_golden_rod' ? 0.65 : 0.10
-        });
-        const handleMat = new THREE.MeshStandardMaterial({
-            color: 0x78350f, // Dark cork handle
-            roughness: 0.85,
-            metalness: 0.05
-        });
-        const brassMat = new THREE.MeshStandardMaterial({
-            color: 0xf59e0b, // Brass reel & guide rings
-            roughness: 0.25,
-            metalness: 0.85
-        });
-
-        // Handle
-        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.016, 0.32, 10), handleMat);
-        handle.position.set(0, 0, 0);
-        group.add(handle);
-
-        // Reel Mount
-        const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.024, 12), brassMat);
-        reel.rotation.z = Math.PI / 2;
-        reel.position.set(-0.028, 0.06, 0);
-        group.add(reel);
-
-        // Tapered Bamboo Rod Shaft
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.014, 1.95, 10), rodMat);
-        shaft.position.set(0, 1.10, 0.05);
-        shaft.rotation.x = -0.06;
-        group.add(shaft);
-
-        // Rod Tip marker for line attachment
-        const tip = new THREE.Object3D();
-        tip.name = 'rod_tip_marker';
-        tip.position.set(0, 2.05, 0.12);
-        group.add(tip);
-    } else if (itemDef.id === 'item_golden_rod') {
-        const goldMat = new THREE.MeshStandardMaterial({
-            color: 0xfbbf24, // Gleaming polished gold
-            roughness: 0.18,
-            metalness: 0.92
-        });
-        const handleMat = new THREE.MeshStandardMaterial({
-            color: 0x1e1b4b, // Imperial indigo wrapped grip
-            roughness: 0.75,
-            metalness: 0.10
-        });
-        const gemMat = new THREE.MeshStandardMaterial({
-            color: 0x38bdf8, // Royal sapphire accents
-            roughness: 0.10,
-            metalness: 0.90
-        });
-
-        // Grip handle
-        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.016, 0.34, 10), handleMat);
-        handle.position.set(0, 0, 0);
-        group.add(handle);
-
-        // Gold Reel
-        const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.026, 12), goldMat);
-        reel.rotation.z = Math.PI / 2;
-        reel.position.set(-0.028, 0.065, 0);
-        group.add(reel);
-
-        const gem = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), gemMat);
-        gem.position.set(-0.046, 0.065, 0);
-        group.add(gem);
-
-        // Gold Shaft
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.014, 2.05, 10), goldMat);
-        shaft.position.set(0, 1.15, 0.05);
-        shaft.rotation.x = -0.06;
-        group.add(shaft);
-
-        const tip = new THREE.Object3D();
-        tip.name = 'rod_tip_marker';
-        tip.position.set(0, 2.15, 0.12);
-        group.add(tip);
-    } else if (itemDef.id === 'item_grilled_fish' || itemDef.id === 'item_burnt_fish' || (itemDef.type === 'raw_fish') || itemDef.id.startsWith('fish_')) {
-        const isBurnt = itemDef.id === 'item_burnt_fish';
-        const isRaw = itemDef.type === 'raw_fish' || itemDef.id.startsWith('fish_') || itemDef.id.includes('koi') || itemDef.id.includes('salmon');
-        
-        // Bamboo Skewer
-        const skewerMat = new THREE.MeshStandardMaterial({
-            color: 0xd97706,
-            roughness: 0.85,
-            metalness: 0.05
-        });
-        const skewer = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.34, 8), skewerMat);
-        skewer.position.set(0, 0.06, 0);
-        group.add(skewer);
-
-        // Fish Body
-        const fishMat = new THREE.MeshStandardMaterial({
-            color: isBurnt ? 0x1c1917 : (isRaw ? 0x0284c7 : 0xb45309), // Crispy golden roast vs raw blue vs burnt charcoal
-            roughness: isBurnt ? 0.95 : (isRaw ? 0.35 : 0.60),
-            metalness: isRaw ? 0.25 : 0.10
-        });
-
-        const fishBody = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 0.15, 8), fishMat);
-        fishBody.position.set(0, 0.10, 0);
-        fishBody.scale.set(1.4, 1.0, 0.7); // Flattened fish shape
-        group.add(fishBody);
-
-        // Tail fin
-        const tailGeo = new THREE.ConeGeometry(0.022, 0.045, 4);
-        tailGeo.rotateX(Math.PI);
-        const tail = new THREE.Mesh(tailGeo, fishMat);
-        tail.position.set(0, 0.01, 0);
-        tail.scale.set(1.5, 1.0, 0.4);
-        group.add(tail);
-
-        // Head cone
-        const headGeo = new THREE.ConeGeometry(0.018, 0.042, 6);
-        const head = new THREE.Mesh(headGeo, fishMat);
-        head.position.set(0, 0.19, 0);
-        head.scale.set(1.3, 1.0, 0.7);
-        group.add(head);
-    } else if (itemDef.id === 'item_onsen_herbal_tea') {
-        const bowlMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.3, metalness: 0.2 });
-        const teaMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.2 });
-        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.018, 0.045, 16), bowlMat);
-        group.add(bowl);
-        const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.005, 16), teaMat);
-        tea.position.y = 0.016;
-        group.add(tea);
-    } else if (itemDef.id === 'item_lofi_boombox') {
-        const boxMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 });
-        const speakerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
-        const box = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.055, 0.028), boxMat);
-        group.add(box);
-        [-0.025, 0.025].forEach(ox => {
-            const spk = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.004, 12), speakerMat);
-            spk.rotation.x = Math.PI / 2;
-            spk.position.set(ox, 0, 0.015);
-            group.add(spk);
-        });
+        return createHandheldItemMesh(ITEM_REGISTRY[itemDef?.id ?? itemDef] ?? itemDef);
     }
 
-        return group;
+    setHandheldItem(owner, itemDef) {
+        const mesh = owner.retargeter?.mappedBones?.RightHand ? this.createHandheldItemMesh(itemDef) : null;
+        const profile = itemDef && GRIP_PROFILES[itemDef.gripProfile || itemDef.handPose || 'small_can'];
+        attachHandheld(owner, mesh, profile);
     }
 
     equipHandheldItem(itemDef) {
         this.unequipHandheldItem();
-        if (!itemDef || !this.retargeter?.mappedBones?.RightHand) return;
-
-        const handBone = this.retargeter.mappedBones.RightHand;
-        const group = this.createHandheldItemMesh(itemDef);
-        if (!group) return;
-
-        this.equippedItemDef = itemDef;
-        this.currentlyEquippedItemDef = itemDef;
-
-        const tip = group.getObjectByName('rod_tip_marker');
-        if (tip) {
-            this.rodTipObject = tip;
-        }
-
-        // Apply item-specific anatomical palm cradle grip socket transform
-        const profile = GRIP_PROFILES[itemDef.gripProfile || itemDef.handPose || 'small_can'] || GRIP_PROFILES.small_can;
-        if (profile.localPosition) {
-            group.position.set(...profile.localPosition);
-        }
-        if (profile.localRotation) {
-            group.rotation.set(...profile.localRotation);
-        }
-        if (profile.localScale) {
-            group.scale.set(...profile.localScale);
-        }
-
-        handBone.add(group);
-        this.handheldItemMesh = group;
-
-        if (this.retargeter.setHandPose) {
-            this.retargeter.setHandPose(itemDef.handPose || itemDef.gripProfile || 'small_can');
-        }
+        itemDef = ITEM_REGISTRY[itemDef?.id ?? itemDef] ?? itemDef;
+        if (!itemDef?.holdable || !this.retargeter?.mappedBones?.RightHand) return;
+        this.setHandheldItem(this, itemDef);
+        this.currentlyEquippedItemDef = this.equippedItemDef = itemDef;
     }
 
     unequipHandheldItem() {
         if (this.isDrinkingHolding) this.stopDrinkingHold();
-        this.equippedItemDef = null;
-        this.currentlyEquippedItemDef = null;
-        this.rodTipObject = null;
-        if (this.zenFishing) this.zenFishing.cancelFishing();
-        if (this.handheldItemMesh) {
-            if (this.handheldItemMesh.parent) {
-                this.handheldItemMesh.parent.remove(this.handheldItemMesh);
-            }
-            this.handheldItemMesh = null;
-        }
-        if (this.retargeter?.setHandPose) {
-            this.retargeter.setHandPose('empty_hand');
-        }
+        this.pendingCast = null;
+        this.currentlyEquippedItemDef = this.equippedItemDef = null;
+        this.zenFishing?.cancelFishing();
+        this.setHandheldItem(this, null);
     }
 
     triggerDrinkAnimation(onSip, onFinish) {
@@ -1889,13 +1639,15 @@ export class OpenWorld3D {
     }
 
     useEquippedDrink() {
-        if (this.isDrinkingHolding || !this.retargeter || !this.canControlPlayer() || this.getGameplayOverlay()) return false;
+        if (this.isDrinkingHolding || !this.retargeter || !this.canControlPlayer() || this.getGameplayOverlay() ||
+            !this.handheldItemMesh?.visible || !this.isGrounded || this.locomotion.speed > 0.06) return false;
         const inventory = window.playerInventory;
         const item = inventory?.getEquippedItem();
         if (!item || !['DrinkCan', 'Coffee'].includes(item.useAnimation)) {
             return false;
         }
 
+        this.cancelPlayerAction();
         const slot = inventory.equippedSlot;
         this.startDrinkingHold(null, () => {
             if (inventory.equippedSlot !== slot || inventory.getEquippedItem()?.id !== item.id) return;
@@ -2373,7 +2125,7 @@ export class OpenWorld3D {
             return;
         }
 
-        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=37')
+        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=38')
             .then(({ PcMaxMaterialEnhancer }) => {
                 this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene);
                 const stillEnabled = this.graphicsSettings?.platform === 'pc' && (this.graphicsSettings?.preset === 'max' || this.graphicsSettings?.preset === 'high');
@@ -2423,7 +2175,7 @@ export class OpenWorld3D {
         const as = this.worldComposition?.atmosphereSystem || this.worldComposition?.atmosphere;
         if (as) {
             if (as.rimLight) {
-                as.rimLight.intensity = isEnhanced ? 1.15 : 0.65;
+                as.rimLight.userData.dayIntensity = isEnhanced ? 1.15 : 0.65;
                 as.rimLight.color.setHex(0xfff1e6); // Radiant warm golden anime rim
             }
             if (as.sunLight) {
@@ -2545,6 +2297,7 @@ export class OpenWorld3D {
             }
             return;
         }
+        this.cancelPlayerAction();
         this.isSitting = true;
         this.currentSeatAnchor = anchor;
         this.seatRevision = (this.seatRevision || 0) + 1;
@@ -2842,21 +2595,8 @@ export class OpenWorld3D {
                 return;
             }
 
-            if (isExplore && ['item_bamboo_rod', 'item_golden_rod'].includes(equippedItem?.id)) {
-                if (e.button === 0) {
-                    // Left click with bamboo rod: Cast or Strike/Reel
-                    e.preventDefault();
-                    if (this.zenFishing) {
-                        if (this.zenFishing.state === 'BITE') {
-                            this.zenFishing.reelFish(true);
-                        } else if (this.zenFishing.state === 'IDLE') {
-                            this.zenFishing.castLine(this.player.position, this.player.rotation.y);
-                        } else {
-                            this.zenFishing.cancelFishing();
-                        }
-                    }
-                    return;
-                } else if (e.button === 2) {
+            if (isExplore && this.rodTipObject && equippedItem?.id === this.equippedItemDef?.id) {
+                if (e.button === 2) {
                     // Right click with bamboo rod: Open Fish Dex encyclopedia
                     e.preventDefault();
                     e.stopPropagation();
@@ -2866,6 +2606,7 @@ export class OpenWorld3D {
             }
 
             // Normal left-click / orbit behavior
+            this.pendingCast = e.button === 0 && this.rodTipObject ? { x: e.clientX, y: e.clientY } : null;
             this.isPointerDown = true;
             this.previousPointer.x = e.clientX;
             this.previousPointer.y = e.clientY;
@@ -2877,6 +2618,9 @@ export class OpenWorld3D {
 
         window.addEventListener('mousemove', (e) => {
             if (!this.isPointerDown || this.isDrinkingHolding) return;
+            if (this.pendingCast && Math.hypot(e.clientX - this.pendingCast.x, e.clientY - this.pendingCast.y) > 5) {
+                this.pendingCast = null;
+            }
             const deltaX = e.clientX - this.previousPointer.x;
             const deltaY = e.clientY - this.previousPointer.y;
 
@@ -2919,6 +2663,13 @@ export class OpenWorld3D {
 
         window.addEventListener('mouseup', (e) => {
             if (e.button === 2 && this.isDrinkingHolding) this.stopDrinkingHold();
+            if (this.pendingCast && this.isPointerDown && e.button === 0 && e.target === this.canvas &&
+                this.canControlPlayer() && !this.getGameplayOverlay() && this.isGrounded &&
+                this.handheldItemMesh?.visible && this.rodTipObject && this.locomotion.speed <= 0.06) {
+                if (this.playerEmote) this.cancelPlayerAction();
+                this.zenFishing.castLine(this.player.position, this.player.rotation.y);
+            }
+            this.pendingCast = null;
             this.isPointerDown = false;
         });
 
@@ -3144,6 +2895,9 @@ export class OpenWorld3D {
                         break;
                     case 'modal-zen-pomodoro':
                         close = () => this.zenGardenPomodoro?.close();
+                        break;
+                    case 'modal-boombox-controls':
+                        close = () => overlay.querySelector('#btn-close-boombox')?.click();
                         break;
                     case 'trail-atlas':
                         close = () => this.trailGuide.dialog.close();
@@ -3383,6 +3137,7 @@ export class OpenWorld3D {
 
         // 2. Update Environmental Composition (Weather, Water, Shoreline Foam, Streaming, Audio)
         phaseStart = performance.now();
+        this.dayNightCycle?.advance(delta);
         if (this.worldComposition) {
             this.worldComposition.update(delta, this.player?.position, this.camera.position);
         }
@@ -3416,13 +3171,13 @@ export class OpenWorld3D {
 
         // 3f. Update Dynamic Biome Weather System (GPU Instanced Particles)
         if (this.dynamicWeather && this.player) {
-            this.dynamicWeather.update(delta, this.player.position, this.dayNightCycle?.time || this.worldComposition?.timeOfDay?.timeOfDay || 12.0);
+            this.dynamicWeather.update(delta, this.player.position, this.dayNightCycle?.time ?? this.worldComposition?.timeOfDay?.time ?? 12.0);
         }
 
         // 3h. Update Day/Night Celestial Cycle & Atmospheric Shader Sync
         if (this.dayNightCycle) {
             const curWeather = this.dynamicWeather ? this.dynamicWeather.getCurrentWeather() : 'none';
-            this.dayNightCycle.update(delta, curWeather);
+            this.dayNightCycle.updateLighting(delta, curWeather);
             const { sunDirection, globalAtmosphereUniforms } = this.dayNightCycle;
             this.worldComposition?.beach?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
             this.worldComposition?.water?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
@@ -3536,6 +3291,7 @@ export class OpenWorld3D {
             this.playerContactShadow.scale.setScalar(1 + lift * 0.38);
         }
         this.retargeter?.update(delta, speed > 0.06, speed > 3.8, {
+            fishingState: this.zenFishing?.state,
             moveSpeed: speed,
             travelDistance: distance,
             turnDistance,
@@ -3785,6 +3541,8 @@ export class OpenWorld3D {
             const distanceSq = dx * dx + dy * dy + dz * dz;
             const radius = anchor.interactionRadius ?? 2.2;
             if (distanceSq > radius * radius) continue;
+            if (isOnHubDeck(position.x, position.z) && !isOnHubDeck(playerPos.x, playerPos.z) &&
+                !isOnHubStairs(playerPos.x, playerPos.z)) continue;
 
             const icon = prompt?.[0] ?? 'circle';
             const height = y + (prompt?.[3] ?? 0.95);
@@ -3806,6 +3564,11 @@ export class OpenWorld3D {
     collectNearbyNpcs(playerPos, i18n) {
         const time = (performance.now() - this.worldStartTime) / 1000;
         for (const npc of this.npcs) {
+            if (isOnHubDeck(npc.position.x, npc.position.z) && !isOnHubDeck(playerPos.x, playerPos.z) &&
+                !isOnHubStairs(playerPos.x, playerPos.z)) {
+                if (npc.userData?.ring) npc.userData.ring.visible = false;
+                continue;
+            }
             const dx = playerPos.x - npc.position.x;
             const dy = playerPos.y - npc.position.y;
             const dz = playerPos.z - npc.position.z;
@@ -3901,6 +3664,10 @@ export class OpenWorld3D {
         const at = anchor.position;
         const yaw = anchor.rotationY;
         this.telescopeFov = this.camera.fov;
+        this.telescopeNear = this.camera.near;
+        // Exclude the viewer, their gear and the eyepiece even when they
+        // approach from the valley side of the tripod.
+        this.camera.near = 4.5;
         this.isCinematicCamera = true;
         this.camera.position.set(at.x - Math.sin(yaw) * 0.68, at.y + 1.24, at.z - Math.cos(yaw) * 0.68);
         this.camera.lookAt(target.x, target.y, target.z);
@@ -3914,6 +3681,8 @@ export class OpenWorld3D {
     closeTelescope() {
         if (this.telescopeFov === undefined) return;
         this.camera.fov = this.telescopeFov;
+        this.camera.near = this.telescopeNear;
+        this.telescopeNear = undefined;
         this.telescopeFov = undefined;
         this.camera.updateProjectionMatrix();
         this.isCinematicCamera = false;
@@ -3994,19 +3763,26 @@ export class OpenWorld3D {
         if (contentChanged || this.promptViewportWidth !== width) {
             this.promptViewportWidth = width;
             this.promptEdgeMargin = prompt.offsetWidth / 2 + 12;
+            this.promptHeight = prompt.offsetHeight + 12;
         }
         _tempPromptPos.set(target.posX, target.posY, target.posZ);
         _tempProj.copy(_tempPromptPos).project(this.camera);
         const screenX = (_tempProj.x * 0.5 + 0.5) * width;
-        const petOverAvatar = target.data?.category === 'pet_companion' && Math.abs(_tempProj.x) < 0.25;
-        const docked = this.isMobileDevice || target.type === 'seat_exit' || petOverAvatar || _tempProj.z < -1 || _tempProj.z > 1 ||
+        const screenY = (0.5 - _tempProj.y * 0.5) * height;
+        const chat = !this.isMobileDevice && this.chatPanel && !this.chatPanel.classList.contains('chat-closed')
+            ? this.chatPanel.getBoundingClientRect() : null;
+        const overChat = chat && screenX - this.promptEdgeMargin < chat.right && screenX + this.promptEdgeMargin > chat.left &&
+            screenY - this.promptHeight < chat.bottom && screenY > chat.top;
+        const overAvatar = Math.abs(screenX - width / 2) < this.promptEdgeMargin + height * 0.10 &&
+            screenY > height * 0.24 && screenY - this.promptHeight < height * 0.88;
+        const docked = this.isMobileDevice || target.type === 'seat_exit' || overAvatar || overChat || _tempProj.z < -1 || _tempProj.z > 1 ||
             Math.abs(_tempProj.x) > 0.79 || Math.abs(_tempProj.y) > 0.77 ||
             screenX < this.promptEdgeMargin || screenX > width - this.promptEdgeMargin;
         prompt.classList.toggle('docked-bottom', docked);
         if (docked) return;
 
         prompt.style.left = `${screenX}px`;
-        prompt.style.top = `${(0.5 - _tempProj.y * 0.5) * height}px`;
+        prompt.style.top = `${screenY}px`;
     }
 
     setExploreMode(isExplore) {

@@ -80,7 +80,7 @@ export class PineForestSystem {
             return geo;
         };
 
-        const tier1Geo = createScallopedPineTierGeo(2.4, 2.8, 16);
+        const tier1Geo = createScallopedPineTierGeo(2.05, 2.68, 16);
         const tier2Geo = createScallopedPineTierGeo(1.8, 2.4, 16);
         const tier3Geo = createScallopedPineTierGeo(1.2, 2.0, 14);
 
@@ -139,7 +139,7 @@ export class PineForestSystem {
 
             const py = this.terrain.getTerrainHeight(px, pz);
             // Elevation scaling: trees grow larger and denser on high mountain terrain
-            const elevBonus = Math.max(0, py * 0.08);
+            const elevBonus = Math.min(.31, Math.max(0, py * 0.048));
             const scale = 0.90 + rnd() * 0.45 + elevBonus;
             const rotY = rnd() * Math.PI * 2;
             const tilt = (rnd() - 0.5) * 0.08;
@@ -152,7 +152,7 @@ export class PineForestSystem {
             this.trunkMesh.setMatrixAt(placed, dummy.matrix);
 
             // Tier 1 Crown (Base skirt)
-            dummy.position.set(px, py + 2.5 * scale, pz);
+            dummy.position.set(px, py + 3.22 * scale, pz);
             dummy.scale.set(scale, scale, scale);
             dummy.rotation.set(0, rotY, 0);
             dummy.updateMatrix();

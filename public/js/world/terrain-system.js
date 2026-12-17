@@ -189,11 +189,13 @@ export class TerrainSystem {
                 Math.abs(z - HUB_DECK.z) - HUB_DECK.depth / 2);
             h = THREE.MathUtils.lerp(underDeck, h, this.smoothstep(1.6, 3.2, deckDistance));
         }
-        if (x > -42.4 && x < -29.6 && z > -43 && z < -33) {
-            const pool = ONSEN_POOL;
+        // Blend the full perimeter, including the steeper upstream bank.
+        const pool = ONSEN_POOL;
+        const outer = 1.55;
+        if (Math.abs(x - pool.x) < outer * pool.radiusX && Math.abs(z - pool.z) < outer * pool.radiusZ) {
             const radius = Math.hypot((x - pool.x) / pool.radiusX, (z - pool.z) / pool.radiusZ);
             const bed = pool.waterY - 0.72 + 0.56 * this.smoothstep(0.65, 0.98, radius);
-            h = THREE.MathUtils.lerp(bed, h, this.smoothstep(1.04, 1.28, radius));
+            h = THREE.MathUtils.lerp(bed, h, this.smoothstep(1.04, outer, radius));
         }
         if (x > -37 && x < -12 && z > -8 && z < 18) {
             for (const field of RICE_PADDIES) {
@@ -264,7 +266,7 @@ export class TerrainSystem {
         const ctx = canvas.getContext('2d');
 
         // Pastoral spring meadow green base
-        ctx.fillStyle = '#91b674';
+        ctx.fillStyle = '#78a66b';
         ctx.fillRect(0, 0, 512, 512);
 
         // Radially wrapped watercolor washes for seamless tiling
@@ -285,11 +287,13 @@ export class TerrainSystem {
             }
         };
 
-        for (let i = 0; i < 240; i++) {
-            const cx = Math.random() * 512;
-            const cy = Math.random() * 512;
-            const radius = 35 + Math.random() * 75;
-            const r = Math.random();
+        let paintSeed = 7145;
+        const rand = () => (paintSeed = (Math.imul(1664525, paintSeed) + 1013904223) >>> 0) / 4294967296;
+        for (let i = 0; i < 175; i++) {
+            const cx = rand() * 512;
+            const cy = rand() * 512;
+            const radius = 16 + rand() * 70;
+            const r = rand();
 
             if (r < 0.45) {
                 // Sunlit warm chartreuse highlight
@@ -315,11 +319,19 @@ export class TerrainSystem {
             }
         }
 
+        // Short broken brush strokes at grass scale, under the larger washes.
+        for (let i = 0; i < 5100; i++) {
+            const x = rand() * 512, y = rand() * 512;
+            ctx.fillStyle = i % 3 ? '#e5df9036' : '#184c5438';
+            ctx.beginPath();
+            ctx.ellipse(x, y, 0.8 + rand() * 2.2, 0.65, Math.sin(x * 0.05 + y * 0.014), 0, Math.PI * 2);
+            ctx.fill();
+        }
         const groundTex = new THREE.CanvasTexture(canvas);
         groundTex.colorSpace = THREE.SRGBColorSpace;
         groundTex.wrapS = THREE.RepeatWrapping;
         groundTex.wrapT = THREE.RepeatWrapping;
-        groundTex.repeat.set(18, 18);
+        groundTex.repeat.set(27, 27);
         groundTex.anisotropy = 8;
 
         // 1. Procedural High-Frequency Micro-Normal Detail Map (Argon Terrain Spec)
@@ -444,7 +456,10 @@ export class TerrainSystem {
 
             shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <map_fragment>',
-                `#include <map_fragment>
+                `vec2 meadowUV = vMapUv + 0.065 * sin(vWorldPosition.zx * vec2(.68, .47));
+                 vec3 grass = texture2D(map, meadowUV).rgb;
+                 vec2 crossUV = mat2(0.39, 0.31, -0.31, 0.39) * meadowUV;
+                 diffuseColor.rgb *= mix(grass, texture2D(map, crossUV).rgb, .32);
                  float slope = dot(vWorldNormal, vec3(0.0, 1.0, 0.0));
                  float rockFactor = 1.0 - smoothstep(uSlopeThreshold - uSlopeFalloff, uSlopeThreshold + uSlopeFalloff, slope);
                  vec4 rockColor = texture2D(tRockAlbedo, vWorldPosition.xz * 0.12);

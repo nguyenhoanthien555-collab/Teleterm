@@ -58,7 +58,7 @@ export class FishDexModal {
 
                 <div class="fish-dex-footer">
                     <span>
-                        <span class="tt-icon" data-icon="lightbulb" style="margin-right:6px;color:#00f0ff;"></span>
+                        <span class="tt-icon" data-icon="lightbulb" style="margin-right:6px;color:var(--claude-accent);"></span>
                         <span data-i18n="fish_dex_tip">Mẹo: Nhấp chuột nhanh khi phao giật [!] để tăng 30% tỷ lệ bắt cá Sử Thi và Thần Thoại! Treo máy AFK vẫn tự động câu cá Thường.</span>
                     </span>
                 </div>
@@ -67,6 +67,10 @@ export class FishDexModal {
 
         this.injectStyles();
         document.body.appendChild(this.modal);
+        window.TeleTermIcons?.hydrate(this.modal);
+        window.addEventListener('teleterm-language-changed', () => {
+            if (this.isOpen) this.renderGrid();
+        });
 
         // Bind events
         this.modal.querySelector('#fish-dex-close-btn').addEventListener('click', () => this.close());
@@ -339,6 +343,12 @@ export class FishDexModal {
 
         const i18n = window.TeleTermI18n;
         const isVi = i18n && i18n.getLanguage() === 'vi';
+        this.modal.querySelector('.fish-dex-badge').textContent = isVi ? 'Câu cá' : 'Fishing';
+        this.modal.querySelector('[data-i18n="fish_dex_title"]').textContent = i18n?.t('fish_dex_title') || 'Fish guide';
+        this.modal.querySelector('[data-i18n="fish_dex_tip"]').textContent = i18n?.t('fish_dex_tip') || '';
+        const labels = isVi ? ['Tất cả', 'Thường', 'Hiếm', 'Sử thi', 'Huyền thoại'] : ['All', 'Common', 'Rare', 'Epic', 'Legendary'];
+        this.modal.querySelectorAll('.fish-dex-tab').forEach((tab, i) => { tab.textContent = labels[i]; });
+        this.modal.querySelector('#fish-dex-close-btn').setAttribute('aria-label', isVi ? 'Đóng' : 'Close');
         const catchLog = this.fishingSystem ? this.fishingSystem.catchLog : {};
 
         let totalCaught = 0;
@@ -370,6 +380,13 @@ export class FishDexModal {
 
             const name = isVi ? fish.vi : fish.name;
             const tierName = isVi ? fish.tierVi : fish.tier.toUpperCase();
+            const waters = {
+                zen_pond: ['the Zen Pond', 'hồ Thiền'],
+                river: ['the river', 'sông'],
+                onsen: ['the hot springs', 'suối nước nóng'],
+                south_pier: ['the South Pier', 'cầu tàu phía nam']
+            };
+            const location = waters[fish.preferredBiome]?.[isVi ? 1 : 0] || fish.preferredBiome.replaceAll('_', ' ');
             const desc = isVi ? fish.descVi : fish.desc;
 
             const card = document.createElement('div');
@@ -422,7 +439,7 @@ export class FishDexModal {
                         <span class="fish-card-tier" style="background:#334155; color:#94a3b8;">${tierName}</span>
                     </div>
                     <div class="fish-card-lore">
-                        ${isVi ? `Loài cá bí ẩn... Thử quăng cần câu tại vùng nước ${fish.preferredBiome} để phát hiện!` : `Mysterious species... Try casting your rod near ${fish.preferredBiome} waters!`}
+                        ${isVi ? `Loài cá bí ẩn... Thử quăng cần câu tại khu vực ${location} để phát hiện!` : `Try fishing near ${location}.`}
                     </div>
                     <div class="fish-card-stats">
                         <span>${isVi ? 'Chưa câu được' : 'Undiscovered'}</span>

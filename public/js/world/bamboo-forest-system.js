@@ -109,22 +109,10 @@ export class BambooForestSystem {
             side: THREE.DoubleSide
         });
 
-        // 2. Bamboo Culm Geometry (Segmented stalk with raised culm nodes Setsu & gentle taper)
-        const stalkGeo = new THREE.CylinderGeometry(0.065, 0.095, 8.5, 10, 24);
+        // The culm texture already carries the node rings. Keep the taper
+        // continuous and omit buried caps for these narrow instanced stems.
+        const stalkGeo = new THREE.CylinderGeometry(0.065, 0.095, 8.5, 8, 1, true);
         stalkGeo.translate(0, 4.25, 0);
-        const sPos = stalkGeo.attributes.position;
-        for (let i = 0; i < sPos.count; i++) {
-            const y = sPos.getY(i);
-            const nodeInterval = 1.25;
-            const distToNode = Math.abs((y % nodeInterval) - (nodeInterval * 0.5));
-            if (distToNode < 0.09) {
-                // Raised culm node ring
-                const ringFactor = 1.0 + (0.09 - distToNode) * 2.4;
-                sPos.setX(i, sPos.getX(i) * ringFactor);
-                sPos.setZ(i, sPos.getZ(i) * ringFactor);
-            }
-        }
-        stalkGeo.computeVertexNormals();
 
         // 3. Bamboo Foliage Cluster Geometry (Fan of slender pointed leaves)
         const leafClusterGeo = new THREE.BufferGeometry();

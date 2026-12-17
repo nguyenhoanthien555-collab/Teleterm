@@ -1,3 +1,5 @@
+import { dressBank } from './shoreline.js';
+import { batchFurniture } from './hub-furniture.js?v=5';
 import * as THREE from '/vendor/three/build/three.module.js';
 import { RICE_BERMS, RICE_BRIDGE, RICE_CANAL, RICE_PADDIES, getRiceBridgeFloor } from './landmark-layout.js';
 
@@ -108,7 +110,7 @@ export class RiceFieldSystem {
         bermCanvas.width = 128;
         bermCanvas.height = 128;
         const bctx = bermCanvas.getContext('2d');
-        bctx.fillStyle = '#476326';
+        bctx.fillStyle = '#998957';
         bctx.fillRect(0, 0, 128, 128);
 
         // Compacted earthen footpath with short turf stippling and rich loam variation
@@ -116,7 +118,7 @@ export class RiceFieldSystem {
             const bx = Math.random() * 128;
             const by = Math.random() * 128;
             const br = 2 + Math.random() * 6;
-            bctx.fillStyle = (i % 3 === 0) ? '#384d1e' : ((i % 3 === 1) ? '#5c7a2b' : '#4a3828');
+            bctx.fillStyle = (i % 3 === 0) ? '#756345' : ((i % 3 === 1) ? '#ada66c' : '#827548');
             bctx.beginPath();
             bctx.arc(bx, by, br, 0, Math.PI * 2);
             bctx.fill();
@@ -129,7 +131,7 @@ export class RiceFieldSystem {
 
         const bermMat = new THREE.MeshStandardMaterial({
             map: bermTex,
-            color: 0x5a862e, // Authentic agricultural grassy earthen bund
+            color: 0xf3e5c7, // Authentic agricultural grassy earthen bund
             roughness: 0.85,
             metalness: 0.02
         });
@@ -148,6 +150,19 @@ export class RiceFieldSystem {
             ridges.setMatrixAt(index, transform);
         });
         this.scene.add(ridges);
+        const edges = [];
+        for (const { x, z, w, d, top } of RICE_BERMS) {
+            const vertical = d > w;
+            const size = Math.max(w, d);
+            for (let i = 0.63; i < size - 0.45; i += 0.86) {
+                const offset = Math.sign(Math.sin(i * 2.51)) * 0.28;
+                const px = x + (vertical ? offset : i - w / 2);
+                const pz = z + (vertical ? i - d / 2 : offset);
+                if (Math.abs(pz - RICE_BRIDGE.z) < 0.98 && px > -14) continue;
+                edges.push([px, top - 0.048, pz, 0.14 + 0.052 * Math.cos(px + pz)]);
+            }
+        }
+        dressBank(this.scene, edges, 'RiceMargin');
 
         // Wooden irrigation sluice gates (Tonbo) connecting terrace tiers
         const sluiceLocations = [
@@ -158,6 +173,7 @@ export class RiceFieldSystem {
             { x: -19.85, z: 13.5, y:  0.10 }  // South Tier 2 -> 1
         ];
 
+        const gates = new THREE.Group();
         sluiceLocations.forEach(loc => {
             const gateGroup = new THREE.Group();
             gateGroup.position.set(loc.x, loc.y + 0.24, loc.z);
@@ -175,8 +191,10 @@ export class RiceFieldSystem {
             board.castShadow = true;
             gateGroup.add(board);
 
-            this.scene.add(gateGroup);
+            gates.add(gateGroup);
         });
+        batchFurniture(gates);
+        this.scene.add(gates);
     }
 
     /**
@@ -260,6 +278,7 @@ export class RiceFieldSystem {
             this.canalSegments.push({ x: flumeX, z, y: yTerrain, width: totalW });
         }
 
+        batchFurniture(flumeGroup);
         this.scene.add(flumeGroup);
 
         // Stream water flowing inside the channel trough
@@ -325,6 +344,7 @@ export class RiceFieldSystem {
             bridgeGroup.add(rail);
         });
 
+        batchFurniture(bridgeGroup);
         this.bridgeMesh = bridgeGroup;
         this.scene.add(bridgeGroup);
     }
@@ -399,8 +419,8 @@ export class RiceFieldSystem {
 
             const grad = ctx.createLinearGradient(0, 128, 0, 0);
             grad.addColorStop(0.0, '#365314'); // Rich deep root stem green
-            grad.addColorStop(0.35, '#65a30d'); // Spring paddy green
-            grad.addColorStop(0.70, '#84cc16'); // Vibrant sunlit chartreuse
+            grad.addColorStop(0.35, '#8ca84b'); // Spring paddy green
+            grad.addColorStop(0.70, '#bdd16c'); // Vibrant sunlit chartreuse
             grad.addColorStop(0.92, '#eab308'); // Warm golden grain head
             grad.addColorStop(1.0, '#fef08a'); // Bright golden sunlit tip
             ctx.fillStyle = grad;
@@ -411,7 +431,7 @@ export class RiceFieldSystem {
 
         const mat = new THREE.MeshStandardMaterial({
             map: this.riceTexture,
-            color: paddy.tint,
+            color: paddy.x < -26 ? 0xffcd79 : paddy.x < -18 ? 0xe3dda7 : 0xb9e0ab,
             roughness: 0.62,
             metalness: 0.04,
             side: THREE.DoubleSide
@@ -453,7 +473,7 @@ export class RiceFieldSystem {
                 const rz = startZ + r * stepZ + (Math.cos(r + c * 1.8) * 0.06);
                 const ry = paddy.yWater - 0.015;
 
-                const scale = 0.92 + (Math.sin(r * 3 + c * 5) * 0.15);
+                const scale = 1.13 + 0.18 * Math.sin(r * 3 + c * 5) + 0.16 * Math.cos(rx * 1.3 + rz);
                 dummy.position.set(rx, ry, rz);
                 dummy.rotation.y = (r * 1.5 + c * 2.2);
                 dummy.scale.set(scale, scale, scale);
@@ -467,11 +487,7 @@ export class RiceFieldSystem {
         instMesh.castShadow = castShadow;
         instMesh.receiveShadow = receiveShadow;
 
-        // Accurate world-space bounding sphere for 100% reliable Three.js frustum culling
-        const paddyCenter = new THREE.Vector3(paddy.x, paddy.yWater, paddy.z);
-        const paddyRadius = Math.hypot(paddy.w, paddy.d) * 0.65;
-        instMesh.geometry.boundingSphere = new THREE.Sphere(paddyCenter, paddyRadius);
-
+        instMesh.computeBoundingSphere();
         this.scene.add(instMesh);
         this.seedlingInstancedMeshes.push(instMesh);
     }

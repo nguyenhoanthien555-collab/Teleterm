@@ -1,3 +1,4 @@
+import { poolBank, poolMaterial, updatePool } from './shoreline.js';
 import * as THREE from 'three';
 import { MAPLE_PONDSIDE, ZEN_POND } from './landmark-layout.js';
 
@@ -72,45 +73,7 @@ export class ZenPondSystem {
     buildPondBasin() {
         const basinGroup = new THREE.Group();
 
-        // Stone boundary ring around the oval pond perimeter
-        const stoneCount = 36;
-        const stoneGeo = new THREE.DodecahedronGeometry(0.52, 1);
-        const stoneMat = new THREE.MeshStandardMaterial({
-            color: 0x475569, // Slate river rock
-            roughness: 0.85,
-            metalness: 0.12
-        });
-
-        const dummy = new THREE.Object3D();
-        const instancedStones = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneCount);
-        instancedStones.castShadow = true;
-        instancedStones.receiveShadow = true;
-
-        let index = 0;
-        for (let i = 0; i < stoneCount; i++) {
-            const angle = (i / stoneCount) * Math.PI * 2;
-            const noise = Math.sin(angle * 3.5) * 0.35;
-            const rx = this.radiusX + noise;
-            const rz = this.radiusZ + noise * 0.75;
-
-            const px = this.center.x + Math.cos(angle) * rx;
-            const pz = this.center.z + Math.sin(angle) * rz;
-            if (Math.abs(px - CASCADE_X) < 0.65 && pz < -29) continue;
-            const py = (this.terrain ? this.terrain.getTerrainHeight(px, pz) : this.waterElevation) + 0.16;
-
-            dummy.position.set(px, py, pz);
-            dummy.scale.set(
-                0.8 + Math.random() * 0.45,
-                0.6 + Math.random() * 0.35,
-                0.8 + Math.random() * 0.45
-            );
-            dummy.rotation.set(Math.random() * 0.4, angle + Math.random() * 0.5, Math.random() * 0.4);
-            dummy.updateMatrix();
-            instancedStones.setMatrixAt(index++, dummy.matrix);
-        }
-        instancedStones.count = index;
-        instancedStones.instanceMatrix.needsUpdate = true;
-        basinGroup.add(instancedStones);
+        poolBank(this, false);
 
         // Follow the carved basin without leaving a shelf outside the waterline.
         const bedGeo = new THREE.RingGeometry(0, 0.99, 48, 6);
@@ -145,14 +108,7 @@ export class ZenPondSystem {
         waterGeo.rotateX(-Math.PI / 2);
 
         // Natural translucent jade/teal water material matching Autumn Maple Valley
-        const waterMat = new THREE.MeshStandardMaterial({
-            color: 0x164e63, // Deep natural translucent teal
-            roughness: 0.06,
-            metalness: 0.22,
-            transparent: true,
-            opacity: 0.84,
-            depthWrite: false
-        });
+        const waterMat = poolMaterial(false);
 
         this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
         this.waterMesh.position.set(this.center.x, this.waterElevation + 0.02, this.center.z);
@@ -570,6 +526,7 @@ export class ZenPondSystem {
     update(delta, timeOfDay = null, playerPos = null) {
         const time = performance.now() * 0.001;
 
+        if (this.waterMesh) updatePool(this.waterMesh, time, timeOfDay);
         // Update Waterfall Shaders
         if (this.waterfallUniforms) {
             this.waterfallUniforms.uTime.value = time;
@@ -579,7 +536,7 @@ export class ZenPondSystem {
         if (this.koiUniforms) {
             this.koiUniforms.uTime.value = time;
             // Nighttime bioluminescence
-            const isNight = timeOfDay ? (timeOfDay < 0.25 || timeOfDay > 0.75) : false;
+            const isNight = timeOfDay != null && (timeOfDay < 5 || timeOfDay >= 20);
             this.koiUniforms.uBioluminescent.value = isNight ? 1.0 : 0.0;
             if (this.lanternLight) {
                 this.lanternLight.intensity = isNight ? 1.4 : 0.2;

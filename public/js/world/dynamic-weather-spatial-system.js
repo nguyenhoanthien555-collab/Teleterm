@@ -11,8 +11,9 @@ import * as THREE from 'three';
  * Synchronized with TimeOfDay lighting and player position with zero frame drops.
  */
 export class DynamicWeatherSpatialSystem {
-    constructor(scene) {
+    constructor(scene, terrain = null) {
         this.scene = scene;
+        this.terrain = terrain;
         this.targetWeatherType = 'clear';
         this.weatherBlend = 1.0;
 
@@ -217,7 +218,7 @@ export class DynamicWeatherSpatialSystem {
 
         const mat = new THREE.PointsMaterial({
             map: tex,
-            size: 4.5,
+            size: 2.65,
             transparent: true,
             opacity: 0.0,
             blending: THREE.NormalBlending,
@@ -353,12 +354,13 @@ export class DynamicWeatherSpatialSystem {
             const pos = this.mistMesh.geometry.attributes.position.array;
             const end = Math.min(pos.length, this.mistMesh.geometry.drawRange.count * 3);
             for (let i = 0; i < end; i += 3) {
-                pos[i] += Math.sin(time * 0.3 + i) * 0.015;
-                pos[i + 2] += Math.cos(time * 0.2 + i) * 0.015;
+                pos[i] += Math.sin(time * 0.3 + i) * dt * .65;
+                pos[i + 2] += Math.cos(time * 0.2 + i) * dt * .65;
                 // Keep mist bounded around player
                 if (Math.abs(pos[i] - px) > 35) pos[i] = px + (Math.random() - 0.5) * 35;
                 if (Math.abs(pos[i + 2] - pz) > 35) pos[i + 2] = pz + (Math.random() - 0.5) * 35;
-                if (Math.abs(pos[i + 1] - py) > 1.5) pos[i + 1] = py + Math.random() * 0.8;
+                const height = this.terrain?.getTerrainHeight(pos[i], pos[i + 2]) ?? py;
+                pos[i + 1] = height + 1.45 + .29 * Math.sin(time * .32 + i);
             }
             this.mistMesh.geometry.attributes.position.needsUpdate = true;
         }

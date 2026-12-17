@@ -190,7 +190,7 @@ body.launcher-active #modal-radial-emote-wheel,
 body.launcher-active .radial-emote-overlay,
 body.launcher-active #modal-fish-dex,
 body.launcher-active .fish-dex-overlay,
-body.launcher-active #modal-graphics-settings,
+body.launcher-active #modal-graphics-settings:not(.launcher-modal-overlay),
 body.launcher-active #modal-avatar-customizer,
 body.launcher-active #mobile-tools-drawer,
 body.launcher-active #world-interact-prompt,
@@ -576,7 +576,6 @@ body.desktop-app .teleterm-launcher-overlay {
     }
 }
 
-.modal-close-btn,
 .login-modal-close {
     position: absolute;
     top: 18px;
@@ -742,11 +741,45 @@ body.desktop-app .teleterm-launcher-overlay {
     background: rgba(255, 255, 255, 0.08);
 }
 
+.launcher-login-modal-card:has(.btn-oauth-provider):not(:has(.btn-oauth-provider:not(.hidden))) .auth-divider,
+.launcher-login-modal-card .auth-error-msg:empty {
+    display: none;
+}
+
 .auth-error-msg {
     font-size: 12.5px;
     color: #fda4af;
     min-height: 18px;
     margin: -4px 0 6px;
+}
+
+.launcher-modal-overlay > :is(.launcher-login-modal-card, .gfx-modal-card) {
+    max-height: 94dvh;
+    overflow-y: auto;
+}
+.launcher-modal-overlay .modal-header > .modal-close-btn { flex-shrink: 0; }
+.launcher-modal-overlay .gfx-modal-card .gfx-modal-footer { margin-top: 0; }
+.launcher-modal-overlay .gfx-modal-card :is(.gfx-field-desc, .gfx-btn-sub) { color: #bfb7ab; }
+.launcher-modal-overlay .gfx-modal-card :is(.gfx-mode-btn, .gfx-platform-btn, .gfx-preset-btn).active {
+    color: #fff5e7 !important;
+    background: #442b20 !important;
+    border-color: #da7756 !important;
+    box-shadow: none;
+}
+@media (max-width: 550px) {
+    .standalone-launcher-window { padding: 46px 20px 18px; overflow-y: auto; }
+    .standalone-launcher-window :is(.launcher-meta-info, .vibing-subtext) { display: none; }
+    .standalone-launcher-window .launcher-bottom-bar { justify-content: center; }
+    .standalone-launcher-window .btn-start-vibing { padding-inline: 24px; }
+    .launcher-modal-overlay > :is(.launcher-login-modal-card, .gfx-modal-card) {
+        max-width: calc(100vw - 24px) !important;
+        padding: 14px !important;
+    }
+    .launcher-modal-overlay .gfx-modal-body { padding: 12px 4px !important; }
+    .launcher-modal-overlay .gfx-modal-card :is(.modal-header, .gfx-modal-footer) { padding: 6px 0; margin: 0; }
+    .launcher-modal-overlay .gfx-modal-card .modal-footer button { padding-inline: 8px !important; white-space: normal; }
+    .launcher-modal-overlay .gfx-modal-card button { min-height: 44px; min-width: 44px; }
+    .launcher-modal-overlay .gfx-modal-card .gfx-preset-btn { min-width: 76px; padding-inline: 4px; }
 }
 
 /* Graphics Settings Blocks & Toggles */

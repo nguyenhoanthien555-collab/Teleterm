@@ -86,9 +86,10 @@ export class AnimationLibrary {
 
         // Continuous Torso Pitch: arched back slightly on upward thrust, neutral at apex, inclined forward on descent
         const torsoPitch = 0.015 + moving * 0.11 + 0.06 * wFall;
-        targets.Hips = { x: torsoPitch * 0.5, y: 0, z: 0, posY: restHipsY };
-        targets.Spine = { x: torsoPitch * 0.5, y: 0, z: 0 };
-        targets.Chest = { x: torsoPitch * 0.3, y: 0, z: 0 };
+        const twist = leadSide * moving * (.065 * wRise + .105 * wApex);
+        targets.Hips = { x: torsoPitch * 0.5, y: twist, z: -.28 * twist, posY: restHipsY };
+        targets.Spine = { x: torsoPitch * 0.5, y: -.5 * twist, z: .15 * twist };
+        targets.Chest = { x: torsoPitch * 0.3, y: -.9 * twist, z: .13 * twist };
         targets.UpperChest = { x: torsoPitch * 0.2, y: 0, z: 0 };
         // Head looks towards trajectory / landing target
         targets.Head = { x: (-0.06 * wRise) + (0.02 * wApex) + (0.16 * wFall), y: 0, z: 0 };
@@ -98,10 +99,10 @@ export class AnimationLibrary {
         // Rise: Legs trail back with energetic toe thrust
         // Apex: Expressive anime tucked knees
         // Fall: Legs extend forward-downward preparing for impact cushion
-        const leftUpperLegX  = (0.05 - 0.14 * moving) * wRise - (0.21 + moving * 0.31) * wApex - 0.12 * wFall;
-        const rightUpperLegX = (0.10 + 0.12 * moving) * wRise - (0.18 + moving * 0.02) * wApex - 0.08 * wFall;
+        const leftUpperLegX  = (0.02 - 0.41 * moving) * wRise - (0.26 + moving * 0.47) * wApex - 0.12 * wFall;
+        const rightUpperLegX = (0.10 + 0.15 * moving) * wRise - (0.18 - moving * 0.14) * wApex - 0.08 * wFall;
         const leftLowerLegX  = 0.27 * wRise + (0.52 + moving * 0.26) * wApex + 0.18 * wFall;
-        const rightLowerLegX = 0.36 * wRise + (0.49 + moving * 0.13) * wApex + 0.16 * wFall;
+        const rightLowerLegX = (0.36 + moving * .23) * wRise + (0.49 + moving * 0.45) * wApex + 0.16 * wFall;
         const leftFootX      = -0.14 * wRise - 0.17 * wApex + 0.06 * wFall;
         const rightFootX     = -0.16 * wRise - 0.17 * wApex + 0.06 * wFall;
 
@@ -119,7 +120,7 @@ export class AnimationLibrary {
         // Fall: Lowering towards sides with gentle wrist drag
         const armPitch = -0.53 * wRise - 0.29 * wApex + 0.06 * wFall;
         const armSpread = 1.32 - 0.14 * wApex + airFlutter;
-        const armLead = leadSide * moving * (0.24 * wRise + 0.20 * wApex + 0.06 * wFall);
+        const armLead = leadSide * moving * (0.46 * wRise + 0.39 * wApex + 0.09 * wFall);
         const elbowBend = 0.22 + 0.19 * wRise + 0.28 * wApex;
         targets.LeftUpperArm = { x: armPitch + armLead, y: 0.03, z: -armSpread };
         targets.RightUpperArm = { x: armPitch - armLead, y: -0.03, z: armSpread };

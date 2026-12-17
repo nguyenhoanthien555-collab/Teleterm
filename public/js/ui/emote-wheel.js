@@ -203,13 +203,17 @@ export class EmoteWheel {
             this.slicesContainer.appendChild(slice);
         });
 
+        this.container.querySelector('.radial-wheel-hint span').textContent = isVi ? 'G hoặc Esc để đóng' : 'G or Esc to close';
         // Set default center text
         if (window.TeleTermIcons) {
             this.centerIcon.innerHTML = window.TeleTermIcons.render('sparkles', { size: 32, class: 'tt-icon-accent' });
             window.TeleTermIcons.hydrate(this.container);
         }
         this.centerTitle.textContent = isVi ? 'Bánh Xe Cử Chỉ' : 'Emote Wheel';
-        this.centerDesc.textContent = isVi ? 'Rê chuột vào để xem, bấm để thực hiện' : 'Hover to inspect, click to perform';
+        const touch = window.matchMedia('(pointer: coarse)').matches;
+        this.centerDesc.textContent = touch
+            ? (isVi ? 'Chạm để thực hiện' : 'Tap an emote')
+            : (isVi ? 'Rê chuột vào để xem, bấm để thực hiện' : 'Hover to inspect, click to perform');
     }
 
     triggerEmote(emote) {

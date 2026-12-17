@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WaterTextureGenerator } from './water-texture-generator.js?v=37';
-import { createStylizedRiverMaterial, createStylizedPaddyMaterial } from './ocean-shader.js?v=38';
+import { createStylizedRiverMaterial, createStylizedPaddyMaterial } from './ocean-shader.js?v=40';
 
 /**
  * WATER SYSTEM

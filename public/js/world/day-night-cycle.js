@@ -123,26 +123,34 @@ export class DayNightCycleSystem {
 
     async _loadSavedTime() {
         const saved = await persistenceManager.get('world_state', 'timeOfDay', null);
-        if (typeof saved === 'number' && saved >= 0 && saved <= 24) {
+        if (!this.isLocked && this.targetServerTime === null && typeof saved === 'number' && saved >= 0 && saved <= 24) {
             this.time = saved;
         }
     }
 
-    update(delta, currentWeatherType = 'none') {
+    advance(delta) {
+        const elapsed = delta * this.timeSpeed;
         if (!this.isLocked) {
-            if (this.targetServerTime !== null && this.targetServerTime !== undefined) {
+            if (this.targetServerTime != null) {
                 let diff = this.targetServerTime - this.time;
                 if (diff > 12.0) diff -= 24.0;
                 else if (diff < -12.0) diff += 24.0;
-                this.time = (this.time + delta * this.timeSpeed + diff * 0.15) % 24.0;
-                if (this.time < 0) this.time += 24.0;
-            } else {
-                this.time = (this.time + delta * this.timeSpeed) % 24.0;
+                this.time += diff * (1 - Math.exp(-8 * delta));
             }
+            this.time = (this.time + elapsed + 24) % 24;
         } else if (this.lockedHour !== null) {
             this.time = this.lockedHour;
         }
+        // Keep the server estimate moving between packets, even during photo mode.
+        if (this.targetServerTime != null) this.targetServerTime = (this.targetServerTime + elapsed) % 24;
+    }
 
+    update(delta, currentWeatherType = 'none') {
+        this.advance(delta);
+        this.updateLighting(delta, currentWeatherType);
+    }
+
+    updateLighting(delta, currentWeatherType) {
         const t = this.time;
 
         // 1. Calculate astronomical celestial angle (t = 12 -> theta = PI/2, zenith)
@@ -272,7 +280,7 @@ export class DayNightCycleSystem {
 
         // Snap if severe drift
         const drift = Math.abs(this.time - this.targetServerTime);
-        if (drift > 1.0 && drift < 23.0) {
+        if (!this.isLocked && drift > 1.0 && drift < 23.0) {
             this.time = this.targetServerTime;
         }
     }
@@ -283,6 +291,8 @@ export class DayNightCycleSystem {
     }
 
     lockTime(hour) {
+        if (!Number.isFinite(hour)) return this.unlock();
+        hour = ((hour % 24) + 24) % 24;
         this.isLocked = true;
         this.lockedHour = hour;
         this.setTime(hour);

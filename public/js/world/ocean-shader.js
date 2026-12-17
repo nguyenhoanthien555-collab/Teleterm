@@ -20,9 +20,9 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
             uNormalMap: { value: normalMap },
             uFoamMap: { value: foamMap },
             uCausticMap: { value: causticMap },
-            uShallowColor: { value: new THREE.Color(0x56bcb5) },
-            uMidColor: { value: new THREE.Color(0x31889b) },
-            uDeepColor: { value: new THREE.Color(0x16475d) },
+            uShallowColor: { value: new THREE.Color(0x52c6ba) },
+            uMidColor: { value: new THREE.Color(0x267d97) },
+            uDeepColor: { value: new THREE.Color(0x163f62) },
             uFoamColor: { value: new THREE.Color(0xe0f1ea) },
             uSssGlowColor: { value: new THREE.Color(0x79d8ce) },
             uSunPosition: { value: new THREE.Vector3(30.0, 45.0, -80.0) },
@@ -140,15 +140,15 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
 
                 // 3. Branchless Shallow Underwater Caustics with Normal Distortion
                 vec2 causticUV = vWorldPosition.xz * 0.35 + vec2(0.04, 0.03) * uTime + perturbedNormal.xz * 0.03;
-                float causticVal = texture2D(uCausticMap, causticUV).r;
+                float causticVal = texture2D(uCausticMap, causticUV).a;
                 float causticMask = (1.0 - smoothstep(0.1, 0.83, waterDepth)) * 0.16;
                 vec3 caustics = uSunColor * causticVal * causticMask * uDaylight;
 
                 // Sunlit sand bed with caustic illumination
-                vec3 sunlitSand = sandBed + caustics * 0.55;
+                vec3 sunlitSand = sandBed + caustics * 0.85;
 
                 // 4-Tier Optical Depth Blending (Sand -> Turquoise -> Azure -> Oceanic Indigo)
-                vec3 waterColor = mix(sunlitSand, uShallowColor, smoothstep(0.0, 0.35, depthFactor));
+                vec3 waterColor = mix(sunlitSand, uShallowColor, smoothstep(0.0, 0.18, depthFactor));
                 waterColor = mix(waterColor, uMidColor, smoothstep(0.25, 0.65, depthFactor));
                 waterColor = mix(waterColor, uDeepColor, smoothstep(0.65, 1.0, depthFactor));
 
@@ -158,6 +158,14 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 vec2 foamUV = vWorldPosition.xz * vec2(0.41, 0.57) + ripple * 0.26 + vec2(0.012, -0.035) * uTime;
                 float foamPattern = texture2D(uFoamMap, foamUV).a;
                 float foam = foamEdge * smoothstep(0.15, 0.83, foamPattern) * (1.0 - smoothstep(36.0, 82.0, camDist));
+
+                // An irregular lace edge at the tide line and a broken second breaker further out.
+                float swash = abs(waterDepth - 0.037 + waveWash + ripple.x * 0.024);
+                float lace = 1.0 - smoothstep(0.006, 0.032, swash);
+                float crest = vWorldPosition.z * 1.34 + sin(vWorldPosition.x * 0.78) * 0.51 + uTime * 1.45 + ripple.y;
+                float breaker = smoothstep(0.89, 0.995, sin(crest)) * smoothstep(0.06, 0.18, waterDepth)
+                    * (1.0 - smoothstep(0.2, 0.56, waterDepth)) * foamPattern;
+                foam = max(lace * (0.62 + 0.38 * foamPattern), max(foam * 0.55, breaker * 0.75));
 
                 // 5. Schlick Fresnel Reflection
                 float NdotV = clamp(dot(perturbedNormal, viewDir), 0.0, 1.0);
@@ -181,7 +189,7 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 vec3 finalSurface = mix(surfaceColor, reflectedColor, fresnel * 0.63);
                 finalSurface += uSunColor * totalSpecular;
                 vec3 foamTint = mix(vec3(0.041, 0.074, 0.09), uFoamColor, uDaylight);
-                finalSurface = mix(finalSurface, foamTint, foam * 0.55);
+                finalSurface = mix(finalSurface, foamTint, foam * 0.84);
 
                 // Horizon distance blend for seamless atmospheric integration (Argon spec)
                 float horizonFog = smoothstep(135.0, 215.0, camDist);
@@ -189,7 +197,7 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
 
                 // Alpha blending: Crystal clarity near shore, solid at depth & distance
                 float alpha = mix(0.24, 1.0, smoothstep(0.012, 0.33, waterDepth));
-                alpha = max(alpha, foam * 0.62);
+                alpha = max(alpha, foam * 0.92);
                 // Guaranteed 100% opaque at horizon distance to eliminate underlying geometry
                 alpha = mix(alpha, 1.0, horizonFog);
 
@@ -215,8 +223,8 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
             uTime: { value: 0.0 },
             uNormalMap: { value: normalMap },
             uFoamMap: { value: foamMap },
-            uShallowColor: { value: new THREE.Color(0x599b9a) },
-            uDeepColor: { value: new THREE.Color(0x256873) },
+            uShallowColor: { value: new THREE.Color(0x72b9a4) },
+            uDeepColor: { value: new THREE.Color(0x186374) },
             uSunPosition: { value: new THREE.Vector3(30.0, 45.0, -80.0) },
             uSunColor: { value: new THREE.Color(0xffedd5) },
             uSkyColor: { value: new THREE.Color(0xbae6fd) },
@@ -261,12 +269,12 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
                 vec2 flowUv2 = vec2(vUv.x * 0.20 + uTime * 0.14, vUv.y * 1.8 + 0.3);
                 vec3 n1 = texture2D(uNormalMap, flowUv1).rgb * 2.0 - 1.0;
                 vec3 n2 = texture2D(uNormalMap, flowUv2).rgb * 2.0 - 1.0;
-                vec3 perturbedNormal = normalize(vec3(0.0, 1.0, 0.0) + (n1 + n2) * 0.22);
+                vec3 perturbedNormal = normalize(vec3(0.0, 1.0, 0.0) + vec3(n1.r + n2.g, 0., n1.g + n2.r) * 0.22);
 
                 // Riverbed depth across cross-section (vUv.y: 0.0 at bank -> 0.5 center -> 1.0 bank)
                 float channel = clamp(vUv.y, 0.0, 1.0);
                 float crossSection = sin(channel * 3.14159);
-                crossSection = clamp(crossSection + (n1.x + n2.z) * 0.08, 0.0, 1.0);
+                crossSection = clamp(crossSection + (n1.x + n2.g) * 0.12, 0.0, 1.0);
                 vec3 riverColor = mix(uShallowColor, uDeepColor, crossSection);
 
                 // Fresnel sky reflection
@@ -281,10 +289,10 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
                 finalColor += uSunColor * sunGlint;
 
                 // Bank foam wash on edges
-                float bankFoam = (1.0 - smoothstep(0.0, 0.20, crossSection)) * texture2D(uFoamMap, flowUv2).r * 0.14;
+                float bankFoam = (1.0 - smoothstep(0.0, 0.45, crossSection)) * texture2D(uFoamMap, flowUv2 * 3.0).a * 0.38;
                 finalColor = mix(finalColor, vec3(0.84, 0.92, 0.87), bankFoam);
 
-                float alpha = mix(0.55, 0.88, crossSection);
+                float alpha = mix(0.63, 0.91, crossSection);
                 gl_FragColor = vec4(finalColor * mix(0.21, 1.0, uDaylight), alpha);
                 #include <tonemapping_fragment>
                 #include <colorspace_fragment>
@@ -306,7 +314,7 @@ export function createStylizedPaddyMaterial(normalMap) {
         uniforms: {
             uTime: { value: 0.0 },
             uNormalMap: { value: normalMap },
-            uWaterColor: { value: new THREE.Color(0x568d9c) },
+            uWaterColor: { value: new THREE.Color(0x679f9b) },
             uMudColor: { value: new THREE.Color(0x5c4033) },   // Warm fertile mud
             uSkyColor: { value: new THREE.Color(0xbae6fd) },
             uDaylight: { value: 1 }
@@ -346,17 +354,17 @@ export function createStylizedPaddyMaterial(normalMap) {
                 vec2 rippleUv2 = vUv * 10.0 - vec2(0.015, 0.01) * uTime * 0.25;
                 vec3 n1 = texture2D(uNormalMap, rippleUv1).rgb * 2.0 - 1.0;
                 vec3 n2 = texture2D(uNormalMap, rippleUv2).rgb * 2.0 - 1.0;
-                vec3 perturbedNormal = normalize(vec3(0.0, 1.0, 0.0) + (n1 + n2) * 0.12);
+                vec3 perturbedNormal = normalize(vec3(0.0, 1.0, 0.0) + vec3(n1.r + n2.g, 0., n1.g + n2.r) * 0.12);
 
                 // Mirror-like anime sky reflection
                 float NdotV = max(0.0, dot(perturbedNormal, viewDir));
                 float fresnel = 0.03 + 0.97 * pow(1.0 - NdotV, 4.0);
 
                 // Looking straight down reveals mud bed, glancing angle reflects bright anime sky
-                vec3 bedColor = mix(uMudColor, uWaterColor, 0.45);
-                vec3 finalColor = mix(bedColor, uSkyColor, fresnel * 0.50);
+                vec3 bedColor = mix(uMudColor, uWaterColor, 0.66 + 0.12 * n1.g);
+                vec3 finalColor = mix(bedColor, uSkyColor, 0.06 + fresnel * 0.56);
 
-                gl_FragColor = vec4(finalColor * mix(0.21, 1.0, uDaylight), 0.55);
+                gl_FragColor = vec4(finalColor * mix(0.21, 1.0, uDaylight), 0.72);
                 #include <tonemapping_fragment>
                 #include <colorspace_fragment>
             }

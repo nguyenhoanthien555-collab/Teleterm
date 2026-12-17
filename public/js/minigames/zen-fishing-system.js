@@ -1,4 +1,4 @@
-import * as THREE from '/vendor/three/build/three.module.js';
+import * as THREE from 'three';
 
 /**
  * ZEN FISHING SYSTEM (MINIGAME CÂU CÁ THƯ GIÃN)
@@ -55,6 +55,7 @@ export class ZenFishingSystem {
                 linewidth: 1
             })
         );
+        this.lineMesh.frustumCulled = false;
         this.lineMesh.visible = false;
         this.group.add(this.lineMesh);
 
@@ -172,6 +173,7 @@ export class ZenFishingSystem {
      * Start Cast Action (Initiated by Left Click or Spacebar while holding bamboo_rod)
      */
     castLine(playerPos, playerHeading) {
+        if (!playerPos || ![playerPos.x, playerPos.y, playerPos.z, playerHeading].every(Number.isFinite)) return;
         if (this.state !== 'IDLE') {
             // If already in BITE window, click = ACTIVE REEL!
             if (this.state === 'BITE') {
@@ -208,9 +210,11 @@ export class ZenFishingSystem {
         this.bobberPos.set(targetX, this.targetWaterY, targetZ);
         const client = window.multiplayerClient;
         const bag = window.playerInventory;
+        const rodId = bag?.slots?.[bag.equippedSlot]?.id;
+        if (bag && !['item_bamboo_rod', 'item_golden_rod'].includes(rodId)) return;
         if (Number.isInteger(bag?.inventoryRevision)) {
             const operationId = client?.createInventoryOperationId();
-            if (!client?.isConnected || !client.sendFishCast(this.bobberPos, operationId, bag.slots[bag.equippedSlot]?.id)) {
+            if (!client?.isConnected || !client.sendFishCast(this.bobberPos, operationId, rodId)) {
                 this.onToast?.(isVi ? 'Đang kết nối lại. Hãy quăng cần sau.' : 'Reconnecting. Try casting again when connected.', 'info');
                 return;
             }
@@ -429,10 +433,12 @@ export class ZenFishingSystem {
      * Zero-GC Tick Loop Update
      */
     update(delta, playerPos = null, rodTipObject = null) {
-        if (rodTipObject && rodTipObject.getWorldPosition) {
+        if (this.state !== 'IDLE') {
+            if (!rodTipObject?.parent?.visible) {
+                this.cancelFishing();
+                return;
+            }
             rodTipObject.getWorldPosition(this.rodTipWorldPos);
-        } else if (playerPos) {
-            this.rodTipWorldPos.set(playerPos.x + 0.3, playerPos.y + 1.2, playerPos.z + 0.4);
         }
 
         // FSM Updates

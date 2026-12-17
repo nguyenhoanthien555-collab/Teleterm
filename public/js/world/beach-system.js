@@ -1,7 +1,9 @@
+import { instances, dressBank } from './shoreline.js';
+import { buildParkBench } from './hub-furniture.js?v=5';
 import { PIER } from './landmark-layout.js';
 import * as THREE from 'three';
 import { WaterTextureGenerator } from './water-texture-generator.js?v=37';
-import { createStylizedOceanMaterial } from './ocean-shader.js?v=39';
+import { createStylizedOceanMaterial } from './ocean-shader.js?v=40';
 
 /**
  * BEACH & COASTAL SYSTEM — AZURE OCEAN, SHORELINE & WOODEN PIER
@@ -30,6 +32,7 @@ export class BeachSystem {
         this.buildOceanWater(beachGroup);
         this.buildWoodenPier(beachGroup, PIER.x, PIER.start, PIER.length);
         this.buildBeachProps(beachGroup);
+        this.buildHeadlands(beachGroup);
         this.buildDunePlants(beachGroup);
 
         // Permanent props and shader-animated water use static transforms.
@@ -45,8 +48,17 @@ export class BeachSystem {
 
     buildOceanWater(group) {
         // Expansive coastal ocean covering the entire southern horizon (z: 70 to 330, x: -250 to 250)
-        const oceanGeo = new THREE.PlaneGeometry(500, 260, 192, 96);
+        const oceanGeo = new THREE.PlaneGeometry(500, 260, 120, 56);
         oceanGeo.rotateX(-Math.PI / 2);
+        // Concentrate wave vertices around the walkable beach and the pier.
+        // Beyond the headlands only the silhouette of the swell is visible.
+        const grid = oceanGeo.attributes.position;
+        for (let i = 0; i < grid.count; i++) {
+            const x = grid.getX(i) / 250;
+            const depth = (grid.getZ(i) + 130) / 260;
+            grid.setX(i, 250 * x * (.46 + .54 * x * x));
+            grid.setZ(i, 260 * depth * (.42 + .58 * depth) - 130);
+        }
 
         // Expand bounding box on Y to prevent accidental camera frustum culling per Argon directive
         oceanGeo.computeBoundingBox();
@@ -68,6 +80,34 @@ export class BeachSystem {
         this.oceanMesh.renderOrder = 10; // Gemini 4 Argon: render after ground and pier for clean alpha-blending
         this.oceanMesh.receiveShadow = true;
         group.add(this.oceanMesh);
+    }
+
+    buildHeadlands(group) {
+        const islands = [], pines = [];
+        // Keep the central horizon open from the fishing bench.
+        for (const [x, z, width, height] of [[-34, 134, 16, 8], [-15, 129, 8, 3.8],
+            [31, 142, 10, 5], [51, 148, 18, 12], [87, 126, 11, 6], [-79, 130, 28, 10]]) {
+            for (let i = -3; i <= 3; i++) {
+                const px = x + width * i * 0.35;
+                const pz = z + Math.sin(i * 2.53) * 2;
+                const h = height * (1 - Math.abs(i) * 0.24) * (1 + Math.sin(i * 4.2) * 0.2);
+                islands.push([px, -1, pz, width * 0.53, h + 1, width * 0.44, 0x586766, i * 0.15]);
+                islands.push([px, h * 0.59, pz, width * 0.43, h * 0.46, width * 0.41, i % 2 ? 0x426e62 : 0x527769, i * 0.15]);
+                for (let j = -1; j <= 1; j++) {
+                    pines.push([px + j * 0.94, h, pz, 0.86, 3.1 + Math.sin(i + j), 0.85, 0x315550]);
+                }
+            }
+        }
+        instances(group, 'CoastalIslets', new THREE.DodecahedronGeometry(1, 0), islands);
+        instances(group, 'IslandCypress', new THREE.ConeGeometry(1, 1, 6), pines);
+        const outcrops = [];
+        for (let i = 0; i < 57; i++) {
+            const x = -49 + i * 2;
+            if (Math.abs(x - PIER.x) < 3.5) continue;
+            const z = 75 + Math.cos(i * 2.1) * 1.45;
+            outcrops.push([x, this.terrainSystem.getTerrainHeight(x, z), z, 0.21 + 0.10 * Math.cos(i)]);
+        }
+        dressBank(group, outcrops, 'ShoreGravel');
     }
 
     buildWoodenPier(group, startX, startZ, pierLength) {
@@ -94,7 +134,7 @@ export class BeachSystem {
         grainTexture.colorSpace = THREE.SRGBColorSpace;
         grainTexture.anisotropy = 4;
         const woodMat = new THREE.MeshStandardMaterial({
-            color: 0x886447,
+            color: 0xaa7d53,
             map: grainTexture,
             roughness: 0.88,
             metalness: 0.02
@@ -151,25 +191,33 @@ export class BeachSystem {
         const benchGroup = new THREE.Group();
         benchGroup.position.set(0, PIER.top, tee.position.z);
 
-        for (let i = 0; i < 3; i++) {
-            const plank = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.04, 0.12), dockBenchMat);
-            plank.position.set(0, 0.44, -0.12 + i * 0.14);
-            plank.castShadow = false;
-            benchGroup.add(plank);
-        }
-        for (let i = 0; i < 2; i++) {
-            const bPlank = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.04), dockBenchMat);
-            bPlank.position.set(0, 0.65 + i * 0.16, -0.22);
-            bPlank.castShadow = false;
-            benchGroup.add(bPlank);
-        }
-        [-0.6, 0.6].forEach(lx => {
-            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.4), dockIronMat);
-            leg.position.set(lx, 0.22, 0);
-            benchGroup.add(leg);
-        });
+        buildParkBench(benchGroup, { oak: dockBenchMat, frame: dockIronMat });
         pier.add(benchGroup);
 
+        // Rope wraps and lanterns sit over the existing posts, outside the center lane.
+        const wraps = [], lamps = [], shades = [];
+        for (const side of [-1, 1]) {
+            const x = side * pilingOffset;
+            for (let i = 0; i < pilingPairs; i++) {
+                const z = (i / (pilingPairs - 1) - 0.5) * (pierLength - 2);
+                for (let j = 0; j < 3; j++) {
+                    wraps.push([x, 0.285 + j * 0.044, z, 0.155, 0.04, 0.155, j === 1 ? 0xb38558 : 0xe2c08a]);
+                }
+                if (i !== 0 && i !== 3 && i !== 6) continue;
+                shades.push([x, 0.72, z, 0.12, 0.62, 0.12, 0x654129]);
+                shades.push([x, 1.05, z, 0.35, 0.07, 0.35, 0x48362b]);
+                shades.push([x, 1.48, z, 0.43, 0.10, 0.43, 0x344546]);
+                shades.push([x, 1.56, z, 0.25, 0.07, 0.25, 0x344546]);
+                lamps.push([x, 1.25, z, 0.26, 0.36, 0.26, 0xffdf95]);
+                for (const dx of [-0.14, 0.14]) {
+                    for (const dz of [-0.14, 0.14]) shades.push([x + dx, 1.25, z + dz, 0.028, 0.37, 0.028, 0x563727]);
+                }
+            }
+        }
+        instances(pier, 'MooringRope', new THREE.CylinderGeometry(1, 1, 1, 10), wraps);
+        instances(pier, 'PierLampTimber', new THREE.BoxGeometry(), shades);
+        instances(pier, 'PierLampPaper', new THREE.BoxGeometry(), lamps,
+            new THREE.MeshStandardMaterial({ emissive: 0xfd9738, emissiveIntensity: 0.83 }));
         group.add(pier);
     }
 
@@ -232,23 +280,7 @@ export class BeachSystem {
         const shoreBench = new THREE.Group();
         shoreBench.position.set(22, this.terrainSystem.getTerrainHeight(22, 56), 56);
 
-        for (let i = 0; i < 3; i++) {
-            const plank = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.04, 0.12), benchMat);
-            plank.position.set(0, 0.44, -0.12 + i * 0.14);
-            plank.castShadow = false;
-            shoreBench.add(plank);
-        }
-        for (let i = 0; i < 2; i++) {
-            const bPlank = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.04), benchMat);
-            bPlank.position.set(0, 0.65 + i * 0.16, -0.22);
-            bPlank.castShadow = false;
-            shoreBench.add(bPlank);
-        }
-        [-0.6, 0.6].forEach(lx => {
-            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.4), benchIronMat);
-            leg.position.set(lx, 0.22, 0);
-            shoreBench.add(leg);
-        });
+        buildParkBench(shoreBench, { oak: benchMat, frame: benchIronMat });
         group.add(shoreBench);
     }
 

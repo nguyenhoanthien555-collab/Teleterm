@@ -104,11 +104,7 @@ class MmoChatClient {
                 });
             }
 
-            // Mobile viewport optimization: start closed so 3D world, character & interactions are not obscured
-            const isMobile = window.innerWidth <= 768 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-            if (isMobile) {
-                this.closeChat();
-            }
+            this.closeChat();
         });
     }
 

@@ -56,6 +56,11 @@ class AvatarCustomizer {
             }
 
             if (this.btnClose && this.modal) {
+                window.addEventListener('keydown', (event) => {
+                    if (event.key !== 'Escape' || this.modal.classList.contains('hidden')) return;
+                    event.preventDefault();
+                    this.btnClose.click();
+                });
                 this.btnClose.addEventListener('click', () => {
                     this.modal.classList.add('hidden');
                 });

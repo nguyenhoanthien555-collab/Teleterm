@@ -1,6 +1,6 @@
 import * as THREE from '/vendor/three/build/three.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { isInKoiClearing, obstructsOverlook } from './landmark-layout.js';
+import { COTTAGES, GALLERY, isInKoiClearing, obstructsOverlook } from './landmark-layout.js';
 
 /**
  * TREE SYSTEM (RỪNG HOA ANH ĐÀO THÔN QUÊ - SAKURA GROVE)
@@ -76,7 +76,7 @@ export class TreeSystem {
 
         // Rich Japanese Mountain Evergreen / Cedar Material (Sugi & Hinoki)
         const cedarMat = new THREE.MeshStandardMaterial({
-            color: 0x3d6451,
+            color: 0x56805e,
             roughness: 0.78,
             metalness: 0.02,
             emissive: 0x0f291e,
@@ -168,6 +168,8 @@ export class TreeSystem {
         for (const tree of treePlacements) {
             const { x, z, s: scale, rot, mat } = tree;
             if (path?.distanceToEdge(x, z) < 0.62 * scale || obstructsOverlook(x, z, 2.9 * scale) || isInKoiClearing(x, z)) continue;
+            if (COTTAGES.some(h => x > h.minX - 1 && x < h.maxX + 1 && z > h.minZ - 1 && z < h.maxZ + 1)) continue;
+            if (Math.hypot(x - GALLERY.x, z - GALLERY.z) < GALLERY.width * .75) continue;
             const y = this.terrainSystem.getTerrainHeight(x, z);
             const position = new THREE.Vector3(x, y, z);
             this.trees.push({ position, scale, rotation: rot, type: mat === cedarMat ? 'cedar' : 'sakura' });
@@ -187,12 +189,15 @@ export class TreeSystem {
             mesh.userData.mustCastShadow = true;
             for (const [i, tree] of trees.entries()) {
                 dummy.position.copy(tree.position);
-                dummy.rotation.y = tree.rot;
-                dummy.scale.setScalar(tree.scale);
+                const variation = Math.sin(tree.position.x * 7.31 + tree.position.z * 2.41);
+                dummy.rotation.y = tree.rot + variation * 2.6;
+                const width = tree.mat === cedarMat ? .76 : .92;
+                dummy.scale.set(width * (1.02 + .11*variation), 1.02 + .09*variation, width * (1 - .1*variation));
+                dummy.scale.multiplyScalar(tree.scale);
                 dummy.updateMatrix();
                 mesh.setMatrixAt(i, dummy.matrix);
-                const variation = Math.sin(tree.position.x * 7.31 + tree.position.z * 2.41);
-                tint.setScalar(0.93 + variation * 0.07);
+                if (material === blossomMat) tint.setRGB(1.12, 1 + .18 * variation, .97 + .09 * variation);
+                else tint.setRGB(1 + .21*variation, .98 + .16*variation, 1 - .11*variation);
                 mesh.setColorAt(i, tint);
             }
             mesh.instanceMatrix.needsUpdate = true;
@@ -250,77 +255,57 @@ export class TreeSystem {
             group.add(rMesh);
         }
 
-        // Elegant Scaffold Branches reaching upwards into the floral cloud clusters
-        const branches = [
-            { angle: 0.3,   h: 4.2, len: 1.8, pitch: 0.38 },
-            { angle: 2.2,   h: 4.5, len: 1.7, pitch: 0.35 },
-            { angle: -1.8,  h: 4.7, len: 1.8, pitch: 0.36 },
-            { angle: 1.2,   h: 4.8, len: 1.6, pitch: 0.32 }
-        ];
-
-        branches.forEach(b => {
-            const bMesh = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.09 * scale, 0.16 * scale, b.len * scale, 6),
-                trunkMat
-            );
-            const bx = Math.cos(b.angle) * (0.8 * scale);
-            const bz = Math.sin(b.angle) * (0.8 * scale);
-            bMesh.position.set(bx, b.h * scale, bz);
-            bMesh.rotation.y = b.angle;
-            bMesh.rotation.z = b.pitch;
-            bMesh.castShadow = true;
-            group.add(bMesh);
-        });
-
-        // Elevated Tiered Cloud-like Blossom Cushions (Broad umbrella canopy casting wide, lush shade)
-        const clusters = [
-            // Broad Core Canopy (Spanning radius 2.9m for wide ground shade)
-            { x: 0.0,  y: 5.8, z: 0.0,  r: 2.90 },
-            // High Central Crest
-            { x: 0.1,  y: 6.7, z: 0.1,  r: 2.20 },
-            // Left Upper Cloud Mass
-            { x: -1.8, y: 5.6, z: 0.6,  r: 2.35 },
-            // Right Upper Cloud Mass
-            { x: 1.9,  y: 5.5, z: -0.5, r: 2.40 },
-            // Back Canopy Cloud
-            { x: 0.3,  y: 5.7, z: -1.8, r: 2.30 },
-            // Forward Canopy Cloud
-            { x: -0.4, y: 5.5, z: 1.7,  r: 2.25 },
-            // Outreaching Lateral Cushions
-            { x: 2.2,  y: 4.8, z: 1.0,  r: 1.85 },
-            { x: -2.1, y: 4.9, z: -1.1, r: 1.80 }
-        ];
-
-        clusters.forEach((c, idx) => {
-            const cGeo = new THREE.IcosahedronGeometry(c.r * scale, 2);
-            cGeo.scale(1.22, 0.72, 1.18);
-            const pos = cGeo.attributes.position;
-            const normals = cGeo.attributes.normal;
+        // Each branch grows out from the leaning trunk to the heart of a flower spray.
+        const up = new THREE.Vector3(0, 1, 0);
+        function branch(a, b, base, end) {
+            const axis = new THREE.Vector3().subVectors(b, a);
+            const mesh = new THREE.Mesh(new THREE.CylinderGeometry(end, base, axis.length(), 6), trunkMat);
+            mesh.quaternion.setFromUnitVectors(up, axis.normalize());
+            mesh.position.lerpVectors(a, b, 0.5);
+            group.add(mesh);
+        }
+        // Small interlocking, flattened crowns leave windows of sky between the outer boughs.
+        // All share one merged draw per spatial cell. Smooth normals keep the low-poly tiers soft.
+        const spray = (x, y, z, radius, depth, seed) => {
+            const geo = new THREE.IcosahedronGeometry(1, radius > 1.18 ? 1 : 0);
+            const pos = geo.attributes.position;
+            const normals = geo.attributes.normal;
             const colors = new Float32Array(pos.count * 3);
-            for (let p = 0; p < pos.count; p++) {
-                const vx = pos.getX(p);
-                const vy = pos.getY(p);
-                const vz = pos.getZ(p);
-                const n = 1.0 + Math.sin(vx * 2.4 + vy * 3.2) * 0.064 + Math.cos(vz * 2.1) * 0.055;
-                pos.setXYZ(p, vx * n, vy * (0.94 + Math.sin(vx * 3.1) * 0.045), vz * n);
-                const x = vx / (1.22 * 1.22);
-                const y = vy / (0.72 * 0.72);
-                const z = vz / (1.18 * 1.18);
-                const length = Math.hypot(x, y, z);
-                normals.setXYZ(p, x / length, y / length, z / length);
-                const crown = THREE.MathUtils.clamp(0.5 + vy / (1.44 * c.r * scale), 0, 1);
-                const light = 0.63 + crown * 0.37 + Math.sin(idx * 1.17) * 0.054;
-                colors.set([light, light * (0.91 + 0.09 * crown), light * (1.04 - 0.04 * crown)], p * 3);
+            for (let i = 0; i < pos.count; i++) {
+                const u = pos.getX(i), v = pos.getY(i), w = pos.getZ(i);
+                const ripple = Math.sin(3.6*u + 2.3*w + seed) * .095 + Math.sin(w*4 - v*2.4) * .048;
+                pos.setXYZ(i, u * radius * (1 + ripple), (v + ripple) * depth, w * radius * (.93 - ripple));
+                const normal = new THREE.Vector3(u, v * 1.1 + .38, w).normalize();
+                normals.setXYZ(i, normal.x, normal.y, normal.z);
+                const sun = .79 + v * .22 + .12 * Math.sin(seed * 1.23) + ripple;
+                colors.set([sun * (1 + .1*v), sun * (.89 + .11*v), sun * (1 - .14*v)], i * 3);
             }
-            cGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-            const cMesh = new THREE.Mesh(cGeo, blossomMat);
-            cMesh.position.set(c.x * scale, c.y * scale, c.z * scale);
-            cMesh.rotation.set(idx * 0.4, idx * 0.8, 0);
-            cMesh.castShadow = true;
-            cMesh.receiveShadow = true;
-            group.add(cMesh);
-        });
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            const mesh = new THREE.Mesh(geo, blossomMat);
+            mesh.position.set(x, y, z).multiplyScalar(scale);
+            mesh.rotation.y = seed * .73;
+            mesh.scale.setScalar(scale);
+            group.add(mesh);
+        };
+        spray(.3, 6.42, 0, 1.97, 1.12, 1);
+        for (let i = 0; i < 8; i++) {
+            const a = i * 2.4;
+            const cos = Math.cos(a), sin = Math.sin(a);
+            const reach = 1.94 + .44 * Math.cos(i * 1.72);
+            const height = 4.92 + .29 * i + .14 * Math.sin(i * 4);
+            const trunkPoint = new THREE.Vector3(.17, 2.67 + i*.31, 0).multiplyScalar(scale);
+            const elbow = new THREE.Vector3(.18 + .56 * reach*cos, height - 1.14, .56*reach*sin).multiplyScalar(scale);
+            const tip = new THREE.Vector3(reach*cos, height, reach*sin).multiplyScalar(scale);
+            branch(trunkPoint, elbow, .16*scale, .11*scale);
+            branch(elbow, tip, .12*scale, .044*scale);
+            spray(reach*cos, height, reach*sin, 1.68, .91, i+2);
+            for (let j = 0; j < 3; j++) {
+                const theta = a + (j-1)*.34;
+                const outer = reach + 1.24;
+                spray(outer*Math.cos(theta), height - .28 + .25 * Math.sin(i+j*2), outer*Math.sin(theta),
+                    .74 + .16*Math.sin(i+j), .49, i*5+j);
+            }
+        }
 
         return group;
     }

@@ -1,5 +1,5 @@
 import { HUB_DESKS, HUB_DESK, HUB_STOOLS, HUB_BAR, HUB_KIOSK, HUB_LOUNGE, CHERRY_GROVE_BENCH, hubPosition } from '../world/hub-layout.js';
-import { ALPINE_OVERLOOK, MAPLE_PONDSIDE } from '../world/landmark-layout.js';
+import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, PIER } from '../world/landmark-layout.js';
 
 /**
  * INTERACTION FRAMEWORK & ANCHOR REGISTRY
@@ -172,10 +172,10 @@ export class InteractionManager {
             capacity: 2,
             labelKey: 'anchor_pier_bench',
             label: 'Enjoy ocean breeze at pierhead',
-            position: { x: 10.5, y: 0.19, z: 98.0 },
+            position: { x: PIER.x, y: PIER.top, z: PIER.start + PIER.length - PIER.headLength / 2 },
             rotationY: 0.0,
             interactionRadius: 2.0,
-            sitHeightOffset: 0.44,
+            sitHeightOffset: 0.46,
             defaultAnim: 'SitLookingAtView',
             allowedAnims: ['SitLookingAtView', 'SitVibing', 'SitRelaxed'],
             exitOffset: { x: 0, z: -0.8 }
@@ -192,7 +192,7 @@ export class InteractionManager {
             position: { x: 22.0, y: 0.0, z: 56.0 },
             rotationY: 0.0,
             interactionRadius: 2.2,
-            sitHeightOffset: 0.44,
+            sitHeightOffset: 0.46,
             defaultAnim: 'SitLookingAtView',
             allowedAnims: ['SitLookingAtView', 'SitVibing', 'SitRelaxed'],
             exitOffset: { x: 0, z: -0.8 }
@@ -414,7 +414,7 @@ export class InteractionManager {
             if (anchor.category === 'bench' || anchor.category === 'stool' || (anchor.type === 'seat' && !anchor.category?.includes('desk') && anchor.category !== 'cafe_stool')) {
                 const groundY = this.terrainSystem.getTerrainHeight(anchor.position.x, anchor.position.z);
                 if (anchor.id === 'beach_pier_bench') {
-                    anchor.position.y = Math.max(0.19, groundY);
+                    anchor.position.y = PIER.top;
                 } else {
                     anchor.position.y = groundY;
                 }

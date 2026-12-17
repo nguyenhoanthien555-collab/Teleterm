@@ -182,6 +182,19 @@ export function obstructsOverlook(x, z, footprint) {
 }
 export const ZEN_SANCTUARY = { x: 36, z: -24.5, radius: 15 };
 export const VILLAGE_COURT = { x: 0.9, z: -21.8, width: 8.4, depth: 7.2, surfaceLift: 0.04 };
+export const GALLERY = { x: 11.6, z: -6.65, yaw: -.50, width: 3.4, depth: .8 };
+// Facades face the square, the workshop terrace and the west irrigation lane.
+// Collision, grass exclusion and foundations share the same footprint.
+export const COTTAGES = [
+    { x: -5.9, z: -28.3, yaw: 0, width: 5.5, depth: 4.2, cloth: 0x245968 },
+    { x: 6.5, z: -28.7, yaw: 0, width: 6.4, depth: 4.6, cloth: 0xa5402b },
+    { x: 34.7, z: -9.7, yaw: -Math.PI / 2, width: 6.2, depth: 4.8, cloth: 0x32605a },
+    { x: -42.4, z: 10.1, yaw: Math.PI / 2, width: 5.1, depth: 4.4, cloth: 0x96552b }
+].map(h => {
+    const dx = (h.yaw ? h.depth : h.width) / 2;
+    const dz = (h.yaw ? h.width : h.depth) / 2;
+    return { ...h, minX: h.x - dx, maxX: h.x + dx, minZ: h.z - dz, maxZ: h.z + dz };
+});
 export const RIVER_BRIDGE = { x: 4, z: 27.91, span: 14.2, width: 3.6, baseY: 0.24, rise: 0.68, railInset: 0.12 };
 
 export function isInVillageCourt(x, z, inset = 0) {

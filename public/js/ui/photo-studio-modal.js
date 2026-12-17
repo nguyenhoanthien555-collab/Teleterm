@@ -343,6 +343,13 @@ export class PhotoStudioModal {
     }
 
     open() {
+        if (this.isOpen) return;
+        const clock = window.dayNightCycleSystem;
+        this.previousHour = clock?.isLocked ? clock.lockedHour : null;
+        const slider = document.getElementById('studio-time-slider');
+        const label = document.getElementById('studio-time-label');
+        if (slider && clock) slider.value = clock.time;
+        if (label && clock) label.textContent = clock.getTimeString();
         this.isOpen = true;
         document.getElementById('photo-studio-modal')?.classList.remove('hidden');
         const ret = this.world?.retargeter || this.world?.playerRetargeter;
@@ -352,6 +359,7 @@ export class PhotoStudioModal {
     }
 
     close() {
+        if (!this.isOpen) return;
         this.isOpen = false;
         document.getElementById('photo-studio-modal')?.classList.add('hidden');
         document.getElementById('studio-gallery-drawer')?.classList.add('hidden');
@@ -359,7 +367,8 @@ export class PhotoStudioModal {
             this.canvas.style.filter = 'none';
         }
         if (window.dayNightCycleSystem) {
-            window.dayNightCycleSystem.unlock();
+            if (this.previousHour == null) window.dayNightCycleSystem.unlock();
+            else window.dayNightCycleSystem.lockTime(this.previousHour);
         }
     }
 

@@ -4,13 +4,13 @@
  * Xterm.js ConPTY, Codex AI, Interactive Antigravity Web Chat, and Accounts/Quota Switcher.
  */
 
-import { OpenWorld3D } from './js/open-world-3d.js?v=64';
+import { OpenWorld3D } from './js/open-world-3d.js?v=65';
 import { NpcDialogueSystem } from './js/npc-dialogue-system.js';
 import { HudWidgets } from './js/hud-widgets.js?v=2';
 import { AutoUpdater } from './js/auto-updater.js';
-import { GraphicsSettingsManager } from './js/ui/graphics-settings-manager.js';
+import { GraphicsSettingsManager } from './js/ui/graphics-settings-manager.js?v=2';
 import { universalSettingsModal } from './js/ui/universal-settings-modal.js';
-import { i18n } from './js/i18n.js?v=7';
+import { i18n } from './js/i18n.js?v=8';
 import { platformAdapter } from './js/platform/teleterm-platform.js';
 import { DesktopLauncher } from './js/launcher/desktop-launcher.js';
 import { themeManager } from './js/ui/theme-manager.js';
@@ -882,8 +882,12 @@ class TeleTermApp {
             const topRam = document.getElementById('top-ram-chip');
             const topLvl = document.getElementById('hud-player-level');
 
-            if (cpuEl && topCpu) cpuEl.textContent = topCpu.textContent;
-            if (ramEl && topRam) ramEl.textContent = topRam.textContent;
+            for (const [value, source] of [[cpuEl, topCpu], [ramEl, topRam]]) {
+                if (!value) continue;
+                const reading = source?.textContent.trim() || '';
+                value.closest('.mob-tele-card').hidden = !/\d/.test(reading);
+                value.textContent = reading;
+            }
             if (lvlEl && topLvl) lvlEl.textContent = topLvl.textContent;
             if (modeEl) {
                 modeEl.textContent = this.isExploreMode 
@@ -1014,8 +1018,7 @@ class TeleTermApp {
                     break;
                 }
                 case 'toggle-mmo-chat': {
-                    const chat = document.getElementById('mmo-chat-container');
-                    if (chat) chat.classList.toggle('chat-closed');
+                    window.mmoChat?.toggleChat();
                     break;
                 }
                 case 'toggle-orientation': {

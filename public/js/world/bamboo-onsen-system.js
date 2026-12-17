@@ -1,3 +1,4 @@
+import { poolBank, poolMaterial, updatePool } from './shoreline.js';
 import * as THREE from '/vendor/three/build/three.module.js';
 import { ONSEN_BRIDGE, ONSEN_POOL, getOnsenBridgeFloor } from './landmark-layout.js';
 
@@ -88,49 +89,7 @@ export class BambooOnsenSystem {
      * Zero new shadow casters (castShadow = false, receiveShadow = true)
      */
     buildStoneEmbankment() {
-        const stoneCount = 36;
-        const stoneGeo = new THREE.DodecahedronGeometry(0.55, 1);
-        const stoneMat = new THREE.MeshStandardMaterial({
-            color: 0x334155, // Basalt river rock
-            roughness: 0.88,
-            metalness: 0.08
-        });
-
-        const instancedStones = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneCount);
-        instancedStones.name = 'OnsenBasaltStones';
-        instancedStones.castShadow = false;
-        instancedStones.receiveShadow = true;
-
-        const dummy = new THREE.Object3D();
-        let index = 0;
-        for (let i = 0; i < stoneCount; i++) {
-            const angle = (i / stoneCount) * Math.PI * 2;
-            if (Math.sin(angle) > 0.965 || Math.cos(angle) > 0.98) continue;
-            const rx = this.radiusX + Math.sin(angle * 3.5) * 0.35;
-            const rz = this.radiusZ + Math.cos(angle * 2.5) * 0.28;
-
-            const px = this.center.x + Math.cos(angle) * rx;
-            const pz = this.center.z + Math.sin(angle) * rz;
-            const py = this.terrain.getTerrainHeight(px, pz) + 0.13 + Math.sin(angle * 4.0) * 0.06;
-
-            dummy.position.set(px, py, pz);
-            dummy.scale.set(
-                0.75 + (Math.sin(i * 1.7) * 0.35 + 0.35),
-                0.65 + (Math.cos(i * 2.1) * 0.25 + 0.25),
-                0.75 + (Math.sin(i * 3.3) * 0.35 + 0.35)
-            );
-            dummy.rotation.set(
-                Math.sin(i) * 0.4,
-                angle + Math.cos(i) * 0.5,
-                Math.cos(i * 1.5) * 0.3
-            );
-            dummy.updateMatrix();
-            instancedStones.setMatrixAt(index++, dummy.matrix);
-        }
-
-        instancedStones.count = index;
-        instancedStones.instanceMatrix.needsUpdate = true;
-        this.group.add(instancedStones);
+        poolBank(this, true);
     }
 
     /**
@@ -142,15 +101,7 @@ export class BambooOnsenSystem {
         waterGeo.scale(1.0, 1.0, this.radiusZ / this.radiusX);
 
         // Water Material: Soft turquoise mineral thermal spring
-        const waterMat = new THREE.MeshStandardMaterial({
-            color: 0x14b8a6,      // Teal-500 mineral water
-            emissive: 0x042f2e,   // Subtle warm inner glow
-            roughness: 0.12,
-            metalness: 0.18,
-            transparent: true,
-            opacity: 0.88,
-            depthWrite: false
-        });
+        const waterMat = poolMaterial(true);
 
         this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
         this.waterMesh.name = 'OnsenMineralWater';
@@ -200,9 +151,9 @@ export class BambooOnsenSystem {
         const steamTex = new THREE.CanvasTexture(canvas);
         const steamMat = new THREE.PointsMaterial({
             map: steamTex,
-            size: 1.18,
+            size: 2.25,
             transparent: true,
-            opacity: 0.45,
+            opacity: 0.19,
             depthWrite: false,
             blending: THREE.NormalBlending
         });
@@ -491,14 +442,7 @@ export class BambooOnsenSystem {
         this.elapsedTime += delta;
         const time = this.elapsedTime;
 
-        // 1. Water Surface Sine Pulse
-        if (this.waterMesh) {
-            const waterMat = this.waterMesh.material;
-            if (waterMat.emissive) {
-                const pulse = 0.08 + Math.sin(time * 1.8) * 0.03;
-                waterMat.emissive.setRGB(0.02 * pulse, 0.12 * pulse, 0.18 * pulse);
-            }
-        }
+        if (this.waterMesh) updatePool(this.waterMesh, time, timeOfDay);
 
         // 2. Zero-GC Steam Particles Update (Pre-allocated scalar operations)
         if (this.steamParticles && this.steamPositions) {
@@ -515,7 +459,7 @@ export class BambooOnsenSystem {
                 // Drift upwards
                 positions[idx + 1] += 0.42 * delta;
                 // Subtle gentle horizontal sway
-                positions[idx] += Math.sin(time * 1.5 + i * 0.7) * 0.015 * delta;
+                positions[idx] += Math.sin(time * 1.5 + i * 0.7) * 0.17 * delta;
                 positions[idx + 2] += Math.cos(time * 1.2 + i * 0.9) * 0.012 * delta;
 
                 // Recycle particle smoothly back to pool surface

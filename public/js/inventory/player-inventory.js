@@ -208,10 +208,10 @@ export const GRIP_PROFILES = {
     tool: {
         id: 'tool',
         gripSocket: 'RightHand',
-        localPosition: [-0.038, -0.014, 0.002],
-        localRotation: [0.12, 0.15, -Math.PI / 2 + 0.1],
+        localPosition: [-0.055, -0.022, 0.002],
+        localRotation: [1.22, -0.10, -0.15],
         localScale: [1, 1, 1],
-        palmOffset: [-0.038, -0.014, 0.002],
+        palmOffset: [-0.055, -0.022, 0.002],
         fingerCurl: {
             thumb: [
                 { x: 0.30, y: 0.35, z: 0.25 },
@@ -243,10 +243,10 @@ export const GRIP_PROFILES = {
     fishing_rod: {
         id: 'fishing_rod',
         gripSocket: 'RightHand',
-        localPosition: [-0.028, -0.015, 0.048],
-        localRotation: [0.38, 0.22, -Math.PI / 4],
+        localPosition: [-0.054, -0.021, 0.002],
+        localRotation: [0, 0, 0],
         localScale: [1, 1, 1],
-        palmOffset: [-0.028, -0.015, 0.048],
+        palmOffset: [-0.054, -0.021, 0.002],
         fingerCurl: {
             thumb: [
                 { x: 0.25, y: 0.30, z: 0.25 },
@@ -421,8 +421,8 @@ export const ITEM_REGISTRY = {
         icon: 'flame',
         type: 'consumable',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         useAnimation: 'DrinkCan',
         useSound: 'drink_soft',
         model: 'grilled_fish'
@@ -434,8 +434,8 @@ export const ITEM_REGISTRY = {
         icon: 'flame',
         type: 'consumable',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         useAnimation: 'DrinkCan',
         useSound: 'drink_soft',
         model: 'burnt_fish'
@@ -447,8 +447,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 30
     },
     async_salmon: {
@@ -458,8 +458,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 45
     },
     memory_leak_eel: {
@@ -469,8 +469,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 65
     },
     deadlock_crab: {
@@ -480,8 +480,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 60
     },
     stackoverflow_bass: {
@@ -491,8 +491,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 75
     },
     docker_whale_fry: {
@@ -502,8 +502,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 160
     },
     fish_koi: {
@@ -513,8 +513,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 50
     },
     fish_salmon: {
@@ -524,8 +524,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 45
     },
     fish_bass: {
@@ -535,8 +535,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 40
     },
     fish_ayu: {
@@ -546,8 +546,8 @@ export const ITEM_REGISTRY = {
         icon: 'fish',
         type: 'raw_fish',
         holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
+        handPose: 'tool',
+        gripProfile: 'tool',
         value: 30
     }
 };

@@ -1,3 +1,4 @@
+import { dressBank } from './shoreline.js';
 import * as THREE from 'three';
 import { batchFurniture } from './hub-furniture.js?v=3';
 import { RIVER_BRIDGE, RIVER_STONES, RIVER_WATER_Y, riverBridgeHeight, riverCenterZ } from './landmark-layout.js';
@@ -27,7 +28,6 @@ export class RiverSystem {
         // 1. Single Continuous Meandering River Water Surface Ribbon (Zero seam bands, zero z-fighting)
         const riverWidth = 13.2;
         const riverLength = 200.0;
-        const riverZ = 27.0;
         const riverY = RIVER_WATER_Y;
         const segX = 136;
         const segZ = 8;
@@ -63,7 +63,7 @@ export class RiverSystem {
         this.buildSteppingStones(riverGroup);
 
         // 5. River Reeds & Bank Boulders
-        this.buildRiverDetails(riverGroup, riverZ);
+        this.buildRiverDetails(riverGroup);
 
         // 120 FPS Static Matrix Freezing
         riverGroup.traverse(child => {
@@ -225,24 +225,17 @@ export class RiverSystem {
         }
     }
 
-    buildRiverDetails(group, riverZ) {
-        // Natural Smooth River Boulders
-        const boulderMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
-        const boulderCoords = [
-            { x: -8.0, z: riverZ - 2.5 },
-            { x: -5.0, z: riverZ + 3.0 },
-            { x: 12.0, z: riverZ - 1.8 },
-            { x: 18.0, z: riverZ + 2.2 },
-            { x: 26.0, z: riverZ - 2.0 }
-        ];
-
-        boulderCoords.forEach(c => {
-            const geo = new THREE.DodecahedronGeometry(0.55 + Math.random() * 0.35, 1);
-            const b = new THREE.Mesh(geo, boulderMat);
-            b.position.set(c.x, -0.18, c.z);
-            b.scale.set(1.2, 0.65, 1.0);
-            b.castShadow = false;
-            group.add(b);
-        });
+    buildRiverDetails(group) {
+        const points = [];
+        for (const side of [-1, 1]) {
+            for (let i = 0; i < 53; i++) {
+                const x = -58 + i * 2.27 + Math.sin(i * 2.5 + side);
+                if (Math.abs(x - RIVER_BRIDGE.x) < 2.85 || Math.abs(x + 16) < 2.1) continue;
+                const z = riverCenterZ(x) + side * (5.8 + 0.64 * Math.cos(i * 1.75 + side));
+                const y = Math.max(RIVER_WATER_Y - 0.08, this.terrainSystem.getTerrainHeight(x, z));
+                points.push([x, y, z, 0.44 + 0.19 * Math.sin(i * 2.36)]);
+            }
+        }
+        dressBank(group, points, 'RiverGravel');
     }
 }

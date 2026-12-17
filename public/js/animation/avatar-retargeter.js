@@ -1,6 +1,7 @@
+import { aimRod, carryPose } from '../inventory/handheld-items.js';
 import * as THREE from 'three';
 import { HumanoidContract } from './humanoid-contract.js?v=36';
-import { AnimationLibrary } from './animation-library.js?v=44';
+import { AnimationLibrary } from './animation-library.js?v=45';
 import { GRIP_PROFILES } from '../inventory/player-inventory.js?v=27';
 import { AvatarFaceRig } from './avatar-face-rig.js?v=40';
 import { SecondaryMotionSolver } from './secondary-motion.js?v=2';
@@ -205,7 +206,7 @@ export class AvatarRetargeter {
     }
 
     setHandPose(poseName) {
-        this.currentHandPose = poseName || 'empty_hand';
+        this.currentHandPose = GRIP_PROFILES[poseName] ? poseName : 'empty_hand';
     }
 
     setJumpState(state, verticalVel = 0, squashFactor = 0) {
@@ -246,6 +247,8 @@ export class AvatarRetargeter {
 
     stopDrinkingHold() {
         if (this.drinkHoldState && this.drinkHoldState.state !== 'LOWERING') {
+            this.drinkHoldState.releaseHeight = Math.min(1, this.drinkHoldState.elapsed / this.drinkHoldState.raiseDuration);
+            if (this.drinkHoldState.sipped) this.drinkHoldState.releaseHeight = 1;
             this.drinkHoldState.state = 'LOWERING';
             this.drinkHoldState.elapsed = 0;
         }
@@ -436,8 +439,8 @@ export class AvatarRetargeter {
                 }
             } else if (dh.state === 'LOWERING') {
                 const p = Math.min(1.0, dh.elapsed / dh.lowerDuration);
-                raise = 1.0 - p;
-                tilt = (1.0 - p) * 0.7;
+                raise = (1.0 - p) * (dh.releaseHeight ?? 1);
+                tilt = raise * 0.7;
                 if (p >= 1.0) {
                     this.drinkHoldState = null;
                 }
@@ -470,6 +473,10 @@ export class AvatarRetargeter {
         }
         const isSeated = !isMoving && (!!this.seatConfig || (this.currentAnim && this.currentAnim.startsWith('Sit')));
         this.isSeated = isSeated;
+        if (this.heldMesh) {
+            this.setHandPose(carryPose(this));
+            this.heldMesh.visible = this.currentHandPose !== 'empty_hand';
+        }
 
         if (isSeated) {
             this.speedNorm = 0.0;
@@ -733,7 +740,7 @@ export class AvatarRetargeter {
             if (drinkTargets.RightLowerArm) targets.RightLowerArm = drinkTargets.RightLowerArm;
             if (drinkTargets.RightHand) targets.RightHand = drinkTargets.RightHand;
             if (drinkTargets.Head) targets.Head = drinkTargets.Head;
-        } else if (this.currentHandPose && this.currentHandPose !== 'empty_hand') {
+        } else if (this.currentHandPose !== 'empty_hand' && !['DrinkCan', 'Coffee', 'Reading'].includes(this.currentAnim)) {
             // Natural relaxed carry posture:
             // Upper arm rests comfortably down beside ribcage with gentle gait damping / breath
             const breathSway = Math.sin(this.time * 1.8) * 0.008;
@@ -742,8 +749,16 @@ export class AvatarRetargeter {
             // Forearm flexed comfortably forward and slightly inward at waist height (~65° bend)
             targets.RightLowerArm = { x: -0.18, y: 1.08 - carrySway * 0.25, z: -0.22 - breathSway };
             targets.RightHand = { x: 0.12, y: -0.18, z: 0.35 };
+            if (this.currentHandPose === 'fishing_rod') {
+                // Open the elbow outboard so the grip and reel clear the torso.
+                targets.RightUpperArm.z -= 0.16;
+                targets.RightLowerArm.y += 0.16;
+                targets.RightHand.z = 0.12;
+            } else if (lodOptions.clink) {
+                targets.RightLowerArm.y += 0.34 * lodOptions.clink;
+            }
             // Left arm relaxes naturally beside torso (eliminates the rigid A-pose)
-            if (this.currentAnim === 'Idle' || !targets.LeftUpperArm) {
+            if (!isMoving && (this.currentAnim === 'Idle' || !targets.LeftUpperArm)) {
                 targets.LeftUpperArm = { x: -0.08, y: 0.02, z: -1.28 - breathSway };
                 targets.LeftLowerArm = { x: -0.04, y: -0.15, z: 0.15 };
             }
@@ -908,6 +923,14 @@ export class AvatarRetargeter {
         }
         if (this.hologramTypingWeight > 0.01 && !drinkTargets && !this.holdingUmbrella) {
             this.alignHologramHands(rootObj);
+        }
+
+        if (this.heldMesh && this.currentHandPose === 'fishing_rod') {
+            const state = lodOptions.fishingState;
+            const pitch = state === 'CASTING' ? 0.76 : state === 'BITE' || state === 'REELING' ? 0.54 :
+                !state || state === 'IDLE' ? 0.38 + this.speedNorm * 0.18 : 0.17;
+            this.rodPitch = THREE.MathUtils.damp(this.rodPitch ?? pitch, pitch, 10, delta);
+            aimRod(this.heldMesh, rootObj, this.rodPitch);
         }
 
         // Apply secondary hair and skirt dynamics
@@ -1206,7 +1229,8 @@ export class AvatarRetargeter {
         const turnStride = Math.max(0.73, 1 - Math.abs(this.turnVelocity) * 0.055);
         const stride = Math.sqrt(weight) * (0.48 + walk * 0.52);
         // Keep the distance traversed in stance equal to the ankle sweep.
-        const cycleDistance = THREE.MathUtils.lerp(0.71 + walk * 0.49, 1.93, run) * turnStride;
+        // At full walk this gives 180 steps/min, with shorter steps on turns.
+        const cycleDistance = THREE.MathUtils.lerp(0.71 + walk * 0.72, 2.38, run) * turnStride;
         const fallbackSpeed = speed <= 0.45 ? WALK_SPEED * walk : WALK_SPEED + (SPRINT_SPEED - WALK_SPEED) * run;
         const distance = travelDistance ?? fallbackSpeed * delta;
         const previousPhase = this.gaitPhase;
@@ -1230,13 +1254,13 @@ export class AvatarRetargeter {
         const roll = Math.sin(p - 0.19) * (0.027 - run * 0.006) * stride;
         const bank = THREE.MathUtils.clamp(-this.turnVelocity * 0.035, -0.13, 0.13) * stride;
         const legLength = (this.leftThigh + this.leftShin + this.rightThigh + this.rightShin) * 0.5;
-        const stance = THREE.MathUtils.lerp(0.61, 0.47, run);
+        const stance = THREE.MathUtils.lerp(0.58, 0.39, run);
         this.gaitStance = stance;
         const modelScale = Math.abs(this.model.scale.y) || 1;
         const reach = Math.min(legLength * 0.62, cycleDistance * stance * 0.5 / modelScale) * Math.sqrt(weight) * (1 - pivotWeight * 0.66);
         // Lower the hips at contact so the planted leg can extend without lifting the shoe.
         const reachDrop = legLength - Math.sqrt(legLength * legLength - reach * reach);
-        const hipHeight = -reachDrop * (0.42 + 0.58 * Math.cos(p) ** 2) - legLength * 0.019 * stride;
+        const hipHeight = -reachDrop * (0.54 + 0.46 * Math.cos(p - .09) ** 2) - legLength * 0.015 * stride;
         const hipPitch = lean * 0.24;
         targets.Hips = {
             x: hipPitch, y: yaw, z: roll + bank * 0.38,
@@ -1256,16 +1280,17 @@ export class AvatarRetargeter {
             root, groundHeight, this.mappedBones.RightUpperLeg?.position.x ?? -0.06, modelScale);
 
         // The arms counter the legs, with elbow bend and forward reach increasing into a run.
-        const leftSwing = Math.cos(p - 0.24);
-        const armSwing = (0.27 + run * 0.24) * stride;
+        const leftSwing = Math.cos(p - 0.24) + .065 * Math.sin(p * 2 - .21);
+        const armSwing = (0.31 + run * 0.23) * stride;
         const elbow = (0.24 + run * 0.62) * stride;
         const shoulderTwist = leftSwing * (0.032 + run * 0.052) * stride;
-        const armsDown = 1.41 - run * 0.06;
+        const armsDown = 1.395 - run * 0.06 - .045 * leftSwing ** 2;
+        const armArc = Math.sin(p - .32) * .065 * stride;
         targets.LeftShoulder = { x: 0, y: shoulderTwist, z: -0.016 * stride };
         targets.RightShoulder = { x: 0, y: -shoulderTwist, z: 0.016 * stride };
         const armSet = -0.045 - run * 0.12;
-        targets.LeftUpperArm = { x: leftSwing * armSwing + armSet, y: 0.035, z: -armsDown };
-        targets.RightUpperArm = { x: -leftSwing * armSwing + armSet, y: -0.035, z: armsDown };
+        targets.LeftUpperArm = { x: leftSwing * armSwing + armSet, y: 0.035 + armArc, z: -armsDown };
+        targets.RightUpperArm = { x: -leftSwing * armSwing + armSet, y: -0.035 + armArc, z: armsDown };
         const elbowSwing = Math.cos(p - 0.48) * (0.09 + run * 0.18) * stride;
         targets.LeftLowerArm = { x: -0.03, y: -elbow + elbowSwing, z: 0 };
         targets.RightLowerArm = { x: -0.03, y: elbow + elbowSwing, z: 0 };

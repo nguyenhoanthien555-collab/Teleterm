@@ -664,9 +664,7 @@ export class GraphicsSettingsManager {
             const platformIcon = s.platform === 'mobile'
                 ? (window.TeleTermIcons ? window.TeleTermIcons.render('smartphone', { size: 14 }) : '')
                 : (window.TeleTermIcons ? window.TeleTermIcons.render('monitor', { size: 14 }) : '');
-            const platformLabel = s.platform === 'mobile'
-                ? (i18n ? i18n.t('gfx_profile_mobile') : 'Mobile Graphics')
-                : (i18n ? i18n.t('gfx_profile_pc') : 'PC Desktop Graphics');
+            const platformLabel = i18n ? i18n.t(`gfx_profile_${s.platform}`) : s.platform.toUpperCase();
             const badgeKey = `preset_${s.platform}_${s.preset}_badge`;
             let badgeText = (i18n && s.preset !== 'custom') ? i18n.t(badgeKey) : (GRAPHICS_PRESETS[s.platform]?.[s.preset]?.badge || 'Custom Specs');
             if (s.preset === 'custom') {

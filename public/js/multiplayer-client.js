@@ -334,7 +334,7 @@ class MultiplayerClient {
         const equippedItem = equippedItemDef ? equippedItemDef.id : 'none';
 
         // Is drinking
-        const isDrinking = Boolean(ow.isDrinkingHoldActive || (ow.retargeter && ow.retargeter.drinkHoldState));
+        const isDrinking = Boolean(ow.isDrinkingHolding);
 
         // Seating state
         const seatAnchorId = ow.isSitting && ow.currentSeatAnchor ? ow.currentSeatAnchor.id : null;
@@ -357,7 +357,7 @@ class MultiplayerClient {
             anim = 'jump';
         } else if (isMoving) {
             anim = isSprinting ? 'run' : 'walk';
-        } else if (activeHolo !== 'NONE') {
+        } else if (activeHolo !== 'NONE' && !equippedItemDef && !ow.playerEmote) {
             anim = 'typing';
         } else {
             anim = ow.retargeter?.currentAnim || 'idle';
@@ -1114,7 +1114,6 @@ class MultiplayerClient {
             equippedItem: playerData.equippedItem || 'none',
             handheldItemMesh: null,
             isDrinking: Boolean(playerData.isDrinking),
-            drinkAngle: 0,
 
             ring,
             seatAnchorId: null,
@@ -1296,9 +1295,9 @@ class MultiplayerClient {
         rp.isDrinking = newSnap.isDrinking;
 
         // Update fishing state
+        rp.fishingState = newSnap.fishingState;
         if (newSnap.isFishing !== rp.isFishing) {
             rp.isFishing = newSnap.isFishing;
-            rp.fishingState = newSnap.fishingState;
             if (rp.fishingBobber) rp.fishingBobber.visible = rp.isFishing;
             if (rp.fishingLine) rp.fishingLine.visible = rp.isFishing;
             if (rp.fishingRipple) rp.fishingRipple.visible = rp.isFishing;
@@ -1320,45 +1319,12 @@ class MultiplayerClient {
     }
 
     updateRemotePlayerItem(rp, itemId) {
-        if (!rp.retargeter || !rp.retargeter.mappedBones?.RightHand) return;
-        const handBone = rp.retargeter.mappedBones.RightHand;
-
-        // Remove existing item mesh
-        if (rp.handheldItemMesh) {
-            handBone.remove(rp.handheldItemMesh);
-            rp.handheldItemMesh = null;
-        }
-
-        if (!itemId || itemId === 'none') {
-            if (rp.retargeter.setHandPose) rp.retargeter.setHandPose('relaxed');
-            return;
-        }
-
-        // Lookup definition
-        const itemDef = window.ITEM_REGISTRY?.[itemId] || { id: itemId, gripProfile: 'small_can' };
-        if (typeof window.createHandheldItemMesh === 'function') {
-            const mesh = window.createHandheldItemMesh(itemDef);
-            if (mesh) {
-                const profiles = window.GRIP_PROFILES || {};
-                const profile = profiles[itemDef.gripProfile || itemDef.handPose || 'small_can'] || profiles.small_can;
-                if (profile) {
-                    if (profile.localPosition) mesh.position.set(...profile.localPosition);
-                    if (profile.localRotation) mesh.rotation.set(...profile.localRotation);
-                    if (profile.localScale) mesh.scale.set(...profile.localScale);
-                }
-                handBone.add(mesh);
-                rp.handheldItemMesh = mesh;
-                rp.itemPosition = mesh.position.clone();
-                rp.itemRotation = mesh.rotation.clone();
-
-                if (rp.retargeter.setHandPose) {
-                    rp.retargeter.setHandPose(itemDef.handPose || itemDef.gripProfile || 'small_can');
-                }
-            }
-        }
+        const item = window.ITEM_REGISTRY?.[itemId];
+        window.openWorld3D?.setHandheldItem(rp, item?.holdable ? item : null);
     }
 
     disposeRemoteAvatar(rp) {
+        if (rp.handheldItemMesh) this.updateRemotePlayerItem(rp, null);
         rp.group.remove(rp.avatarMesh);
         rp.avatarMesh.traverse(child => {
             if (!child.isMesh) return;
@@ -1626,30 +1592,28 @@ class MultiplayerClient {
                 const action = /^(idle|walk|run|sprint|jump)$/i.test(name) ? 'Idle' : name;
                 rig.setAnimation(rp.seatAnchorId ? rp.anim : (isMoving ? 'Idle' : action));
                 const moveSpeed = stale || rp.seatAnchorId ? 0 : pose.moveSpeed;
+                if (rp.isDrinking && rp.handheldItemMesh && !rig.drinkHoldState) rig.startDrinkingHold();
+                if (!rp.isDrinking && rig.drinkHoldState) rig.stopDrinkingHold();
                 rig.update(delta, isMoving, speedNorm > 0.7, {
+                    clink: rp.isClinking ? Math.sin(rp.clinkTimer * Math.PI / 0.75) : 0,
+                    fishingState: rp.isFishing ? rp.fishingState.toUpperCase() : 'IDLE',
                     physicsWeight, travelDistance: distance, moveSpeed,
                     groundHeight: distToCam < 22 ? window.openWorld3D?.samplePlayerGround : undefined,
                     groundClearance: jump === 'AIRBORNE' ? Math.max(0, position.y - window.openWorld3D.getTerrainHeight(position.x, position.z)) : 0,
                     hologramTyping: holograms?.enabled && holo?.visible
                 });
-                // AvatarRetargeter updates its own face rig.
-                rp.drinkAngle = Math.min(1, Math.max(0, rp.drinkAngle + (rp.isDrinking ? 3.5 : -3.5) * delta));
                 if (rp.isClinking) {
                     rp.clinkTimer -= delta;
                     if (rp.clinkTimer <= 0) rp.isClinking = false;
                 }
-                if (rp.handheldItemMesh && rp.itemPosition) {
-                    const lift = Math.sin(rp.drinkAngle * Math.PI * 0.5);
-                    rp.handheldItemMesh.position.copy(rp.itemPosition);
-                    rp.handheldItemMesh.rotation.copy(rp.itemRotation);
-                    rp.handheldItemMesh.position.y += lift * 0.02;
-                    rp.handheldItemMesh.rotation.x += lift * 0.35;
-                    if (rp.isClinking) rp.handheldItemMesh.position.z += Math.sin(rp.clinkTimer * 8) * 0.015;
-                }
             }
 
-            // 5. FISHING REPLICATION UPDATE (Distance LOD < 60m)
-            if (rp.isFishing && rp.fishingLine && rp.fishingBobber && distToCam <= 60) {
+            // A snapshot may arrive before the rig or its rod.
+            const showLine = !!(rp.isFishing && rp.rodTipObject && rp.handheldItemMesh?.visible && distToCam <= 60);
+            if (rp.fishingLine) rp.fishingLine.visible = showLine;
+            if (rp.fishingBobber) rp.fishingBobber.visible = showLine;
+            if (rp.fishingRipple) rp.fishingRipple.visible = showLine;
+            if (showLine && rp.fishingLine && rp.fishingBobber) {
                 // Bobber float oscillation
                 const time = performance.now() / 1000;
                 rp.fishingBobber.position.set(
@@ -1665,15 +1629,7 @@ class MultiplayerClient {
                     rp.fishingRipple.material.opacity = Math.max(0.0, 0.65 - (time % 1.5) * 0.4);
                 }
 
-                // Catenary line from remote player right hand / rod tip to bobber
-                const rodTipWorldPos = _scratchVecA || new THREE.Vector3();
-                if (rp.retargeter?.mappedBones?.RightHand) {
-                    rp.retargeter.mappedBones.RightHand.getWorldPosition(rodTipWorldPos);
-                    rodTipWorldPos.y += 1.4; // Tip height
-                } else {
-                    rodTipWorldPos.copy(rp.group.position);
-                    rodTipWorldPos.y += 1.4;
-                }
+                const rodTipWorldPos = rp.rodTipObject.getWorldPosition(_scratchVecA);
 
                 const n = rp.linePointsCount;
                 const p = rp.linePositions;
@@ -1688,7 +1644,7 @@ class MultiplayerClient {
                     const t = i / (n - 1);
                     const x = startX + (endX - startX) * t;
                     const z = startZ + (endZ - startZ) * t;
-                    const sag = Math.sin(t * Math.PI) * (rp.fishingState === 'bite' ? 0.05 : 0.35);
+                    const sag = Math.sin(t * Math.PI) * (rp.fishingState === 'BITE' || rp.fishingState === 'bite' ? 0.05 : 0.35);
                     const y = startY + (endY - startY) * t - sag;
 
                     const idx = i * 3;

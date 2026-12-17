@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { carpentry } from './village-carpentry.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -145,10 +146,11 @@ function buildDeck(group, terrain, m) {
     group.add(boards);
 
     for (const px of [-5.85, -2.9, 0, 2.9, 5.85]) {
-        for (const pz of [-4.55, 4.55]) {
+        for (const pz of (Math.abs(px) > 5 ? [-4.55, -2.65, .65, 2.65, 4.55] : [-4.55, 4.55])) {
             const footY = terrain.getTerrainHeight(x + px, z + pz) - surfaceY - 0.08;
             const length = Math.max(0.26, -footY);
             box(group, m.walnut, [0.27, length, 0.27], [px, -length / 2, pz]);
+            box(group, m.frame, [.39, .22, .39], [px, footY + .11, pz]);
         }
     }
 
@@ -226,20 +228,29 @@ function buildPergola(group, m) {
         box(group, m.walnut, [0.115, 0.10, 3.44], [left + (right - left) * i / 14, top + 0.13, -3.17]);
     }
 
-    const clothDepth = 3.20;
-    // Indigo center and undyed hems share the same curved profile.
-    for (const [start, end, material] of [[-0.5, -0.43, m.canvas], [-0.43, 0.43, m.indigo], [0.43, 0.5, m.canvas]]) {
-        const fabric = new THREE.PlaneGeometry(8.54, clothDepth * (end - start), 14, 8);
-        fabric.rotateX(-Math.PI / 2);
-        const positions = fabric.attributes.position;
-        for (let i = 0; i < positions.count; i++) {
-            const panelZ = positions.getZ(i) + (start + end) * clothDepth / 2;
-            const sag = 1 - Math.pow(2 * panelZ / clothDepth, 2);
-            positions.setXYZ(i, positions.getX(i), -0.15 * sag + Math.cos(positions.getX(i) * Math.PI * 2 / 1.22) * 0.07 * sag, panelZ);
-        }
-        fabric.computeVertexNormals();
-        part(group, fabric, material, -1.15, 3.19, -3.17, true);
+    const roof = new THREE.Group();
+    roof.position.set((left + right)/2, 3.25, (back + front)/2);
+    group.add(roof);
+    const shop = carpentry(roof, m.paper);
+    shop.roof(right-left+.94, 3.92, 0);
+    // Shoji backing behind the displays, open at eye level along the terrace aisle.
+    for (let bay = 0; bay < 4; bay++) {
+        const x = (bay - 1.5)*2.14;
+        shop.box(0x76462e, 2.15, 1.05, .09, x, -2.6, -1.55);
+        shop.box(m.paper, 2.08, 1.53, .04, x, -1.32, -1.55);
+        for (let i = -3; i <= 3; i++) shop.box(0x563622, .04, 1.68, .09, x+i*.348, -1.32, -1.53);
+        for (let j = -2; j <= 2; j++) shop.box(0x563622, 2.16, .042, .095, x, -1.32+j*.385, -1.53);
     }
+    for (let i=-2; i<=2; i++) {
+        const u = i * .51;
+        const z = 1.38;
+        shop.box(0x31566a,.48,.55,.04,u,-.47,z);
+        shop.box(0xe4bf7c,.46,.032,.05,u,-.69,z);
+    }
+    for (const side of [-1,1]) {
+        shop.box(0x7b4933,.14,.94,.14,side*4.08,-.6,1.5,0,side*-.72);
+    }
+    shop.finish();
     for (const lanternX of [-4.60, 0.50, 2.42]) paperLantern(group, m, lanternX, 2.56, front, 0.84);
     box(group, m.walnut, [2.05, 0.48, 0.08], [-1.22, 2.65, front + 0.015], 0.018);
     addSign(group, 'Sakura Terrace', 'C O - W O R K I N G', 1.99, 0.42, -1.22, 2.65, front + 0.059);
@@ -320,6 +331,9 @@ function buildCafe(group, m) {
     }
 
     const shelfX = 1.88;
+    const backing = box(group, m.jade, [.055, 1.66, 4.03], [shelfX + .205, .90, 0]);
+    backing.name = 'CafeShelfBack';
+    backing.userData.cameraSolid = true;
     for (const z of [-1.93, 0, 1.93]) box(group, m.frame, [0.075, 1.78, 0.08], [shelfX, 0.89, z]);
     for (const y of [0.21, 0.69, 1.16, 1.74]) box(group, m.oak, [0.43, 0.075, 4.03], [shelfX, y, 0], 0.023);
     for (let i = 0; i < 8; i++) cup(group, m, shelfX, i < 4 ? 0.729 : 1.199, -1.67 + (i % 4) * 0.23, 1.14);

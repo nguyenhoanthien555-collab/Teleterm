@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { COTTAGES } from './landmark-layout.js';
 import { isOnHubDeck, isOnHubStairs } from './hub-layout.js';
 import { isInVillageCourt, isOnRiverBridge, riverCenterZ, RIVER_HALF_WIDTH, TEA_PAVILION, ZEN_POND, ONSEN_POOL, mapleStreamX } from './landmark-layout.js';
 
@@ -27,6 +28,7 @@ export class VegetationSystem {
     }
 
     clear(x, z) {
+        if (COTTAGES.some(c => x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ)) return false;
         if (z > 48 || Math.abs(z - riverCenterZ(x)) < RIVER_HALF_WIDTH + 0.3 ||
             (z > -8 && z < 18 && x < -11) || (z < -14 && z > -50 && Math.abs(x - mapleStreamX(z)) < 1.4) ||
             isOnHubDeck(x, z, 0.25) || isOnHubStairs(x, z) || isInVillageCourt(x, z) ||
@@ -42,7 +44,8 @@ export class VegetationSystem {
 
         // 1. DELICATE WILDFLOWERS (Nanohana & Daisies)
         // Scaled realistically: tiny, subtle floral accents (Radius 0.018m)
-        const flowerGeo = new THREE.SphereGeometry(0.032, 5, 3);
+        const flowerGeo = new THREE.IcosahedronGeometry(.042, 0);
+        flowerGeo.scale(1, .63, 1);
 
         // Standard materials so flowers receive soft sunlight & ambient bounce (No neon LED glow!)
         const yellowMat = new THREE.MeshStandardMaterial({
@@ -99,8 +102,8 @@ export class VegetationSystem {
     }
 
     buildOrganicGrassTufts() {
-        const bladeW = 0.016;
-        const bladeH = 0.14;
+        const bladeW = 0.027;
+        const bladeH = 0.19;
         const bladeGeo = new THREE.BufferGeometry();
 
         // 2 intersecting slender grass blades forming a delicate tapered natural cross-tuft
@@ -125,22 +128,24 @@ export class VegetationSystem {
             side: THREE.DoubleSide
         });
 
-        const gCount = 7800;
+        const gCount = 9800;
         this.grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, gCount);
         const dummy = new THREE.Object3D();
 
         let gIdx = 0;
         for (let i = 0; i < gCount; i++) {
             let gx, gz;
-            if (i < 6200) {
+            if (i < 5750) {
                 ({ x: gx, z: gz } = this.verge());
             } else {
-                gx = 12 + Math.random() * 22;
-                gz = -10 - Math.random() * 35;
+                // Wind-swept patches rather than a uniform scatter or empty hills.
+                const clump = Math.floor(i / 28);
+                gx = 43 * Math.sin(clump * 4.27) + (Math.random() - .5) * 4.8;
+                gz = -6 + 47 * Math.cos(clump * 7.73) + (Math.random() - .5) * 2.35;
             }
             if (!this.clear(gx, gz)) continue;
             const gy = this.terrainSystem.getTerrainHeight(gx, gz);
-            const scale = 0.75 + Math.random() * 0.55;
+            const scale = .58 + Math.random() * .62 + (i >= 5750 ? .53 : 0);
 
             dummy.position.set(gx, gy, gz);
             dummy.rotation.y = Math.random() * Math.PI * 2;

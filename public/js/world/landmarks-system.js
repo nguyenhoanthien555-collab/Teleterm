@@ -2,7 +2,8 @@ import * as THREE from '/vendor/three/build/three.module.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { HUB_DECK, HUB_DESKS, HUB_STOOLS, CHERRY_GROVE_BENCH } from './hub-layout.js';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, TEA_PAVILION, TEA_STEPS, TEA_PAVERS, VILLAGE_BOARD, VILLAGE_COURT, getOverlookFloor } from './landmark-layout.js';
-import { batchFurniture, buildDeveloperHubFurniture, buildParkBench, createFurnitureMaterials } from './hub-furniture.js?v=3';
+import { batchFurniture, buildDeveloperHubFurniture, buildParkBench, createFurnitureMaterials } from './hub-furniture.js?v=5';
+import { buildVillage, carpentry } from './village-carpentry.js';
 
 /**
  * LANDMARKS & ENVIRONMENTAL STORYTELLING SYSTEM
@@ -193,6 +194,7 @@ export class LandmarksSystem {
 
         // 1. DEVELOPER HUB & CO-WORKING DECK (Main Social & Coding Space)
         this.buildDeveloperHubDeck();
+        buildVillage(this.scene, this.terrainSystem, this.furnitureMaterials.paper);
 
         // 2. WAYSIDE SAKURA BENCH (Under blooming cherry tree - clear unencumbered vista)
         this.buildWoodenBench(5.5, -6.0, -0.3);
@@ -240,7 +242,7 @@ export class LandmarksSystem {
         this.buildMapleStreamRestStop(42.0, -32.0);
 
         for (const landmark of this.scene.children.slice(startIdx)) {
-            if (landmark.name === 'DeveloperHub') continue;
+            if (landmark.name === 'DeveloperHub' || landmark.name === 'HillsideCottage') continue;
             landmark.traverse(child => {
                 if (child.isMesh) {
                     const name = child.name;
@@ -539,7 +541,7 @@ export class LandmarksSystem {
             tele.add(knob);
         });
 
-        // 4. Optical Observation Head (Tilted 18° up towards alpine peaks)
+        // 4. Optical head aligned with the pond below the overlook.
         const headGroup = new THREE.Group();
         headGroup.position.set(0, 1.24, 0);
         const target = ALPINE_OVERLOOK.telescope.target;
@@ -1013,13 +1015,15 @@ export class LandmarksSystem {
         shaft.position.y = 0.38;
         lantern.add(shaft);
 
-        const chamber = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.28), stoneMat);
+        const chamber = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.28), lightMat);
         chamber.position.y = 0.68;
         lantern.add(chamber);
 
-        const lightCore = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), lightMat);
-        lightCore.position.y = 0.68;
-        lantern.add(lightCore);
+        const pillars = new THREE.InstancedMesh(new THREE.BoxGeometry(.047, .24, .047), stoneMat, 4);
+        for (let i = 0; i < 4; i++) {
+            pillars.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i & 1 ? .14 : -.14, .68, i & 2 ? .14 : -.14));
+        }
+        lantern.add(pillars);
 
         // Warm glowing point light for dusk/night
         const pointLight = new THREE.PointLight(0xf59e0b, 1.8, 11.0, 1.8);
@@ -1043,8 +1047,8 @@ export class LandmarksSystem {
 
         const woodMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.9 });
 
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.4, 6), woodMat);
-        post.position.y = 0.7;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.03, 6), woodMat);
+        post.position.y = 0.515;
         sign.add(post);
 
         const face = document.createElement('canvas');
@@ -1065,6 +1069,7 @@ export class LandmarksSystem {
         const signMat = new THREE.MeshStandardMaterial({ map: signTexture, roughness: 0.88 });
         const board = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.35, 0.07), woodMat);
         board.position.y = 1.2;
+        board.userData.cameraSolid = true;
         sign.add(board);
         const panel = new THREE.PlaneGeometry(1.22, 0.34);
         for (const side of [-1, 1]) {
@@ -1273,6 +1278,7 @@ export class LandmarksSystem {
         lowerRoofGeo.rotateY(Math.PI / 4);
         const lowerRoof = new THREE.Mesh(lowerRoofGeo, roofMat);
         lowerRoof.name = 'PavilionRoofEaves';
+        lowerRoof.userData.cameraSolid = true;
         lowerRoof.position.y = 2.86;
         lowerRoof.castShadow = true;
         pavilion.add(lowerRoof);
@@ -1289,6 +1295,8 @@ export class LandmarksSystem {
             side: THREE.BackSide
         });
         const lowerUnderside = new THREE.Mesh(lowerUndersideGeo, hinokiUndersideMat);
+        lowerUnderside.name = 'PavilionSoffit';
+        lowerUnderside.userData.cameraSolid = true;
         lowerUnderside.position.y = 2.85;
         lowerUnderside.receiveShadow = true;
         pavilion.add(lowerUnderside);
@@ -1322,6 +1330,8 @@ export class LandmarksSystem {
         // Interior Hinoki Cypress Ceiling Board (seals the hollow roof cone with warm cedar wood)
         const ceilingGeo = new THREE.BoxGeometry(4.55, 0.04, 4.55);
         const ceilingMesh = new THREE.Mesh(ceilingGeo, hinokiMat);
+        ceilingMesh.name = 'PavilionCeiling';
+        ceilingMesh.userData.cameraSolid = true;
         ceilingMesh.position.y = 2.68;
         ceilingMesh.receiveShadow = true;
         pavilion.add(ceilingMesh);
@@ -1372,6 +1382,25 @@ export class LandmarksSystem {
         this.lanternLights.push(pavilionLight);
 
         pavilion.add(lanternGroup);
+
+        const joinery = carpentry(pavilion, this.furnitureMaterials.paper);
+        for (const side of [-1, 1]) {
+            joinery.lantern(side*1.93, 2.1, 2.36);
+            joinery.box(0x854329, .16, .86, .16, side*1.87, 2.36, 2.1, 0, -side*.78);
+            joinery.box(0x6d3527, 5.99, .13, .17, 0, 2.49, side*2.91);
+            joinery.box(0xc48a51, 6.07, .039, .182, 0, 2.57, side*2.91);
+            // A slatted half-screen across the back, preserving the view across the tea table.
+            for (let i=0; i<9; i++) {
+                joinery.box(0x975834,.065,1.08,.068,side*(.17+i*.219),.76,-2.11);
+            }
+            joinery.box(0x5a382b,2.05,.09,.13,side*1.015,1.28,-2.11);
+            for (let i = 0; i < 3; i++) {
+                const dx = side*(.31+i*.55);
+                joinery.box(0x2a5b59,.515,.48,.028,dx,2.25,2.19);
+                joinery.box(0xecd5ad,.13,.13,.034,dx,2.23,2.19,0,.785);
+            }
+        }
+        joinery.finish();
 
         // 5. Tatami Meditation Mats on deck
         const buildTatamiMat = (tx, tz) => {
@@ -1450,6 +1479,8 @@ export class LandmarksSystem {
         basinWater.position.set(0.42, 0.30, 0);
         fountainGroup.add(basinWater);
 
+        // Keep the rocking bamboo tube independent from the static draw batches.
+        batchFurniture(pavilion);
         pavilion.add(fountainGroup);
 
         // 7. Stone Lantern framing Entrance Approach (shifted clear of entrance steps)
@@ -1493,7 +1524,8 @@ export class LandmarksSystem {
             const gy = this.terrainSystem.getTerrainHeight(wx, wz);
             // Height of stool is 0.44m above local ground, extending 0.18m into ground for solid anchor
             const topY = gy + 0.44;
-            const bottomY = gy - 0.18;
+            const bottomY = Math.min(gy, ...[-.26,.26].flatMap(dx => [-.26,.26].map(dz =>
+                this.terrainSystem.getTerrainHeight(wx+dx, wz+dz)))) - .1;
             const totalH = topY - bottomY;
             const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, totalH, 12), postMat);
             // In restGroup local space:
@@ -1501,6 +1533,9 @@ export class LandmarksSystem {
             stool.castShadow = true;
             stool.receiveShadow = true;
             restGroup.add(stool);
+            const seat = new THREE.Mesh(new THREE.CylinderGeometry(.246,.25,.048,16), this.furnitureMaterials.oak);
+            seat.position.set(sx, topY - ty - .015, sz);
+            restGroup.add(seat);
         }
 
         // Ceramic teapot & cup on tea table
@@ -1515,6 +1550,7 @@ export class LandmarksSystem {
         teacup.castShadow = true;
         restGroup.add(teacup);
 
+        batchFurniture(restGroup);
         this.scene.add(restGroup);
 
         const { bench, sign } = MAPLE_PONDSIDE;

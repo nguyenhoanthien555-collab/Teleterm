@@ -146,7 +146,7 @@ export function initStandaloneLauncher() {
         localStorage.removeItem('teleterm_dev_id');
         dom.btnDeleteAccount.hidden = true;
         if (dom.btnLogoutAccount) dom.btnLogoutAccount.hidden = true;
-        updateProfile({ displayName: 'Đăng nhập để chơi', level: 1, title: 'Tài khoản cần xác minh' });
+        showSignedOutProfile();
         if (dom.loginModal) dom.loginModal.classList.remove('hidden');
     });
     dom.btnLogoutAccount?.addEventListener('click', async () => {
@@ -258,7 +258,12 @@ export function initStandaloneLauncher() {
             }
         }
         catch (e) {}
-        updateProfile({ displayName: 'Đăng nhập để chơi', level: 1, title: 'Tài khoản cần xác minh' });
+        showSignedOutProfile();
+    }
+
+    function showSignedOutProfile() {
+        if (dom.accountName) dom.accountName.textContent = 'Play as Guest';
+        if (dom.accountRank) dom.accountRank.textContent = 'Choose a name';
     }
 
     function handleOAuthLogin(provider) {

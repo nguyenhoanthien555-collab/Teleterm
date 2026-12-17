@@ -67,6 +67,7 @@ export class NoticeBoardModal {
 
         document.body.appendChild(el);
         this.modalEl = el;
+        window.TeleTermIcons?.hydrate(el);
         this.cardsGrid = el.querySelector('#nb-quests-grid');
         this.filterBtns = Array.from(el.querySelectorAll('.nb-filter-btn'));
     }
@@ -124,11 +125,18 @@ export class NoticeBoardModal {
         const lang = this.questManager.getLang();
         const isVi = lang === 'vi';
 
+        const filters = isVi ? ['Tất cả', 'Cốt truyện', 'Treo thưởng', 'Đã hoàn thành'] : ['All', 'Story', 'Bounties', 'Completed'];
+        this.filterBtns.forEach((btn, i) => { btn.textContent = filters[i]; });
+        this.modalEl.querySelector('#btn-done-notice-board').textContent = isVi ? 'Đóng' : 'Close';
+        this.modalEl.querySelector('.nb-footer-hint').textContent = isVi
+            ? 'Mở bảng từ trình theo dõi nhiệm vụ hoặc nhấn E tại bảng tin.'
+            : 'Open the quest tracker or press E at the notice board.';
+
         // Update headers for i18n
         const titleEl = this.modalEl.querySelector('#nb-modal-title');
         const subtitleEl = this.modalEl.querySelector('#nb-modal-subtitle');
-        if (titleEl) titleEl.textContent = isVi ? 'Bảng Treo Thưởng & Nhiệm Vụ Developer' : 'Developer Quest & Bounty Notice Board';
-        if (subtitleEl) subtitleEl.textContent = isVi ? 'Hoàn thành nhiệm vụ nhận EXP, Danh hiệu, Nhạc Lo-Fi và Cử chỉ độc quyền' : 'Complete developer missions to earn EXP, Titles, Lo-Fi tracks and Emotes';
+        if (titleEl) titleEl.textContent = isVi ? 'Bảng Treo Thưởng & Nhiệm Vụ Developer' : 'Quests and bounties';
+        if (subtitleEl) subtitleEl.textContent = isVi ? 'Hoàn thành nhiệm vụ nhận EXP, Danh hiệu, Nhạc Lo-Fi và Cử chỉ độc quyền' : 'Earn XP, titles, music and emotes as you explore.';
 
         // Filter quests
         const filtered = quests.filter(q => {
@@ -191,7 +199,9 @@ export class NoticeBoardModal {
                 rewardItems += `<span class="nb-reward-pill"><span class="tt-icon tt-icon-14" data-icon="award"></span> ${tName}</span>`;
             }
             if (rew.unlockEmoteName) {
-                rewardItems += `<span class="nb-reward-pill"><span class="tt-icon tt-icon-14" data-icon="sparkles"></span> ${rew.unlockEmoteName}</span>`;
+                const names = /^(.*) \(([^)]+)\)$/.exec(rew.unlockEmoteName);
+                const emote = names ? names[isVi ? 1 : 2] : rew.unlockEmoteName;
+                rewardItems += `<span class="nb-reward-pill"><span class="tt-icon tt-icon-14" data-icon="sparkles"></span> ${emote}</span>`;
             }
             if (rew.unlockLofiTrack) {
                 rewardItems += `<span class="nb-reward-pill"><span class="tt-icon tt-icon-14" data-icon="music"></span> ${rew.unlockLofiTrack.title}</span>`;

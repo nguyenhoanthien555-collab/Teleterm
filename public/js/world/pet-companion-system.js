@@ -656,6 +656,14 @@ export class PetCompanionSystem {
     open() {
         const modal = document.getElementById('modal-pet-companion');
         if (modal) {
+            const vi = window.TeleTermI18n?.currentLang === 'vi';
+            modal.querySelector('.pet-subtitle').textContent = vi ? 'Bạn đồng hành' : 'Your companion';
+            const stats = modal.querySelectorAll('.stat-label');
+            stats[0].textContent = vi ? 'Niềm vui' : 'Happiness';
+            stats[1].textContent = vi ? 'Thể lực' : 'Stamina';
+            modal.querySelector('#btn-pet-action').textContent = vi ? 'Vuốt ve' : 'Pet';
+            modal.querySelector('#btn-feed-action').textContent = vi ? 'Cho ăn cá nướng' : 'Feed grilled fish';
+            modal.querySelector('#btn-switch-species').textContent = vi ? 'Đổi bạn đồng hành' : 'Switch companion';
             this.updateUI();
             modal.classList.remove('hidden');
         }
@@ -682,9 +690,11 @@ export class PetCompanionSystem {
         if (staminaVal) staminaVal.textContent = `${Math.round(this.localPet.stamina)}%`;
 
         const isShiba = this.localPet.species === 'shiba';
+        const vi = window.TeleTermI18n?.currentLang === 'vi';
         if (speciesIcon) speciesIcon.textContent = isShiba ? '🐕' : '🐈';
-        if (nameTitle) nameTitle.textContent = isShiba ? 'Shiba Inu Companion' : 'Calico Cat Companion';
-        if (statusText) statusText.textContent = this.localPet.state === 'FOLLOW' ? 'Following Master' : (this.localPet.state === 'INTERACT' ? 'Happy & Affectionate' : 'Resting');
+        if (nameTitle) nameTitle.textContent = isShiba ? 'Shiba Inu' : (vi ? 'Mèo tam thể' : 'Calico cat');
+        if (statusText) statusText.textContent = this.localPet.state === 'FOLLOW' ? (vi ? 'Đang theo bạn' : 'Following you')
+            : this.localPet.state === 'INTERACT' ? (vi ? 'Vui vẻ' : 'Happy') : (vi ? 'Nghỉ ngơi' : 'Resting');
     }
 
     triggerPetting() {

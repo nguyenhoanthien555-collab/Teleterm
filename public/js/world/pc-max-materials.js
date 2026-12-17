@@ -11,7 +11,8 @@ function makeSurfaceMaps() {
 
     for (let i = 0; i < image.data.length; i += 4) {
         seed = (seed * 1664525 + 1013904223) >>> 0;
-        const grain = 112 + (seed % 32);
+        // Lower five bits of this generator cycle every 32 pixels.
+        const grain = 112 + (seed >>> 27);
         image.data[i] = grain;
         image.data[i + 1] = grain;
         image.data[i + 2] = grain;

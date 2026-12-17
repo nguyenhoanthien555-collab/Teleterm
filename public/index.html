@@ -19,10 +19,10 @@
 
     <!-- Stylesheets -->
     <link rel="stylesheet" href="/vendor/xterm/xterm/css/xterm.css">
-    <link rel="stylesheet" href="/style.css?v=44">
+    <link rel="stylesheet" href="/style.css?v=45">
     <link rel="stylesheet" href="/css/trail-guide.css?v=2">
     <link rel="stylesheet" href="/css/mmo-social.css?v=1">
-    <link rel="stylesheet" href="/css/desktop-launcher.css?v=36">
+    <link rel="stylesheet" href="/css/desktop-launcher.css?v=37">
     <link id="player-avatar-preload" rel="preload" as="fetch" href="/models/anime-character.glb?v=76a750b2e6e3" crossorigin="anonymous">
 
     <!-- Immediate Theme Initialization (Zero FOUC) -->
@@ -156,9 +156,9 @@
         </div>
 
         <div class="nav-actions">
-            <button id="btn-open-private-host" class="cyber-btn-nav game-only-control" type="button" data-i18n="private_host_title">Pair a private host</button>
+            <button id="btn-open-private-host" class="cyber-btn-nav game-only-control" type="button" data-i18n="private_host_title" data-i18n-title="private_tools" title="Terminal, Codex, AGY and ADE">Pair a private host</button>
             <!-- Thermal Governor Cooling Mode Toggle -->
-            <button id="btn-cooling-mode-toggle" class="cyber-btn-nav btn-cooling-mode" title="Hạ Nhiệt Máy & Tiết Kiệm Pin (Cooling Mode)" aria-label="Hạ nhiệt máy Cooling Mode">
+            <button id="btn-cooling-mode-toggle" class="cyber-btn-nav btn-cooling-mode" title="Battery saver" data-i18n-title="settings_cooling" aria-label="Battery saver">
                 <span class="cooling-icon">❄️</span> <span class="cooling-text">Cool</span>
             </button>
             <!-- Desktop Installer Direct Download Button -->
@@ -849,7 +849,12 @@
                         <span class="tt-icon" data-icon="gamepad-2" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span> <span data-i18n="mob_sec_metaverse">METAVERSE & CUSTOMIZATION</span>
                     </div>
                     <div class="mob-tools-grid">
-                        <button type="button" class="mob-tool-tile game-only-control" data-mob-action="open-private-host" data-i18n="private_host_title">Pair a private host</button>
+                        <button type="button" class="mob-tool-tile game-only-control" data-mob-action="open-private-host">
+                            <span class="mob-tool-info">
+                                <span class="mob-tool-name" data-i18n="private_host_title">Pair a private host</span>
+                                <span class="mob-tool-sub" data-i18n="private_tools">Terminal, Codex, AGY and ADE</span>
+                            </span>
+                        </button>
                         <button type="button" class="mob-tool-tile" data-mob-action="trail-map">
                             <span class="mob-tool-icon tt-icon" data-icon="compass" data-size="16"></span>
                             <span class="mob-tool-name" data-i18n="trail_map">Valley guide</span>
@@ -1111,7 +1116,7 @@
     </div>
 
     <!-- 14. MMO Top-Left Global & Whisper Chat -->
-    <div id="mmo-chat-container" class="mmo-chat-container">
+    <div id="mmo-chat-container" class="mmo-chat-container chat-closed">
         <div class="mmo-chat-header">
             <div class="mmo-chat-tabs">
                 <button id="chat-tab-global" class="chat-tab-btn active" data-i18n="chat_global"><span class="tt-icon" data-icon="globe" data-size="13" style="margin-right:4px;"></span> Global</button>
@@ -1439,10 +1444,10 @@
                                 <!-- LoFi / BGM Music -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="music" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>LoFi & Background Music</span>
+                                        <span><span class="tt-icon" data-icon="music" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_bgm">Music</span></span>
                                         <span class="gfx-field-tag" id="val-sound-bgm">60%</span>
                                     </div>
-                                    <div class="gfx-field-desc">Background chillhop streams and ambient melodies</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_bgm_desc">Background music and LoFi tracks.</div>
                                     <input type="range" id="slider-sound-bgm" class="cyber-range" min="0" max="1" step="0.01" value="0.6">
                                 </div>
 
@@ -1469,12 +1474,12 @@
                                 <!-- 3D Positional Audio Toggle -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="headphones" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>3D Spatial Audio</span>
-                                        <span class="gfx-field-tag">Binaural</span>
+                                        <span><span class="tt-icon" data-icon="headphones" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_spatial">Spatial audio</span></span>
+                                        <span class="gfx-field-tag" data-i18n="settings_spatial_tag">Stereo</span>
                                     </div>
-                                    <div class="gfx-field-desc">Realistic distance falloff and stereo panning based on player head position</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_spatial_desc">Hear where sounds come from as you move.</div>
                                     <label class="gfx-toggle-row">
-                                        <span>Enable Web Audio 3D Positional Panner</span>
+                                        <span data-i18n="settings_spatial_on">Enable spatial audio</span>
                                         <input type="checkbox" id="chk-sound-spatial" class="gfx-checkbox" checked>
                                     </label>
                                 </div>
@@ -1485,27 +1490,27 @@
                     <!-- ================= TAB 3: CONTROLS & CAMERA ================= -->
                     <section class="settings-panel" data-panel="controls" hidden>
                         <div class="gfx-section-block">
-                            <div class="gfx-section-label"><span class="tt-icon" data-icon="gamepad-2" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span>Camera Dynamics & Sensitivity</div>
+                            <div class="gfx-section-label"><span class="tt-icon" data-icon="gamepad-2" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span><span data-i18n="settings_camera">Camera controls</span></div>
                             <div class="gfx-options-grid">
                                 <!-- Mouse Sensitivity -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="mouse" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Mouse Sensitivity</span>
+                                        <span><span class="tt-icon" data-icon="mouse" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_sensitivity">Mouse sensitivity</span></span>
                                         <span class="gfx-field-tag" id="val-mouse-sensitivity">0.0050</span>
                                     </div>
-                                    <div class="gfx-field-desc">Camera orbit responsiveness during desktop mouse dragging</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_sensitivity_desc">Adjust how quickly dragging rotates the camera.</div>
                                     <input type="range" id="slider-mouse-sensitivity" class="cyber-range" min="0.001" max="0.012" step="0.0005" value="0.005">
                                 </div>
 
                                 <!-- Invert Y -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="refresh-cw" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Invert Vertical Pitch (Invert Y)</span>
-                                        <span class="gfx-field-tag">Pitch</span>
+                                        <span><span class="tt-icon" data-icon="refresh-cw" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_invert">Vertical look</span></span>
+                                        <span class="gfx-field-tag" data-i18n="settings_pitch">Pitch</span>
                                     </div>
-                                    <div class="gfx-field-desc">Inverts vertical pitch direction when moving mouse up/down</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_invert_desc">Reverse the vertical camera controls.</div>
                                     <label class="gfx-toggle-row">
-                                        <span>Invert Camera Y-Axis</span>
+                                        <span data-i18n="settings_invert_on">Invert Y axis</span>
                                         <input type="checkbox" id="chk-invert-y" class="gfx-checkbox">
                                     </label>
                                 </div>
@@ -1513,20 +1518,20 @@
                                 <!-- Field of View (FOV) -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="compass" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Field of View (FOV)</span>
+                                        <span><span class="tt-icon" data-icon="compass" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_fov">Field of view</span></span>
                                         <span class="gfx-field-tag" id="val-camera-fov">75°</span>
                                     </div>
-                                    <div class="gfx-field-desc">Wider view angles provide cinematic panoramic perception</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_fov_desc">Widen the view to see more of the valley.</div>
                                     <input type="range" id="slider-camera-fov" class="cyber-range" min="60" max="100" step="1" value="75">
                                 </div>
 
                                 <!-- Camera Orbit Distance -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="ruler" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Default Camera Distance</span>
+                                        <span><span class="tt-icon" data-icon="ruler" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_camera_dist">Camera distance</span></span>
                                         <span class="gfx-field-tag" id="val-camera-distance">4.2m</span>
                                     </div>
-                                    <div class="gfx-field-desc">Distance from third-person camera to character shoulders</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_camera_dist_desc">Set how far the camera trails your character.</div>
                                     <input type="range" id="slider-camera-distance" class="cyber-range" min="2.5" max="7.0" step="0.1" value="4.2">
                                 </div>
                             </div>
@@ -1534,20 +1539,20 @@
 
                         <!-- Keybinding Reference Cheat Sheet -->
                         <div class="gfx-section-block">
-                            <div class="gfx-section-label"><span class="tt-icon" data-icon="keyboard" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span>Keybinding Quick Reference</div>
+                            <div class="gfx-section-label"><span class="tt-icon" data-icon="keyboard" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span><span data-i18n="settings_keys">Keyboard shortcuts</span></div>
                             <div class="keybinds-table-grid">
-                                <div class="keybind-row"><span>Move Forward</span><button class="keybind-action-btn" data-action="forward">W</button></div>
-                                <div class="keybind-row"><span>Move Backward</span><button class="keybind-action-btn" data-action="backward">S</button></div>
-                                <div class="keybind-row"><span>Move Left</span><button class="keybind-action-btn" data-action="left">A</button></div>
-                                <div class="keybind-row"><span>Move Right</span><button class="keybind-action-btn" data-action="right">D</button></div>
-                                <div class="keybind-row"><span>Jump</span><button class="keybind-action-btn" data-action="jump">SPACE</button></div>
-                                <div class="keybind-row"><span>Interact / Talk / Warp</span><button class="keybind-action-btn" data-action="interact">E</button></div>
-                                <div class="keybind-row"><span>Drink / Consume Item</span><button class="keybind-action-btn" data-action="drink">RMB HOLD</button></div>
-                                <div class="keybind-row"><span>Tactical Mini-Map Radar</span><button class="keybind-action-btn" data-action="minimap">M</button></div>
-                                <div class="keybind-row"><span>Anime Photo Mode / Drone</span><button class="keybind-action-btn" data-action="photoMode">P</button></div>
-                                <div class="keybind-row"><span>Photo Studio Modal</span><button class="keybind-action-btn" data-action="photoStudio">O</button></div>
-                                <div class="keybind-row"><span>Cửa Hàng Đổi Thưởng XP (Shop)</span><button class="keybind-action-btn" data-action="xpShop">K</button></div>
-                                <div class="keybind-row"><span>Toggle Terminal / Cyber Deck</span><button class="keybind-action-btn" data-action="terminal">`</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_forward">Move forward</span><button class="keybind-action-btn" data-action="forward">W</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_back">Move back</span><button class="keybind-action-btn" data-action="backward">S</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_left">Move left</span><button class="keybind-action-btn" data-action="left">A</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_right">Move right</span><button class="keybind-action-btn" data-action="right">D</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_jump">Jump</span><button class="keybind-action-btn" data-action="jump">SPACE</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_interact">Interact</span><button class="keybind-action-btn" data-action="interact">E</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_use">Use item</span><button class="keybind-action-btn" data-action="drink">RMB HOLD</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_radar">Minimap</span><button class="keybind-action-btn" data-action="minimap">M</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_photo">Photo mode</span><button class="keybind-action-btn" data-action="photoMode">P</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_studio">Photo studio</span><button class="keybind-action-btn" data-action="photoStudio">O</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_shop">XP shop</span><button class="keybind-action-btn" data-action="xpShop">K</button></div>
+                                <div class="keybind-row"><span data-i18n="settings_terminal">Terminal</span><button class="keybind-action-btn" data-action="terminal">`</button></div>
                             </div>
                         </div>
                     </section>
@@ -1555,7 +1560,7 @@
                     <!-- ================= TAB 4: GAME & WORLD ================= -->
                     <section class="settings-panel" data-panel="gameui" hidden>
                         <div class="gfx-section-block">
-                            <div class="gfx-section-label"><span class="tt-icon" data-icon="globe" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span>Language & Aesthetic Theme</div>
+                            <div class="gfx-section-label"><span class="tt-icon" data-icon="globe" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span><span data-i18n="settings_appearance">Language and appearance</span></div>
                             <div class="gfx-options-grid">
                                 <!-- Language -->
                                 <div class="gfx-field-card">
@@ -1564,7 +1569,7 @@
                                     </div>
                                     <div class="gfx-field-desc" data-i18n="gfx_lang_desc">Bilingual English & Tiếng Việt localization</div>
                                     <select id="gfx-language-select" class="gfx-select">
-                                        <option value="en">English (Default)</option>
+                                        <option value="en">English</option>
                                         <option value="vi">Tiếng Việt</option>
                                     </select>
                                 </div>
@@ -1572,12 +1577,12 @@
                                 <!-- Theme -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="palette" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Claude Minimalist UI Theme</span>
+                                        <span><span class="tt-icon" data-icon="palette" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_theme">Theme</span></span>
                                     </div>
-                                    <div class="gfx-field-desc">Claude.ai Minimalist Palette (Obsidian vs Paper Cream)</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_theme_desc">Choose a light or dark interface.</div>
                                     <select id="gfx-theme-select" class="gfx-select">
-                                        <option value="dark">Dark Mode (Claude Obsidian)</option>
-                                        <option value="light">Light Mode (Claude Paper Cream)</option>
+                                        <option value="dark" data-i18n="settings_dark">Dark</option>
+                                        <option value="light" data-i18n="settings_light">Light</option>
                                     </select>
                                 </div>
 
@@ -1589,11 +1594,11 @@
                                     </div>
                                     <div class="gfx-field-desc" data-i18n="gfx_tod_desc">Dynamic 24-minute diurnal cycle or lock your favorite aesthetic horizon</div>
                                     <select id="gfx-select-time-of-day" class="gfx-select">
-                                        <option value="auto">Dynamic 24-Minute Day/Night Cycle</option>
-                                        <option value="06:30">Dawn / Golden Sunrise (06:30)</option>
-                                        <option value="12:00">Clear Daylight / High Noon (12:00)</option>
-                                        <option value="18:30">Sunset / Twilight Orange Horizon (18:30)</option>
-                                        <option value="22:30">Cyberpunk Midnight / Glowing Lanterns (22:30)</option>
+                                        <option value="auto" data-i18n="settings_time_cycle">24-minute day cycle</option>
+                                        <option value="06:30" data-i18n="settings_time_dawn">Dawn (06:30)</option>
+                                        <option value="12:00" data-i18n="settings_time_day">Noon (12:00)</option>
+                                        <option value="18:30" data-i18n="settings_time_evening">Sunset (18:30)</option>
+                                        <option value="22:30" data-i18n="settings_time_night">Night (22:30)</option>
                                     </select>
                                 </div>
 
@@ -1602,12 +1607,12 @@
                                 <!-- In-World Hologram Screens Toggle -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="sparkles" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>In-World 3D Holographic Popups</span>
+                                        <span><span class="tt-icon" data-icon="sparkles" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_holo">Holograms</span></span>
                                         <span class="gfx-field-tag">3D HUD</span>
                                     </div>
-                                    <div class="gfx-field-desc">Project cyber floating holograms when you open Terminal, Codex, or AGY</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_holo_desc">Show a hologram when a coding tool opens.</div>
                                     <label class="gfx-toggle-row">
-                                        <span>Enable 3D Hologram Screens</span>
+                                        <span data-i18n="settings_holo_on">Show holograms</span>
                                         <input type="checkbox" id="chk-game-inworld-holograms" class="gfx-checkbox" checked>
                                     </label>
                                 </div>
@@ -1632,26 +1637,26 @@
                     <!-- ================= TAB 5: SYSTEM & NETWORK ================= -->
                     <section class="settings-panel" data-panel="system" hidden>
                         <div class="gfx-section-block">
-                            <div class="gfx-section-label"><span class="tt-icon" data-icon="zap" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span>Real-time Telemetry & Performance</div>
+                            <div class="gfx-section-label"><span class="tt-icon" data-icon="zap" data-size="14" style="margin-right:6px;color:var(--cyber-cyan);"></span><span data-i18n="settings_network">Connection and performance</span></div>
                             <div class="gfx-options-grid">
                                 <!-- Ping Latency Indicator -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="activity" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Server Connection & Ping</span>
+                                        <span><span class="tt-icon" data-icon="activity" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_ping">Server connection</span></span>
                                         <span class="gfx-field-tag" id="sys-ping-latency">12 ms</span>
                                     </div>
-                                    <div class="gfx-field-desc">Real-time WebSocket round-trip latency to TeleTerm backend</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_ping_desc">Round-trip time to the game server.</div>
                                 </div>
 
                                 <!-- Telemetry Overlay Toggle -->
                                 <div class="gfx-field-card">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="gauge" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Performance Telemetry Chip</span>
-                                        <span class="gfx-field-tag">Metrics</span>
+                                        <span><span class="tt-icon" data-icon="gauge" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_monitor">Performance display</span></span>
+                                        <span class="gfx-field-tag" data-i18n="settings_metrics">Metrics</span>
                                     </div>
-                                    <div class="gfx-field-desc">Display FPS, RAM usage, and GPU draw-calls on the top navigation bar</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_monitor_desc">Show frame rate and latency in the top bar.</div>
                                     <label class="gfx-toggle-row">
-                                        <span>Show Telemetry Chips</span>
+                                        <span data-i18n="settings_monitor_on">Show performance</span>
                                         <input type="checkbox" id="chk-sys-telemetry" class="gfx-checkbox" checked>
                                     </label>
                                 </div>
@@ -1659,12 +1664,12 @@
                                 <!-- Cache & Session Reset -->
                                 <div class="gfx-field-card" style="grid-column: 1 / -1;">
                                     <div class="gfx-field-title">
-                                        <span><span class="tt-icon" data-icon="hard-drive" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span>Local Session & Asset Cache</span>
-                                        <span class="gfx-field-tag">Storage</span>
+                                        <span><span class="tt-icon" data-icon="hard-drive" data-size="14" style="margin-right:4px;color:var(--cyber-cyan);"></span><span data-i18n="settings_cache">Local cache</span></span>
+                                        <span class="gfx-field-tag" data-i18n="settings_storage">Storage</span>
                                     </div>
-                                    <div class="gfx-field-desc">Clear cached 3D assets, textures, and temporary UI states</div>
+                                    <div class="gfx-field-desc" data-i18n="settings_cache_desc">Remove cached models, textures and temporary settings.</div>
                                     <div style="margin-top: 10px;">
-                                        <button id="btn-sys-clearcache" class="cyber-btn-outline" type="button"><span class="tt-icon" data-icon="rotate-ccw" data-size="14" style="margin-right:6px;"></span>Clear Temporary Cache</button>
+                                        <button id="btn-sys-clearcache" class="cyber-btn-outline" type="button"><span class="tt-icon" data-icon="rotate-ccw" data-size="14" style="margin-right:6px;"></span><span data-i18n="settings_cache_clear">Clear cache</span></button>
                                     </div>
                                 </div>
                             </div>
@@ -1726,10 +1731,10 @@
     <script type="module" src="/js/core/audio-context-manager.js?v=46"></script>
     <script type="module" src="/js/ui/teleterm-icons.js?v=27"></script>
     <script src="/js/lofi-engine.js?v=25"></script>
-    <script src="/js/mmo-chat.js?v=27"></script>
+    <script src="/js/mmo-chat.js?v=28"></script>
     <script src="/js/xp-hud.js?v=25"></script>
-    <script src="/js/avatar-customizer.js?v=27"></script>
-    <script src="/js/multiplayer-client.js?v=30"></script>
+    <script src="/js/avatar-customizer.js?v=28"></script>
+    <script src="/js/multiplayer-client.js?v=31"></script>
     <script type="module" src="/js/inventory/player-inventory.js?v=27"></script>
     <script type="module" src="/js/voice-chat-manager.js?v=27"></script>
     <script type="module" src="/js/minigames/campfire-cooking-system.js?v=41"></script>
@@ -1739,13 +1744,13 @@
     <script type="module" src="/js/world/ghibli-sky-dome.js?v=43"></script>
     <script type="module" src="/js/world/firefly-swarm-system.js?v=43"></script>
     <script type="module" src="/js/world/zen-garden-pomodoro.js?v=45"></script>
-    <script type="module" src="/js/world/pet-companion-system.js?v=48"></script>
+    <script type="module" src="/js/world/pet-companion-system.js?v=49"></script>
 
     <!-- Application Script (ESM) -->
     <dialog id="private-host-dialog" aria-labelledby="private-host-title" aria-describedby="private-host-hint">
         <form id="private-host-form">
             <h2 id="private-host-title" data-i18n="private_host_title">Pair a private host</h2>
-            <p id="private-host-hint" data-i18n="private_host_hint">Open TeleTerm on your own machine and copy its one-time device pairing link.</p>
+            <p id="private-host-hint" data-i18n="private_host_hint">To use Terminal, Codex, AGY or ADE, open TeleTerm on your computer and copy its one-time device pairing link.</p>
             <label for="private-host-url" data-i18n="private_host_url">Pairing link</label>
             <input id="private-host-url" type="url" autocomplete="off" spellcheck="false" required>
             <p id="private-host-error" class="hidden" role="alert" data-i18n="private_host_invalid">Enter the one-time pairing link from your private host.</p>
@@ -1755,6 +1760,6 @@
             </div>
         </form>
     </dialog>
-    <script type="module" src="/app.js?v=61"></script>
+    <script type="module" src="/app.js?v=62"></script>
 </body>
 </html>
