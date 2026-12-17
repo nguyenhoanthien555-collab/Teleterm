@@ -4,7 +4,7 @@
  * evaluates proximity to targets, and dispatches unlock rewards.
  */
 
-import { audioContextManager } from '../core/audio-context-manager.js';
+import { audioContextManager } from '../core/audio-context-manager.js?v=46';
 
 export class QuestManager {
     constructor(options = {}) {

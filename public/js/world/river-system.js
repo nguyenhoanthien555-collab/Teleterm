@@ -1,6 +1,6 @@
 import { dressBank } from './shoreline.js';
 import * as THREE from 'three';
-import { batchFurniture } from './hub-furniture.js?v=3';
+import { batchFurniture } from './hub-furniture.js?v=5';
 import { RIVER_BRIDGE, RIVER_STONES, RIVER_WATER_Y, riverBridgeHeight, riverCenterZ } from './landmark-layout.js';
 
 /**

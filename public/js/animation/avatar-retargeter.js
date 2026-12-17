@@ -2,7 +2,7 @@ import { aimRod, carryPose } from '../inventory/handheld-items.js';
 import * as THREE from 'three';
 import { HumanoidContract } from './humanoid-contract.js?v=36';
 import { AnimationLibrary } from './animation-library.js?v=45';
-import { GRIP_PROFILES } from '../inventory/player-inventory.js?v=27';
+import { GRIP_PROFILES } from '../inventory/player-inventory.js?v=28';
 import { AvatarFaceRig } from './avatar-face-rig.js?v=40';
 import { SecondaryMotionSolver } from './secondary-motion.js?v=2';
 import { SkirtCloth } from './skirt-cloth.js';

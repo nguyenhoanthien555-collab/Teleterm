@@ -5,7 +5,7 @@
  */
 
 import { LauncherStateMachine, LauncherState } from './launcher-state-machine.js';
-import { TeleTermIcons } from '../ui/teleterm-icons.js';
+import { TeleTermIcons } from '../ui/teleterm-icons.js?v=27';
 
 export class DesktopLauncher {
     constructor(options = {}) {

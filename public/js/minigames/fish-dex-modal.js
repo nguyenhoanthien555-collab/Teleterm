@@ -1,4 +1,4 @@
-import { FISH_SPECIES } from './zen-fishing-system.js?v=41';
+import { FISH_SPECIES } from './zen-fishing-system.js?v=42';
 
 /**
  * FISH DEX MODAL (SỔ TAY CÁ BÁCH KHOA DEVELOPER)

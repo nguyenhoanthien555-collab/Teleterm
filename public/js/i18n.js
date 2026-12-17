@@ -266,6 +266,7 @@ export const TRANSLATIONS = {
         prompt_cook: 'Cook at the Campfire',
         prompt_pomodoro: 'Start Pomodoro',
         action_cast: 'Cast', action_reel: 'Reel!', action_autorun: 'Auto run',
+        action_casting: 'Casting…', action_waiting: 'Waiting…', action_reeling: 'Reeling…',
 
         // Quick Preset Buttons
         preset_btn_low: 'Low',
@@ -722,6 +723,7 @@ export const TRANSLATIONS = {
         prompt_cook: 'Nấu ăn bên lửa trại',
         prompt_pomodoro: 'Bắt đầu Pomodoro',
         action_cast: 'Thả câu', action_reel: 'Kéo cá!', action_autorun: 'Tự chạy',
+        action_casting: 'Thả cần…', action_waiting: 'Chờ cá…', action_reeling: 'Kéo cần…',
 
         // Quick Preset Buttons
         preset_btn_low: 'Thấp',

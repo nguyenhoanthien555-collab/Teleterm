@@ -417,13 +417,13 @@
             <span class="tt-icon" data-icon="sparkles" data-size="16" aria-hidden="true"></span>
             <span data-i18n="action_emotes">Emotes</span>
         </button>
-        <button id="btn-auto-run" type="button" class="mobile-action-btn" aria-pressed="false" data-i18n="action_autorun">Auto run</button>
-        <button id="btn-mobile-cast" type="button" class="mobile-action-btn btn-jump hidden">Cast</button>
+        <button id="btn-mobile-stop-action" type="button" class="mobile-action-btn btn-jump hidden" data-i18n="action_stop">Stop Action</button>
+        <button id="btn-auto-run" type="button" class="mobile-action-btn btn-jump" aria-pressed="false" data-i18n="action_autorun">Auto run</button>
+        <button id="btn-mobile-cast" type="button" class="mobile-action-btn btn-jump hidden" aria-live="polite">Cast</button>
         <button id="btn-mobile-drink" type="button" class="mobile-action-btn btn-jump hidden">
             <span class="tt-icon" data-icon="coffee" data-size="16" aria-hidden="true"></span>
             <span data-i18n="action_drink">Drink</span>
         </button>
-        <button id="btn-mobile-stop-action" type="button" class="mobile-action-btn btn-jump hidden" data-i18n="action_stop">Stop Action</button>
         <button id="btn-mobile-orientation" class="mobile-action-btn btn-orient" title="Toggle Screen Orientation">
             <span class="orientation-toggle-icon tt-icon" data-icon="refresh-cw" data-size="14"></span> <span class="orientation-toggle-text">Rotate</span>
         </button>
@@ -1688,16 +1688,9 @@
         </div>
     </div>
 
-    <!-- 17. Level-Up Celebration Modal -->
-    <div id="modal-level-up" class="cyber-modal-overlay hidden">
-        <div class="cyber-modal-card levelup-card">
-            <div class="levelup-sparks"><span class="tt-icon" data-icon="sparkles" data-size="28" style="color:var(--cyber-cyan);"></span></div>
-            <h2 class="levelup-header">LEVEL UP!</h2>
-            <div id="levelup-modal-level-num" class="levelup-level-num">LEVEL 2</div>
-            <div id="levelup-modal-title" class="levelup-title">New Title: Terminal Adept</div>
-            <p class="levelup-desc">You earned EXP from development activity and terminal operations!</p>
-            <button id="btn-close-level-up" class="cyber-btn-primary" style="margin-top:16px;">Continue Coding <span class="tt-icon" data-icon="flame" data-size="14" style="margin-left:6px;"></span></button>
-        </div>
+    <div id="level-up-notice" role="status" aria-atomic="true" hidden>
+        <span class="tt-icon" data-icon="sparkles" data-size="18" aria-hidden="true"></span>
+        <strong></strong><span class="rank"></span>
     </div>
 
     <!-- 17b. Full 36-Slot Player Inventory Modal -->
@@ -1735,7 +1728,7 @@
     <script type="module" src="/js/ui/teleterm-icons.js?v=27"></script>
     <script src="/js/lofi-engine.js?v=25"></script>
     <script src="/js/mmo-chat.js?v=28"></script>
-    <script src="/js/xp-hud.js?v=25"></script>
+    <script src="/js/xp-hud.js?v=26"></script>
     <script src="/js/avatar-customizer.js?v=28"></script>
     <script src="/js/multiplayer-client.js?v=32"></script>
     <script type="module" src="/js/inventory/player-inventory.js?v=28"></script>
@@ -1744,7 +1737,7 @@
     <script type="module" src="/js/shop/cyber-shop-system.js?v=41"></script>
     <script type="module" src="/js/ui/radial-emote-wheel.js?v=45"></script>
     <script type="module" src="/js/world/spatial-boombox-manager.js?v=42"></script>
-    <script type="module" src="/js/world/ghibli-sky-dome.js?v=43"></script>
+    <script type="module" src="/js/world/ghibli-sky-dome.js?v=44"></script>
     <script type="module" src="/js/world/firefly-swarm-system.js?v=43"></script>
     <script type="module" src="/js/world/zen-garden-pomodoro.js?v=45"></script>
 

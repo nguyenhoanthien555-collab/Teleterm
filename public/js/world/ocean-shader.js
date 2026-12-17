@@ -13,6 +13,25 @@ import * as THREE from 'three';
  * - Lightweight River & Terraced Paddy Shader Variants for 60+ FPS efficiency
  */
 
+// One set of wavelengths and directions for both the surface and floating props.
+const waves = [
+    [0.05, -0.99, 0.075, 19, 1],
+    [0.32, -0.95, 0.060, 9.5, 1.15],
+    [-0.25, -0.97, 0.045, 5.8, 1.35]
+];
+const waveTerms = waves.map(([x, z, steepness, length, speed]) => {
+    const k = 2 * Math.PI / length;
+    const norm = Math.hypot(x, z);
+    return { x: k * x / norm, z: k * z / norm, rate: Math.sqrt(9.8 * k) * speed * .45, amplitude: steepness / k };
+});
+export function oceanDisplacement(x, z, time) {
+    let height = 0;
+    for (const wave of waveTerms) {
+        height += wave.amplitude * Math.sin(wave.x * x + wave.z * z - wave.rate * time);
+    }
+    return height * (.34 + .66 * THREE.MathUtils.smoothstep(z, 77, 112));
+}
+
 export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
     return new THREE.ShaderMaterial({
         uniforms: {
@@ -72,9 +91,9 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
 
                 // Full swell stays below the pier's 0.12 m underside. Inshore waves lose amplitude.
                 float swell = mix(0.34, 1.0, smoothstep(77.0, 112.0, gridPoint.z));
-                p += gerstnerWave(vec2(0.05, -0.99), 0.075 * swell, 19.0, 1.0, gridPoint, tangent, binormal);
-                p += gerstnerWave(vec2(0.32, -0.95), 0.060 * swell, 9.5, 1.15, gridPoint, tangent, binormal);
-                p += gerstnerWave(vec2(-0.25, -0.97), 0.045 * swell, 5.8, 1.35, gridPoint, tangent, binormal);
+                ${waves.map(([x, z, steepness, length, speed]) =>
+                    `p += gerstnerWave(vec2(${x}, ${z}), ${steepness} * swell, ${length.toFixed(1)}, ${speed.toFixed(2)}, gridPoint, tangent, binormal);`
+                ).join('\n')}
 
                 vec3 normal = normalize(cross(binormal, tangent));
                 vNormal = normal;

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { oceanDisplacement } from '../world/ocean-shader.js?v=40';
+
+const CAST_SECONDS = 0.55;
 
 /**
  * ZEN FISHING SYSTEM (MINIGAME CÂU CÁ THƯ GIÃN)
@@ -22,6 +25,7 @@ export class ZenFishingSystem {
         this.terrain = terrainSystem;
         this.onToast = options.onToast || console.log;
         this.onCatch = options.onCatch || null;
+        this.oceanTime = options.oceanTime;
 
         // FSM State: 'IDLE' | 'CASTING' | 'FLOATING' | 'NIBBLE' | 'BITE' | 'REELING'
         this.state = 'IDLE';
@@ -31,6 +35,7 @@ export class ZenFishingSystem {
 
         // Spatial positions
         this.rodTipWorldPos = new THREE.Vector3();
+        this.castOrigin = new THREE.Vector3();
         this.bobberPos = new THREE.Vector3();
         this.targetWaterY = 0;
         this.currentWaterBiome = 'river';
@@ -38,6 +43,7 @@ export class ZenFishingSystem {
         // 3D Visual Objects
         this.group = new THREE.Group();
         this.group.name = 'ZenFishingMinigameGroup';
+        this.group.renderOrder = 11;
 
         // Zero-GC Line Rendering (10 points fixed Float32Array)
         this.linePointsCount = 10;
@@ -87,7 +93,7 @@ export class ZenFishingSystem {
         bGroup.name = 'FishingBobber';
 
         const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
-        const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 });
+        const redMat = new THREE.MeshStandardMaterial({ color: 0xf73823, emissive: 0x8b2211, roughness: 0.3 });
 
         // Bottom white half-sphere
         const bottom = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), whiteMat);
@@ -101,12 +107,13 @@ export class ZenFishingSystem {
         const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 8), redMat);
         antenna.position.y = 0.07;
         bGroup.add(antenna);
+        bGroup.scale.setScalar(1.45);
 
         return bGroup;
     }
 
     buildRippleMesh() {
-        const geo = new THREE.RingGeometry(0.08, 0.32, 24);
+        const geo = new THREE.RingGeometry(0.25, 0.31, 32);
         geo.rotateX(-Math.PI / 2);
         const mat = new THREE.MeshBasicMaterial({
             color: 0xbae6fd,
@@ -225,11 +232,11 @@ export class ZenFishingSystem {
         this.bobberMesh.visible = true;
 
         this.rippleMesh.position.set(targetX, this.targetWaterY + 0.01, targetZ);
-        this.rippleMesh.visible = true;
+        this.rippleMesh.visible = false;
         this.lineMesh.visible = true;
 
         this.state = 'CASTING';
-        this.stateTimer = 0.55; // 0.55s cast arc
+        this.stateTimer = CAST_SECONDS;
 
         this.playWhooshSound();
 
@@ -439,15 +446,25 @@ export class ZenFishingSystem {
                 return;
             }
             rodTipObject.getWorldPosition(this.rodTipWorldPos);
+            if (this.currentWaterBiome === 'south_pier' && this.oceanTime) {
+                const { x, y, z } = this.bobberPos;
+                this.targetWaterY = y + oceanDisplacement(x, z, this.oceanTime());
+                this.rippleMesh.position.y = this.targetWaterY + 0.045;
+            }
         }
 
         // FSM Updates
         if (this.state === 'CASTING') {
+            if (this.stateTimer === CAST_SECONDS) this.castOrigin.copy(this.rodTipWorldPos);
             this.stateTimer -= delta;
+            const t = 1 - Math.max(0, this.stateTimer) / CAST_SECONDS;
+            this.bobberMesh.position.lerpVectors(this.castOrigin, this.bobberPos, t);
+            this.bobberMesh.position.y += 4 * 1.05 * t * (1 - t) + t * (this.targetWaterY - this.bobberPos.y);
             if (this.stateTimer <= 0) {
+                this.rippleMesh.visible = true;
                 this.state = 'FLOATING';
                 this.stateTimer = 4.0 + Math.random() * 4.0; // 4s - 8s wait
-                this.triggerSplash(this.bobberPos.x, this.bobberPos.y, this.bobberPos.z);
+                this.triggerSplash(this.bobberPos.x, this.targetWaterY, this.bobberPos.z);
                 this.playSplashSound();
             }
         } else if (this.state === 'FLOATING') {
@@ -470,7 +487,7 @@ export class ZenFishingSystem {
                 this.state = 'BITE';
                 this.stateTimer = 2.4; // 2.4s bite window
                 this.biteWindowTimer = 1.8;
-                this.triggerSplash(this.bobberPos.x, this.bobberPos.y, this.bobberPos.z);
+                this.triggerSplash(this.bobberPos.x, this.targetWaterY, this.bobberPos.z);
                 this.playSplashSound();
 
                 if (window.multiplayerClient && typeof window.multiplayerClient.sendFishBite === 'function') {
@@ -498,14 +515,14 @@ export class ZenFishingSystem {
             this.stateTimer -= delta;
             // Arc bobber back toward player
             if (playerPos) {
-                this.bobberMesh.position.lerp(playerPos, 0.12);
+                this.bobberMesh.position.lerp(this.rodTipWorldPos, 1 - Math.exp(-8 * delta));
             }
         }
 
         // Bobber floating oscillation
         if (this.state === 'FLOATING') {
             const time = performance.now() / 1000;
-            this.bobberMesh.position.y = this.targetWaterY + Math.sin(time * 3.0) * 0.02;
+            this.bobberMesh.position.y = this.targetWaterY + 0.025 + Math.sin(time * 3.0) * 0.02;
             if (this.rippleMesh) {
                 const rScale = 1.0 + (time % 1.5) * 0.8;
                 this.rippleMesh.scale.set(rScale, rScale, rScale);
@@ -531,7 +548,7 @@ export class ZenFishingSystem {
                 const z = startZ + (endZ - startZ) * t;
 
                 // Natural catenary sagging curve
-                const sag = Math.sin(t * Math.PI) * (this.state === 'BITE' ? 0.05 : 0.35);
+                const sag = Math.sin(t * Math.PI) * (this.state === 'FLOATING' ? 0.35 : 0.05);
                 const y = startY + (endY - startY) * t - sag;
 
                 const idx = i * 3;

@@ -20,14 +20,7 @@ class XpHudManager {
             this.titleBadge = document.getElementById('hud-player-title');
             this.xpBarFill = document.getElementById('hud-xp-bar-fill');
             this.xpValText = document.getElementById('hud-xp-text');
-            this.levelUpModal = document.getElementById('modal-level-up');
-            this.btnLevelUpClose = document.getElementById('btn-close-level-up');
-
-            if (this.btnLevelUpClose && this.levelUpModal) {
-                this.btnLevelUpClose.addEventListener('click', () => {
-                    this.levelUpModal.classList.add('hidden');
-                });
-            }
+            this.levelNotice = document.getElementById('level-up-notice');
         });
     }
 
@@ -75,15 +68,14 @@ class XpHudManager {
     }
 
     showLevelUpCelebration(newLevel, newTitle) {
-        if (!this.levelUpModal) return;
-
-        const lvlNum = document.getElementById('levelup-modal-level-num');
-        const titleText = document.getElementById('levelup-modal-title');
-
-        if (lvlNum) lvlNum.textContent = `LEVEL ${newLevel}`;
-        if (titleText) titleText.textContent = `New Title: ${newTitle}`;
-
-        this.levelUpModal.classList.remove('hidden');
+        const notice = this.levelNotice;
+        if (!notice) return;
+        const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+        notice.querySelector('strong').textContent = (vi ? 'Lên cấp ' : 'Level up · ') + newLevel;
+        notice.querySelector('.rank').textContent = newTitle || '';
+        notice.hidden = false;
+        clearTimeout(this.levelNoticeTimer);
+        this.levelNoticeTimer = setTimeout(() => { notice.hidden = true; }, 3200);
 
         // Play gentle audio chime if AudioContext is unlocked
         if (window.lofiEngine && window.lofiEngine.ctx) {

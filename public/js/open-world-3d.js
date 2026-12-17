@@ -41,7 +41,7 @@ import { KumorinPortal } from './world/kumorin-portal.js';
 import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
 import { createHandheldItemMesh, attachHandheld } from './inventory/handheld-items.js';
-import { GRIP_PROFILES, ITEM_REGISTRY } from './inventory/player-inventory.js?v=27';
+import { GRIP_PROFILES, ITEM_REGISTRY } from './inventory/player-inventory.js?v=28';
 import { InWorldHologramSystem } from './ui/inworld-hologram-system.js?v=37';
 import { worldContext } from './world/world-context.js?v=36';
 import { QuestManager } from './quest/quest-manager.js?v=5';
@@ -450,6 +450,7 @@ export class OpenWorld3D {
 
         // 3q. Zen Fishing Minigame & Fish Dex Modal (Sprint 2.2)
         this.zenFishing = new ZenFishingSystem(this.scene, this.terrain, {
+            oceanTime: () => this.worldComposition.beach.oceanMat?.uniforms.uTime.value ?? 0,
             onToast: (msg, type) => this.onToast?.(msg, type),
             onCatch: (fish, weight) => {}
         });
@@ -2551,11 +2552,13 @@ export class OpenWorld3D {
         if (this.mobileCastButton) {
             const state = this.zenFishing?.state;
             const action = blocked || !this.rodTipObject || this.isSitting ? null :
-                state === 'IDLE' ? 'action_cast' : state === 'BITE' ? 'action_reel' : null;
+                state === 'IDLE' ? 'action_cast' : state === 'BITE' ? 'action_reel' :
+                state === 'CASTING' ? 'action_casting' : state === 'REELING' ? 'action_reeling' : 'action_waiting';
             if (action !== this.castAction) {
                 this.castAction = action;
                 this.mobileCastButton.classList.toggle('hidden', !action);
                 if (action) {
+                    this.mobileCastButton.disabled = state !== 'IDLE' && state !== 'BITE';
                     this.mobileCastButton.dataset.i18n = action;
                     this.mobileCastButton.textContent = window.TeleTermI18n?.t(action) || 'Cast';
                 }
@@ -3143,12 +3146,14 @@ export class OpenWorld3D {
         const inputBlocked = !this.canControlPlayer() || !!this.getGameplayOverlay() || isTextInput(document.activeElement);
         if (inputBlocked && !this.inputWasBlocked) this.clearPlayerInput();
         this.inputWasBlocked = inputBlocked;
-        this.updatePlayerAction(delta, inputBlocked);
         if (!window.isPhotoModeActive) {
             this.updatePlayerMovement(delta);
             this.updateCamera(delta);
         }
         window.playerInventory?.syncHeldVisibility?.();
+        // Resolve the bite before painting the controls, including the first actionable frame.
+        this.zenFishing?.update(delta, this.player?.position ?? null, this.rodTipObject);
+        this.updatePlayerAction(delta, inputBlocked);
         this.checkInteractions(inputBlocked);
         const inForest = this.kumorin.active;
         if (!inForest) this.trailGuide?.update(inputBlocked);
@@ -3165,11 +3170,6 @@ export class OpenWorld3D {
         if (inForest) this.kumorin.update(delta);
         else if (this.worldComposition) {
             this.worldComposition.update(delta, this.player?.position, this.camera.position);
-        }
-
-        // 2b. Update Zen Fishing Minigame (Zero-GC line rendering & FSM)
-        if (this.zenFishing) {
-            this.zenFishing.update(delta, this.player ? this.player.position : null, this.rodTipObject);
         }
 
         // 3. Update Realtime Multiplayer Remote Entities
@@ -3406,9 +3406,14 @@ export class OpenWorld3D {
             this.cameraFollowY += (position.y - this.cameraFollowY) * (1 - Math.exp(-heightResponse * delta));
         }
         const orbit = Math.cos(this.cameraRotation.pitch) * this.cameraDistance;
-        const x = position.x + Math.sin(this.cameraRotation.yaw) * orbit;
+        // See the float past the avatar without changing the player's input heading.
+        const fishing = this.zenFishing && this.zenFishing.state !== 'IDLE';
+        const offset = this.fishingCameraOffset ?? 0;
+        this.fishingCameraOffset = delta ? offset + ((fishing ? 0.29 : 0) - offset) * (1 - Math.exp(-7 * delta)) : 0;
+        const viewYaw = this.cameraRotation.yaw + this.fishingCameraOffset;
+        const x = position.x + Math.sin(viewYaw) * orbit;
         const y = this.cameraFollowY + Math.sin(this.cameraRotation.pitch) * this.cameraDistance + 1.65;
-        const z = position.z + Math.cos(this.cameraRotation.yaw) * orbit;
+        const z = position.z + Math.cos(viewYaw) * orbit;
         const focus = this.cameraFocus.set(position.x, this.cameraFollowY + 1.22, position.z);
         const direction = this.cameraSweep.set(x, Math.max(y, this.getTerrainHeight(x, z) + 0.45), z).sub(focus);
         const desiredDistance = direction.length();
