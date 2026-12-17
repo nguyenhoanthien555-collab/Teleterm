@@ -162,6 +162,15 @@ export class RiceFieldSystem {
                 edges.push([px, top - 0.048, pz, 0.14 + 0.052 * Math.cos(px + pz)]);
             }
         }
+        // Carry the field margin across both canal end walls in the same bank batches.
+        for (const sign of [-1, 1]) {
+            const z = RICE_CANAL.z + sign * (RICE_CANAL.length / 2 + .12);
+            for (let i = -3; i <= 3; i++) {
+                const x = RICE_CANAL.x + i * .23;
+                edges.push([x, Math.max(this.terrainSystem.getTerrainHeight(x, z), RICE_CANAL.waterY + .10),
+                    z + .05 * Math.sin(i * 2), .22 + .055 * Math.cos(i * 3)]);
+            }
+        }
         dressBank(this.scene, edges, 'RiceMargin');
 
         // Wooden irrigation sluice gates (Tonbo) connecting terrace tiers
@@ -231,8 +240,8 @@ export class RiceFieldSystem {
         });
 
         // Modular segments from z = 17.6 to z = -7.6 (length 25.2m along Tier 1 Eastern perimeter)
-        const zStart = 17.6;
-        const zEnd = -7.6;
+        const zStart = RICE_CANAL.z + RICE_CANAL.length / 2;
+        const zEnd = RICE_CANAL.z - RICE_CANAL.length / 2;
         const segCount = 14;
         const segLen = (zStart - zEnd) / segCount; // ~1.8m per module
 
@@ -278,6 +287,14 @@ export class RiceFieldSystem {
             this.canalSegments.push({ x: flumeX, z, y: yTerrain, width: totalW });
         }
 
+        for (const z of [zStart, zEnd]) {
+            const top = RICE_CANAL.waterY + .18;
+            const bottom = Math.min(top - .34, this.terrainSystem.getTerrainHeight(flumeX, z) - .18);
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(totalW + .05, top - bottom, .24), concreteMat);
+            cap.position.set(flumeX, (top + bottom) / 2, z);
+            cap.receiveShadow = true;
+            flumeGroup.add(cap);
+        }
         batchFurniture(flumeGroup);
         this.scene.add(flumeGroup);
 

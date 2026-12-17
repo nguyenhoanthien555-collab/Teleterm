@@ -558,6 +558,7 @@ export class PlayerInventory {
         this.slots = Array(36).fill(null);
         this.selectedSlot = null; // 0..8 (Hotbar index)
         this.equippedSlot = null; // 0..8 (Equipped slot index)
+        this.renderedHeldSlot = null;
         this.isBusyUsing = false;
         this.isInventoryOpen = false;
 
@@ -653,7 +654,7 @@ export class PlayerInventory {
                 this.toggleInventory();
             } else if (!this.isInventoryOpen && /^[1-9]$/.test(e.key)) {
                 e.preventDefault();
-                this.selectSlot(Number(e.key) - 1);
+                this.toggleSlot(Number(e.key) - 1);
             }
         });
     }
@@ -753,13 +754,13 @@ export class PlayerInventory {
 
         if (item) {
             this.equip(slotIndex);
-        } else {
-            // Empty slot: unequip current held item cleanly without equipping null
+            this.showItemTitleBanner(item);
+        } else if (this.equippedSlot !== null) {
             this.unequip();
+        } else {
+            this.showItemTitleBanner(null);
+            this.renderHotbar();
         }
-
-        this.showItemTitleBanner(item);
-        this.renderHotbar();
         if (this.isInventoryOpen) this.renderInventoryModal();
     }
 
@@ -776,6 +777,8 @@ export class PlayerInventory {
 
         if (!item) {
             this.titleBannerEl.classList.add('hidden');
+            this.titleBannerEl.classList.remove('fading');
+            this.titleBannerEl.textContent = '';
             return;
         }
 
@@ -790,9 +793,10 @@ export class PlayerInventory {
         // Short fade-in, brief visibility (1.5s), fade-out (Section 7)
         this.titleBannerTimer = setTimeout(() => {
             this.titleBannerEl.classList.add('fading');
-            setTimeout(() => {
+            this.titleBannerTimer = setTimeout(() => {
                 this.titleBannerEl.classList.add('hidden');
                 this.titleBannerEl.classList.remove('fading');
+                this.titleBannerTimer = null;
             }, 400);
         }, 1500);
     }
@@ -804,11 +808,11 @@ export class PlayerInventory {
 
         this.equippedSlot = slotIndex;
         this.selectedSlot = slotIndex;
-        this.renderHotbar();
 
         if (window.openWorld3D) {
             window.openWorld3D.equipHandheldItem(item);
         }
+        this.renderHotbar();
         window.dispatchEvent(new CustomEvent('teleterm:hotbar-select', { detail: { item } }));
 
         this.saveInventory();
@@ -817,6 +821,7 @@ export class PlayerInventory {
     unequip() {
         if (this.equippedSlot === null) return;
         this.equippedSlot = null;
+        this.showItemTitleBanner(null);
         this.renderHotbar();
 
         if (window.openWorld3D) {
@@ -936,6 +941,19 @@ export class PlayerInventory {
         this.selectedSwapSlot = null;
     }
 
+    // A seated, jumping or dancing avatar keeps the item equipped, but stows its mesh.
+    visibleHeldSlot() {
+        const world = window.openWorld3D;
+        if (this.equippedSlot === null || !world?.handheldItemMesh?.visible) return null;
+        return world.equippedItemDef?.id === this.getEquippedItem()?.id ? this.equippedSlot : null;
+    }
+
+    syncHeldVisibility() {
+        if (this.visibleHeldSlot() === this.renderedHeldSlot) return;
+        this.renderHotbar();
+        if (this.isInventoryOpen) this.renderInventoryModal();
+    }
+
     renderHotbar() {
         if (!this.hotbarContainer) {
             this.hotbarContainer = document.getElementById('hotbar-slots-container');
@@ -945,11 +963,12 @@ export class PlayerInventory {
         const i18n = window.TeleTermI18n;
         const isVi = i18n && i18n.getLanguage() === 'vi';
         this.hotbarContainer.innerHTML = '';
+        this.renderedHeldSlot = this.visibleHeldSlot();
 
         for (let i = 0; i < 9; i++) {
             const slotEl = document.createElement('div');
             const isSelected = (this.selectedSlot === i);
-            const isEquipped = (this.equippedSlot === i);
+            const isEquipped = (this.renderedHeldSlot === i);
 
             slotEl.className = 'inventory-slot' + (isSelected ? ' selected' : '') + (isEquipped ? ' active' : '');
             slotEl.setAttribute('data-slot-index', i);
@@ -986,7 +1005,7 @@ export class PlayerInventory {
 
             slotEl.addEventListener('click', (e) => {
                 e.stopPropagation();
-                this.selectSlot(i);
+                this.toggleSlot(i);
             });
 
             this.hotbarContainer.appendChild(slotEl);
@@ -1019,7 +1038,7 @@ export class PlayerInventory {
     createModalSlotElement(index, isVi) {
         const item = this.slots[index];
         const isHotbar = index < 9;
-        const isEquipped = (this.equippedSlot === index);
+        const isEquipped = (this.visibleHeldSlot() === index);
         const isSwapSource = (this.selectedSwapSlot === index);
 
         const slotEl = document.createElement('div');

@@ -1203,8 +1203,8 @@ export class LandmarksSystem {
             const cornerTerrainY = this.terrainSystem.getTerrainHeight(x + fx, z + fz);
             const relGround = cornerTerrainY - ty;
             const stiltTop = 0.08; // Bottom of timber deck
-            const stiltBottom = relGround - 0.20; // Embed 20cm into soil
-            const stiltLen = Math.max(0.35, stiltTop - stiltBottom);
+            const stiltBottom = Math.min(relGround - 0.20, stiltTop - 0.35);
+            const stiltLen = stiltTop - stiltBottom;
             const stiltY = (stiltTop + stiltBottom) / 2;
 
             // Deep-anchored timber foundation post
@@ -1216,7 +1216,7 @@ export class LandmarksSystem {
 
             // Carved stone foundation plinth resting firmly on ground
             const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.25, 0.36, 8), stoneMat);
-            plinth.position.set(fx, relGround + 0.06, fz);
+            plinth.position.set(fx, Math.min(relGround + 0.06, stiltTop - 0.18), fz);
             plinth.castShadow = true;
             plinth.receiveShadow = true;
             pavilion.add(plinth);
@@ -1353,10 +1353,10 @@ export class LandmarksSystem {
 
         // Hanging Japanese Paper Lantern (Chochin) with warm interior illumination
         const lanternGroup = new THREE.Group();
-        lanternGroup.position.set(0, 2.25, 0);
+        lanternGroup.position.set(0, 2.18, -1.32);
 
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.65, 6), borderMat);
-        cord.position.y = 0.35;
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.25, 6), borderMat);
+        cord.position.y = 0.30;
         lanternGroup.add(cord);
 
         const lanternMat = new THREE.MeshStandardMaterial({
@@ -1384,7 +1384,15 @@ export class LandmarksSystem {
         pavilion.add(lanternGroup);
 
         const joinery = carpentry(pavilion, this.furnitureMaterials.paper);
+        joinery.box(0x673923, 4.28, .12, .14, 0, 2.66, -1.32);
+        // Thin cedar boards laid over the dark deck. Reveal the substrate in the joints.
+        const plankDepth = TEA_PAVILION.deckSize / 24;
+        for (let i = 0; i < 24; i++) {
+            joinery.box([0x915632, 0x995f3b, 0x8a5031, 0x945b36][i % 4],
+                TEA_PAVILION.deckSize, .012, plankDepth - .007, 0, .238, (i - 11.5) * plankDepth);
+        }
         for (const side of [-1, 1]) {
+            joinery.box(0x613e28, .13, .10, .54, side*1.93, 2.62, 2.3);
             joinery.lantern(side*1.93, 2.1, 2.36);
             joinery.box(0x854329, .16, .86, .16, side*1.87, 2.36, 2.1, 0, -side*.78);
             joinery.box(0x6d3527, 5.99, .13, .17, 0, 2.49, side*2.91);
@@ -1400,8 +1408,6 @@ export class LandmarksSystem {
                 joinery.box(0xecd5ad,.13,.13,.034,dx,2.23,2.19,0,.785);
             }
         }
-        joinery.finish();
-
         // 5. Tatami Meditation Mats on deck
         const buildTatamiMat = (tx, tz) => {
             const matGroup = new THREE.Group();
@@ -1415,7 +1421,11 @@ export class LandmarksSystem {
                 const bStrip = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.035, 0.05), borderMat);
                 bStrip.position.z = bz;
                 matGroup.add(bStrip);
+                joinery.box(0xe1af58, 1.19, .003, .009, tx, .268, tz + bz * .96);
             });
+            for (let i = -13; i <= 13; i++) {
+                joinery.box(0xbec799, .009, .003, .728, tx + i * .042, .265, tz);
+            }
 
             pavilion.add(matGroup);
         };
@@ -1424,15 +1434,32 @@ export class LandmarksSystem {
         buildTatamiMat(0.85, 0.0);  // Tatami Mat #2
 
         // Low tea table in center
-        const teaTable = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 0.5), woodMat);
-        teaTable.position.set(0, 0.33, 0);
-        pavilion.add(teaTable);
+        joinery.box(0x613320, .7, .048, .5, 0, .396, 0);
+        joinery.box(0x9d3926, .55, .018, .36, 0, .429, 0);
+        for (const side of [-1, 1]) {
+            joinery.box(0x492919, .048, .13, .39, side*.205, .308, 0);
+            joinery.box(0xe0af60, .55, .012, .012, 0, .443, side*.174);
+            joinery.box(0xe0af60, .012, .012, .338, side*.269, .443, 0);
+        }
+        joinery.finish();
 
-        // Ceramic matcha tea bowl & bamboo whisk
-        const bowlMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3 });
-        const teaBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.03, 0.045, 12), bowlMat);
-        teaBowl.position.set(0.08, 0.44, 0.05);
-        pavilion.add(teaBowl);
+        // Small cast-iron kettle with a loop handle, flanked by two cups of tea.
+        const vessel = (geometry, material, px, py, pz) => {
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.set(px, py, pz);
+            mesh.castShadow = true;
+            pavilion.add(mesh);
+            return mesh;
+        };
+        vessel(new THREE.SphereGeometry(.109, 16, 10), ridgeMat, 0, .508, -.035).scale.y = .73;
+        vessel(new THREE.CylinderGeometry(.066, .08, .019, 16), hinokiMat, 0, .577, -.035);
+        vessel(new THREE.SphereGeometry(.018, 8, 6), ridgeMat, 0, .599, -.035);
+        vessel(new THREE.TorusGeometry(.095, .009, 6, 16, Math.PI), ridgeMat, 0, .54, -.035);
+        vessel(new THREE.CylinderGeometry(.016, .035, .105, 10), ridgeMat, 0, .548, .073).rotation.x = .89;
+        for (const side of [-1, 1]) {
+            vessel(new THREE.CylinderGeometry(.057, .039, .081, 12), tatamiMat, side*.18, .479, .045);
+            vessel(new THREE.CylinderGeometry(.047, .047, .003, 12), woodMat, side*.18, .521, .045);
+        }
 
         // 6. Shishi-odoshi (Bamboo water fountain rocker)
         const fountainGroup = new THREE.Group();

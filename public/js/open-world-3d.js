@@ -35,6 +35,7 @@ import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=47';
 import { DEFAULT_AVATAR_PRESET, applyAvatarPalette, applyAvatarPreset, normalizeAvatarPreset } from './animation/avatar-styling.js?v=2';
 import { InteractionManager } from './interaction/interaction-manager.js?v=39';
 import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.js?v=4';
+import { benchFootprints } from './world/companion-path.js';
 import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
 import { createHandheldItemMesh, attachHandheld } from './inventory/handheld-items.js';
@@ -543,6 +544,9 @@ export class OpenWorld3D {
             this.petCompanionSystem = window.petCompanionSystem;
         }
         if (this.interactionManager) {
+            if (this.petCompanionSystem) {
+                this.petCompanionSystem.benches = benchFootprints(this.interactionManager.anchors.values());
+            }
             this.interactionManager.registerAnchor({
                 id: 'pet_companion_anchor',
                 type: 'custom',
@@ -3126,6 +3130,7 @@ export class OpenWorld3D {
             this.updatePlayerMovement(delta);
             this.updateCamera(delta);
         }
+        window.playerInventory?.syncHeldVisibility?.();
         this.checkInteractions(inputBlocked);
         this.trailGuide?.update(inputBlocked);
 
@@ -3498,6 +3503,7 @@ export class OpenWorld3D {
 
         let target = null;
         let bestScore = Infinity;
+        let lookingAtPet = false;
         if (playerPos) {
             const aimX = -Math.sin(this.cameraRotation.yaw);
             const aimZ = -Math.cos(this.cameraRotation.yaw);
@@ -3506,6 +3512,14 @@ export class OpenWorld3D {
                 const dz = candidate.posZ - playerPos.z;
                 const ahead = (dx * aimX + dz * aimZ) / Math.max(0.5, Math.hypot(dx, dz));
                 const petBias = candidate.data?.category === 'pet_companion' ? 1.7 : 0;
+                if (petBias) {
+                    if (this.locomotion.speed > 0.06 || ahead < 0.32 || this.playerEmote ||
+                        (this.zenFishing && this.zenFishing.state !== 'IDLE')) continue;
+                    lookingAtPet = true;
+                    const now = performance.now();
+                    this.petFocusSince ??= now;
+                    if (now - this.petFocusSince < 200) continue;
+                }
                 const sticky = candidate.key === this.interactTargetKey ? 0.16 : 0;
                 const score = candidate.dist + 0.6 * (1 - ahead) + petBias - sticky;
                 if (score < bestScore) {
@@ -3514,6 +3528,7 @@ export class OpenWorld3D {
                 }
             }
         }
+        if (!lookingAtPet) this.petFocusSince = null;
         this.activeInteractTarget = target;
         this.interactTargetKey = target?.key ?? null;
         this.nearbyAnchor = target?.type === 'anchor' ? target.data : null;

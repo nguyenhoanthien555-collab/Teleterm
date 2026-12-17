@@ -46,6 +46,17 @@ class MmoChatClient {
             this.whisperBanner = document.getElementById('chat-whisper-banner');
             this.btnCloseChat = document.getElementById('btn-toggle-mmo-chat');
             this.btnFloatingOpen = document.getElementById('btn-floating-chat-open');
+            if (window.matchMedia?.('(pointer: coarse)').matches) {
+                const welcome = this.messagesList?.querySelector('[data-i18n-html="chat_welcome"]');
+                if (welcome) welcome.dataset.i18nHtml = 'chat_touch_welcome';
+                if (this.chatInput) this.chatInput.dataset.i18nPlaceholder = 'chat_touch_placeholder';
+                if (this.btnFloatingOpen) {
+                    this.btnFloatingOpen.dataset.i18n = 'chat_touch_open';
+                    this.btnFloatingOpen.dataset.i18nTitle = 'chat_touch_open';
+                }
+                if (this.btnCloseChat) this.btnCloseChat.dataset.i18nTitle = 'chat_touch_close';
+                window.TeleTermI18n?.applyToDOM();
+            }
 
             if (this.container) {
                 this.isOpen = !this.container.classList.contains('chat-closed');

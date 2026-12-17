@@ -3962,7 +3962,7 @@ body:not(.mode-explore) .anime-comic-speech-bubble {
     body.force-landscape .cyber-top-nav {
         width: 100vh !important;
         width: 100dvh !important;
-        height: 40px !important;
+        height: 44px !important;
         padding: 0 16px !important;
         position: absolute !important;
         top: 0 !important;
@@ -4053,16 +4053,17 @@ body:not(.mode-explore) .anime-comic-speech-bubble {
     body.force-landscape .terminal-cyber-wrapper {
         width: 100vh !important;
         width: 100dvh !important;
-        height: calc(100vw - 42px) !important;
-        top: 42px !important;
+        height: calc(100vw - 44px) !important;
+        top: 44px !important;
     }
 }
 
 /* ==================== NATIVE PHYSICAL MOBILE LANDSCAPE ==================== */
 @media (orientation: landscape) and (max-height: 550px) {
     .cyber-top-nav {
-        height: 38px !important;
-        padding: 0 16px !important;
+        height: calc(46px + env(safe-area-inset-top)) !important;
+        padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)) !important;
+        box-sizing: border-box;
     }
     .nav-brand .brand-title {
         font-size: 13px !important;
@@ -4101,14 +4102,14 @@ body:not(.mode-explore) .anime-comic-speech-bubble {
         padding: 8px 16px !important;
     }
     .terminal-cyber-wrapper {
-        top: 40px !important;
-        height: calc(100vh - 40px) !important;
+        top: calc(46px + env(safe-area-inset-top)) !important;
+        height: calc(100dvh - 46px - env(safe-area-inset-top)) !important;
     }
     #mmo-chat-container {
         max-width: 340px !important;
         max-height: 65vh !important;
-        top: 46px !important;
-        left: 16px !important;
+        top: calc(50px + env(safe-area-inset-top)) !important;
+        left: max(16px, env(safe-area-inset-left)) !important;
     }
 }
 
@@ -9995,7 +9996,6 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 @media (max-width: 640px) {
     .game-only #btn-open-private-host { display: none !important; }
     .tod-quest-toast { top: auto; bottom: max(155px, 23dvh); z-index: 500; padding: 9px 12px; }
-    body:has(#modal-mobile-full-tools:not(.hidden)) .tod-quest-toast { display: none; }
 }
 
 /* Keep the nine inventory slots between the thumb controls in landscape. */
@@ -10163,7 +10163,8 @@ body.mode-explore :is(.gfx-field-desc, .gfx-btn-sub, .mob-tool-sub, .fish-card-l
 body.mode-explore .fish-card.locked { opacity: 1; filter: none; }
 body.mode-explore .fish-dex-summary b { color: var(--claude-accent); }
 body.mode-explore:has(:is(#modal-fish-dex, .cyber-modal-overlay, .pet-companion-overlay,
-    #modal-zen-pomodoro, #modal-boombox-controls, #modal-campfire-cooking, #photo-studio-modal):not(.hidden),
+    #modal-zen-pomodoro, #modal-boombox-controls, #modal-campfire-cooking, #photo-studio-modal,
+    #modal-mobile-full-tools):not(.hidden),
     #trail-atlas[open], #private-host-dialog[open]) .tod-quest-toast { display: none; }
 body.mode-explore .zen-pomodoro-overlay { z-index: 100050; }
 body.mode-explore .pomodoro-card {
@@ -10221,6 +10222,19 @@ body.mode-explore :is(.fish-dex-close-btn, .pet-close-btn, .modal-close-btn, .mo
         .mobile-tools-trigger-btn, .gfx-select, .fish-dex-tab, .nb-filter-btn, .avatar-preset-btn,
         .cyber-btn-primary, .modal-close-btn, .mobile-drawer-close-btn) { min-height: 44px; }
     body.mode-explore :is(.g-tracker-btn-list, .g-tracker-btn-collapse) { width: 36px; height: 36px; }
+    body.mode-explore #genshin-quest-tracker.collapsed {
+        left: max(12px, env(safe-area-inset-left)) !important;
+        top: calc(106px + env(safe-area-inset-top)) !important;
+        min-width: 44px !important;
+        border-radius: 12px !important;
+        padding: 0 !important;
+    }
+    body.mode-explore .genshin-quest-tracker.collapsed .g-tracker-bookmark-tab {
+        width: 100%;
+        min-height: 44px;
+        justify-content: center;
+    }
+    .g-tracker-bm-diamond { display: none; }
     body.mode-explore .g-tracker-header { padding-block: 2px; }
     body.mode-explore .g-tracker-header .g-tracker-category { display: none; }
     body.mode-explore .g-tracker-title { font-size: 12px; line-height: 16px; }
@@ -10251,6 +10265,16 @@ body.mode-explore :is(.fish-dex-close-btn, .pet-close-btn, .modal-close-btn, .mo
     body.mode-explore .nb-quest-card { padding: 10px; }
     body.mode-explore :is(.nb-card-type-row, .nb-card-footer) { flex-wrap: wrap; gap: 6px; }
     body.mode-explore .nb-btn-action { min-height: 44px; }
+}
+@media (pointer: coarse) {
+    .chat-hotkey-badge { display: none; }
+}
+button.g-tracker-bookmark-tab {
+    color: inherit;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 0;
 }
 @media (max-width: 380px) {
     body.mode-explore :is(.nb-icon, .nb-subtitle) { display: none; }

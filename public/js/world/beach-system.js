@@ -169,11 +169,12 @@ export class BeachSystem {
         const pilings = new THREE.InstancedMesh(
             new THREE.CylinderGeometry(0.14, 0.14, 2.2, 8), pilingMat, pilingPairs * 2
         );
-        const pilingOffset = pierWidth / 2 - 0.25;
+        // The last pair supports the wide head, leaving the bench approach clear.
+        const pilingOffset = index => (index === pilingPairs - 1 ? PIER.headWidth : pierWidth) / 2 - 0.25;
         for (let j = 0; j < pilingPairs; j++) {
             const z = (j / (pilingPairs - 1) - 0.5) * (pierLength - 2.0);
-            pilings.setMatrixAt(j * 2, placement.makeTranslation(-pilingOffset, -0.65, z));
-            pilings.setMatrixAt(j * 2 + 1, placement.makeTranslation(pilingOffset, -0.65, z));
+            pilings.setMatrixAt(j * 2, placement.makeTranslation(-pilingOffset(j), -0.65, z));
+            pilings.setMatrixAt(j * 2 + 1, placement.makeTranslation(pilingOffset(j), -0.65, z));
         }
         pilings.computeBoundingSphere();
         pier.add(pilings);
@@ -197,8 +198,8 @@ export class BeachSystem {
         // Rope wraps and lanterns sit over the existing posts, outside the center lane.
         const wraps = [], lamps = [], shades = [];
         for (const side of [-1, 1]) {
-            const x = side * pilingOffset;
             for (let i = 0; i < pilingPairs; i++) {
+                const x = side * pilingOffset(i);
                 const z = (i / (pilingPairs - 1) - 0.5) * (pierLength - 2);
                 for (let j = 0; j < 3; j++) {
                     wraps.push([x, 0.285 + j * 0.044, z, 0.155, 0.04, 0.155, j === 1 ? 0xb38558 : 0xe2c08a]);

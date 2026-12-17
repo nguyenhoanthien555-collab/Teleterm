@@ -187,7 +187,7 @@ export class PathSystem {
         pathGroup.add(this.generateRibbonMesh(approach, 12, 2.12, pathMat));
 
         // Generate Ribbon Mesh for Bamboo Forest Branch
-        const bambooMesh = this.generateRibbonMesh(bambooCurve, 45, 2.0, pathMat);
+        const bambooMesh = this.generateRibbonMesh(bambooCurve, 45, 2.0, pathMat, true);
         pathGroup.add(bambooMesh);
 
         // Generate Ribbon Mesh for Maple Valley Branch
@@ -207,7 +207,9 @@ export class PathSystem {
             const branch = new THREE.CatmullRomCurve3(link.map(([x, z]) =>
                 new THREE.Vector3(x, this.terrainSystem.getTerrainHeight(x, z), z)));
             this.branchCurves.push(branch);
-            pathGroup.add(this.generateRibbonMesh(branch, 24, 1.65, pathMat));
+            const [endX, endZ] = link[link.length - 1];
+            const endsAtBridge = endX === RICE_BRIDGE.x + RICE_BRIDGE.span / 2 && endZ === RICE_BRIDGE.z;
+            pathGroup.add(this.generateRibbonMesh(branch, 24, 1.65, pathMat, !endsAtBridge));
         }
 
         // Generate Round Level Gravel Viewing Pad before the bench
@@ -279,7 +281,7 @@ export class PathSystem {
         return padMesh;
     }
 
-    generateRibbonMesh(curve, segments, width, mat) {
+    generateRibbonMesh(curve, segments, width, mat, roundEnd = false) {
         const length = curve.getLength();
         const steps = Math.max(segments, Math.ceil(length / 0.4));
         const slices = 6;
@@ -290,7 +292,10 @@ export class PathSystem {
             const pt = curve.getPointAt(t);
             const tangent = curve.getTangentAt(t);
             const lateral = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-            const half = width / 2 + 0.045 * Math.sin(pt.x * 3 + pt.z * 2.8);
+            // Feather unpaved approaches into grass, retaining square joints at steps and bridges.
+            const end = roundEnd ? Math.max(0, 1 - (1 - t) * length / width) : 0;
+            const half = (width / 2 + 0.045 * Math.sin(pt.x * 3 + pt.z * 2.8))
+                * Math.sqrt(1 - .99 * end * end);
             if (prev) {
                 const dx = pt.x - prev.x, dz = pt.z - prev.z;
                 const pad = half + 2;
@@ -306,7 +311,7 @@ export class PathSystem {
                 const offset = (1 - 2 * u) * half;
                 const x = pt.x + lateral.x * offset, z = pt.z + lateral.z * offset;
                 const b = positions.length / 3;
-                positions.push(x, this.terrainSystem.getTerrainHeight(x, z) + 0.022, z);
+                positions.push(x, this.terrainSystem.getTerrainHeight(x, z) + .022 - .035 * end ** 4, z);
                 uvs.push(u, length * t / 3.25);
                 if (!i || !j) continue;
                 const a = b - slices - 2;

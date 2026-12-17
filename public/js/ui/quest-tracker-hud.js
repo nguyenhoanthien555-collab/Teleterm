@@ -25,6 +25,11 @@ export class QuestTrackerHud {
         this.createElements();
         this.bindEvents();
         this.render();
+        const compact = window.matchMedia?.('(pointer: coarse) and (max-height: 550px), (max-width: 768px) and (max-height: 550px)');
+        if (compact?.matches) this.collapse();
+        compact?.addEventListener('change', e => {
+            if (e.matches) this.collapse();
+        });
     }
 
     createElements() {
@@ -37,11 +42,11 @@ export class QuestTrackerHud {
         el.id = 'genshin-quest-tracker';
         el.className = 'genshin-quest-tracker';
         el.innerHTML = `
-            <div class="g-tracker-bookmark-tab" id="g-tracker-bookmark-tab" title="Mở danh sách nhiệm vụ / Click to expand">
+            <button type="button" class="g-tracker-bookmark-tab" id="g-tracker-bookmark-tab" aria-controls="g-tracker-body" aria-label="Mở nhiệm vụ / Expand quests">
                 <span class="g-tracker-bm-icon"><span class="tt-icon tt-icon-16" data-icon="book-open"></span></span>
                 <span class="g-tracker-bm-diamond">◆</span>
                 <span class="g-tracker-bm-indicator" id="g-tracker-bm-indicator"></span>
-            </div>
+            </button>
             <div class="g-tracker-header" id="g-tracker-header" title="Click to view all Quests & Bounties">
                 <div class="g-tracker-header-left">
                     <span class="g-tracker-category" id="g-tracker-category">[Cốt Truyện]</span>

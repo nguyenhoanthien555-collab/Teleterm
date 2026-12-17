@@ -15,6 +15,7 @@
 
 import * as THREE from '/vendor/three/build/three.module.js';
 import { ONSEN_POOL, RIVER_WATER_Y, riverCenterZ } from './landmark-layout.js';
+import { avoidBenches, keepOnDeck } from './companion-path.js';
 
 // 3D Heart Geometry Factory for Petting / Feeding Reactions
 function createHeartGeometry() {
@@ -368,7 +369,7 @@ export class PetEntity {
     /**
      * Updates kinematics, steering behaviors, and quadruped skeletal animations
      */
-    update(delta, playerPos = null, playerMesh = null, terrain = null, ownerSeated = false) {
+    update(delta, playerPos = null, playerMesh = null, terrain = null, ownerSeated = false, benches = []) {
         this.trotPhase += delta * this.speed * 8.5;
         this.tailPhase += delta * (this.state === 'INTERACT' ? 14.0 : (this.state === 'FOLLOW' ? 8.0 : 3.0));
         this.pantPhase += delta * 4.0;
@@ -394,6 +395,8 @@ export class PetEntity {
             if (Math.hypot((target.x - ONSEN_POOL.x) / ONSEN_POOL.radiusX, (target.z - ONSEN_POOL.z) / ONSEN_POOL.radiusZ) < 1.03) {
                 target.set(ONSEN_POOL.x + 0.75, target.y, ONSEN_POOL.exitZ + 0.45);
             }
+            keepOnDeck(target, playerPos);
+            avoidBenches(target, benches, playerPos, this.position);
             const diff = this.followVelocity.subVectors(target, this.position);
             diff.y = 0;
             const dist = diff.length();
@@ -403,7 +406,7 @@ export class PetEntity {
                 this.position.copy(target);
                 this.velocity.set(0, 0, 0);
                 this.speed = 0;
-            } else if (dist > 0.65) {
+            } else if (dist > 0.24) {
                 // FOLLOW STATE with Arrival Deceleration
                 this.state = 'FOLLOW';
                 const maxSpeed = dist > 6.0 ? 8.2 : 4.8;
@@ -438,6 +441,8 @@ export class PetEntity {
             const resolved = terrain?.resolveCollision?.(this.position.x, this.position.z, x, z, 0.18);
             this.position.x = resolved?.x ?? x;
             this.position.z = resolved?.z ?? z;
+            keepOnDeck(this.position, playerPos);
+            avoidBenches(this.position, benches, this.position);
             const groundY = terrain?.getTerrainHeight?.(this.position.x, this.position.z) ??
                 terrain?.getHeightAt?.(this.position.x, this.position.z) ?? playerPos.y;
             this.isSwimming = groundY < RIVER_WATER_Y - 0.22 && Math.abs(this.position.z - riverCenterZ(this.position.x)) < 6.5;
@@ -452,7 +457,21 @@ export class PetEntity {
             this.yaw += yawDiff * Math.min(1.0, delta * 8.0);
         } else if (this.isRemote) {
             // --- 2. REMOTE CLIENT INTERPOLATION (Dead Reckoning LERP) ---
-            this.position.lerp(this.targetPosition, Math.min(1.0, delta * 12.0));
+            const oldX = this.position.x, oldZ = this.position.z;
+            const warped = this.position.distanceToSquared(this.targetPosition) > 36;
+            if (warped) {
+                this.position.copy(this.targetPosition);
+            } else {
+                this.position.lerp(this.targetPosition, 1 - Math.exp(-16 * delta));
+            }
+            avoidBenches(this.position, benches, this.position);
+            // Drive the gait from rendered displacement, including on clients
+            // that receive only position snapshots. Never trot through a warp.
+            const travel = Math.hypot(this.position.x - oldX, this.position.z - oldZ);
+            this.speed = warped ? 0 : THREE.MathUtils.lerp(this.speed,
+                Math.min(8.2, travel / Math.max(delta, 0.001)), 1 - Math.exp(-12 * delta));
+            this.isSwimming = this.position.y < RIVER_WATER_Y - 0.18 &&
+                Math.abs(this.position.z - riverCenterZ(this.position.x)) < 6.5;
             let yawDiff = this.targetYaw - this.yaw;
             while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
             while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
@@ -784,7 +803,7 @@ export class PetCompanionSystem {
      */
     update(delta, playerPos = null, playerMesh = null, ownerSeated = false) {
         if (this.localPet) {
-            this.localPet.update(delta, playerPos, playerMesh, this.terrain, ownerSeated);
+            this.localPet.update(delta, playerPos, playerMesh, this.terrain, ownerSeated, this.benches);
         }
 
         // 10Hz WebSocket Sync Broadcast
@@ -815,7 +834,7 @@ export class PetCompanionSystem {
 
         // Update Remote Pets (Dead Reckoning LERP)
         for (const [ownerId, pet] of this.remotePets.entries()) {
-            pet.update(delta, null, null, this.terrain);
+            pet.update(delta, null, null, this.terrain, false, this.benches);
         }
     }
 
