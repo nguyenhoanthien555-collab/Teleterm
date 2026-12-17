@@ -25,7 +25,7 @@ export class QuestTrackerHud {
         this.createElements();
         this.bindEvents();
         this.render();
-        const compact = window.matchMedia?.('(pointer: coarse) and (max-height: 550px), (max-width: 768px) and (max-height: 550px)');
+        const compact = window.matchMedia?.('(max-width: 640px), (max-width: 900px) and (max-height: 550px), (pointer: coarse) and (max-height: 550px)');
         if (compact?.matches) this.collapse();
         compact?.addEventListener('change', e => {
             if (e.matches) this.collapse();

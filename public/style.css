@@ -10034,6 +10034,15 @@ button.g-tracker-bookmark-tab {
 @media (max-width: 550px) and (orientation: portrait) {
     body.mode-explore:not(.force-landscape) .hotbar-item-title-banner {
         bottom: calc(264px + env(safe-area-inset-bottom));
+        left: 10px;
+        transform: none;
+        box-sizing: border-box;
+        max-width: calc(100vw - 156px);
+        padding: 7px 10px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: 12px;
     }
     body.mode-explore:not(.force-landscape) .tod-quest-toast {
         top: calc(212px + env(safe-area-inset-top));
@@ -10074,5 +10083,19 @@ button.g-tracker-bookmark-tab {
     body.mode-explore .hotbar-slots-container .inventory-slot { flex: 0 1 44px; width: 44px; }
     .hotbar-slots-container .inventory-slot:not(:has(.slot-icon)):not(.selected) { display: none; }
     .player-inventory-hotbar:not(:has(.slot-icon)) { display: none; }
+    #player-inventory-hotbar.player-inventory-hotbar { pointer-events: none; }
+    #player-inventory-hotbar .hotbar-slots-container { pointer-events: auto; }
     body.mode-explore:has(#btn-mobile-cast:not(.hidden), #btn-mobile-drink:not(.hidden), #btn-mobile-stop-action:not(.hidden)) .tod-quest-toast { display: none; }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+    body.mode-explore:not(.force-landscape) .tod-quest-toast {
+        top: calc(106px + env(safe-area-inset-top));
+        left: 68px;
+        max-width: min(270px, calc(100vw - 82px));
+        padding: 6px 10px;
+        font-size: 12px;
+        pointer-events: none;
+    }
+    body.mode-explore:has(#genshin-quest-tracker:not(.collapsed)) .tod-quest-toast,
+    body.mode-explore:has(#trail-bearing:not([hidden])) .tod-quest-toast { display: none; }
 }
