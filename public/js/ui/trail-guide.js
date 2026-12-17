@@ -28,8 +28,28 @@ function el(tag, text = '') {
     return node;
 }
 
-// Render only when opened. The canvas uses the same X/Z coordinates as the scene.
-function drawAtlas(canvas, world, player) {
+// Keep the map labels clear of the player. Navigation still targets the original anchors.
+export function atlasPins(player) {
+    const pins = [];
+    for (const [, , x, z] of destinations) {
+        let pin;
+        for (let radius = 0; radius <= 48 && !pin; radius += 2) {
+            for (let i = 0; i < 24; i++) {
+                const a = i * Math.PI / 12;
+                const px = x + radius * Math.cos(a), pz = z + radius * Math.sin(a);
+                if (Math.abs(px) > 68 || Math.abs(pz - 15) > 93 || Math.hypot(px - player.x, pz - player.z) < 10) continue;
+                if (pins.every(p => Math.hypot(p.x - px, p.z - pz) >= 13)) {
+                    pin = { x: px, z: pz };
+                    break;
+                }
+            }
+        }
+        pins.push(pin || { x, z });
+    }
+    return pins;
+}
+
+function drawAtlas(canvas, world, player, target) {
     const ctx = canvas.getContext('2d');
     ctx.setTransform(4, 0, 0, 4, 300, 340);
     function box(x, z, w, d, color) {
@@ -49,13 +69,22 @@ function drawAtlas(canvas, world, player) {
         ctx.lineWidth = width;
         ctx.stroke();
     }
-    box(0, 15, 150, 200, '#b5cda5');
-    box(0, 69, 150, 42, '#ebd6a4');
-    box(0, 103, 150, 42, '#65a9b1');
+    ctx.lineCap = 'round';
+    box(0, 15, 150, 200, '#cdd5ab');
+    box(0, 69, 150, 42, '#edd7a6');
+    box(0, 103, 150, 42, '#63a9ab');
+    for (let z = 82; z < 116; z += 4) {
+        stroke(Array.from({length: 151}, (_, i) => ({ x: i - 75, z: z + Math.sin(i * .32 + z) * .46 })),
+            z === 82 ? '#fff7dc' : '#daede453', z === 82 ? 1.2 : .4);
+    }
     for (const [x, z, color] of [[-27, -39, '#77a584'], [28, -16, '#e6b0a5'], [48, -35, '#db9a65']]) {
         for (let i = 4; i > 0; i--) oval(x, z, 7 * i, 8 * i, color + '72');
     }
-    for (const c of ALPINE_CRAGS) oval(c.x, c.z, c.sx, c.sz, '#657d72');
+    for (const c of ALPINE_CRAGS) {
+        oval(c.x, c.z, c.sx, c.sz, '#657d72');
+        oval(c.x, c.z - c.sz * .16, c.sx * .71, c.sz * .72, '#91a294');
+        oval(c.x, c.z - c.sz * .32, c.sx * .38, c.sz * .38, '#e3e6cf');
+    }
     for (const { position, type } of world.trees.trees) {
         oval(position.x, position.z, 2.1, 1.9, type === 'sakura' ? '#d88484' : '#447665');
     }
@@ -63,7 +92,11 @@ function drawAtlas(canvas, world, player) {
     stroke(Array.from({ length: 151 }, (_, i) => ({ x: i - 75, z: riverCenterZ(i - 75) })), '#559fae', RIVER_HALF_WIDTH * 2);
     stroke(Array.from({ length: 37 }, (_, i) => ({ x: mapleStreamX(i - 50), z: i - 50 })), '#559fae', 2);
     for (const p of [ZEN_POND, ONSEN_POOL]) oval(p.x, p.z, p.radiusX, p.radiusZ, '#388999');
-    for (const curve of [world.path.pathCurve, ...world.path.branchCurves]) stroke(curve.getSpacedPoints(90), '#fff1c8', 1.65);
+    for (const curve of [world.path.pathCurve, ...world.path.branchCurves]) {
+        const points = curve.getSpacedPoints(90);
+        stroke(points, '#a98c63', 2.4);
+        stroke(points, '#fff1c8', 1.65);
+    }
     box(HUB_DECK.x, HUB_DECK.z, HUB_DECK.width, HUB_DECK.depth, '#946447');
     box(PIER.x, PIER.start + PIER.length / 2, PIER.width, PIER.length, '#875b40');
     box(RIVER_BRIDGE.x, RIVER_BRIDGE.z, RIVER_BRIDGE.width, RIVER_BRIDGE.span, '#875b40');
@@ -72,14 +105,23 @@ function drawAtlas(canvas, world, player) {
     ctx.font = 'bold 6px sans-serif';
     ctx.fillStyle = '#23493d';
     ctx.fillText('↑ N', 60, -72);
-    destinations.forEach(([, , x, z], i) => {
-        oval(x, z, 5, 5, '#ffefcf');
-        oval(x, z, 4.5, 4.5, '#263f39');
+    const pins = atlasPins(player);
+    pins.forEach((pin, i) => {
+        const [, , x, z] = destinations[i];
+        stroke([{ x, z }, pin], '#fff5dc', 1.7);
+        stroke([{ x, z }, pin], '#50352c', .68);
+        oval(x, z, 1, 1, '#50352c');
+    });
+    pins.forEach(({ x, z }, i) => {
+        oval(x, z + .65, 5.8, 5.8, '#38200955');
+        oval(x, z, 5.8, 5.8, '#ffefcf');
+        oval(x, z, 5, 5, destinations[i] === target ? '#a43e2f' : '#263f39');
         ctx.fillStyle = '#fff7df';
         ctx.fillText(String(i + 1), x, z + 0.36);
     });
     oval(player.x, player.z, 3.4, 3.4, '#fff');
     oval(player.x, player.z, 2.4, 2.4, '#e04b2b');
+    return pins;
 }
 
 export class TrailGuide {
@@ -132,7 +174,7 @@ export class TrailGuide {
         const canvas = el('canvas');
         canvas.width = 600;
         canvas.height = 800;
-        drawAtlas(canvas, this.game.worldComposition, player);
+        const pins = drawAtlas(canvas, this.game.worldComposition, player, this.target);
         const list = el('div');
         canvas.onclick = event => {
             // Account for object-fit letterboxing in both orientations.
@@ -141,8 +183,8 @@ export class TrailGuide {
             const x = (event.clientX - bounds.left - bounds.width / 2) / scale;
             const z = (event.clientY - bounds.top - bounds.height / 2) / scale + 15;
             let best = Math.max(6, 14 / scale), selected;
-            destinations.forEach((place, i) => {
-                const d = Math.hypot(place[2] - x, place[3] - z);
+            pins.forEach((pin, i) => {
+                const d = Math.hypot(pin.x - x, pin.z - z);
                 if (d < best) { selected = i; best = d; }
             });
             if (selected !== undefined) places.querySelectorAll('button')[selected].click();

@@ -7,7 +7,7 @@ import { AvatarFaceRig } from './avatar-face-rig.js?v=40';
 import { SecondaryMotionSolver } from './secondary-motion.js?v=2';
 import { SkirtCloth } from './skirt-cloth.js';
 import { aimBone, FootContact, placeLimbEnd } from './foot-contact.js';
-import { getGaitSpeed, WALK_SPEED, SPRINT_SPEED } from '../interaction/player-locomotion.js?v=4';
+import { getGaitSpeed, WALK_SPEED, SPRINT_SPEED } from '../interaction/player-locomotion.js?v=5';
 import { HOLOGRAM_KEYBOARD } from '../ui/hologram-layout.js';
 
 const STEP_CYCLE = Math.PI * 2;
@@ -431,7 +431,7 @@ export class AvatarRetargeter {
                 raise = 1.0;
                 dh.holdDuration += delta;
                 tilt = 0.85 + Math.sin(dh.holdDuration * 3.5) * 0.15;
-                if (dh.holdDuration >= 2.6 && !dh.finished) {
+                if (dh.holdDuration >= 1.15 && !dh.finished) {
                     dh.finished = true;
                     if (dh.onFinish) dh.onFinish();
                     dh.state = 'LOWERING';
@@ -1230,7 +1230,7 @@ export class AvatarRetargeter {
         const stride = Math.sqrt(weight) * (0.48 + walk * 0.52);
         // Keep the distance traversed in stance equal to the ankle sweep.
         // At full walk this gives 180 steps/min, with shorter steps on turns.
-        const cycleDistance = THREE.MathUtils.lerp(0.71 + walk * 0.72, 2.38, run) * turnStride;
+        const cycleDistance = THREE.MathUtils.lerp(0.71 + walk * 0.72, 3.32, run) * turnStride;
         const fallbackSpeed = speed <= 0.45 ? WALK_SPEED * walk : WALK_SPEED + (SPRINT_SPEED - WALK_SPEED) * run;
         const distance = travelDistance ?? fallbackSpeed * delta;
         const previousPhase = this.gaitPhase;

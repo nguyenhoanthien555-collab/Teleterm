@@ -172,7 +172,7 @@ export class InteractionManager {
             capacity: 2,
             labelKey: 'anchor_pier_bench',
             label: 'Enjoy ocean breeze at pierhead',
-            position: { x: PIER.x, y: PIER.top, z: PIER.start + PIER.length - PIER.headLength / 2 },
+            position: { x: PIER.x + PIER.benchOffsetX, y: PIER.top, z: PIER.start + PIER.length - PIER.headLength / 2 },
             rotationY: 0.0,
             interactionRadius: 2.0,
             sitHeightOffset: 0.46,

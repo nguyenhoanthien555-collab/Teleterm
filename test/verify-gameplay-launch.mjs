@@ -89,16 +89,16 @@ async function verifyGameplayLaunch() {
     await page.screenshot({ path: shot1 });
     console.log(`📸 Captured Gameplay 3D Screenshot: ${shot1}`);
 
-    // Test Pressing 'E' (interact with nearby entity / pet)
+    // Test Pressing 'E' (interact with nearby entity)
     console.log('🎒 Testing Player Proximity Interaction (Press E)...');
     await page.keyboard.press('KeyE');
     await new Promise(r => setTimeout(r, 600));
 
-    const shot2 = path.join(scratchDir, 'verified_gameplay_pet_modal.png');
+    const shot2 = path.join(scratchDir, 'verified_gameplay_interaction.png');
     await page.screenshot({ path: shot2 });
-    console.log(`📸 Captured Proximity/Pet Modal Screenshot: ${shot2}`);
+    console.log(`📸 Captured Proximity Screenshot: ${shot2}`);
 
-    // Close pet modal
+    // Close interaction
     await page.keyboard.press('Escape');
     await new Promise(r => setTimeout(r, 400));
 

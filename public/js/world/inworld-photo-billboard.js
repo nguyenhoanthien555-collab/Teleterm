@@ -63,7 +63,13 @@ export class InworldPhotoBillboard {
         const frameGeo = new THREE.BoxGeometry(3.0, 1.8, 0.15);
         const frameMat = new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.3, metalness: 0.8 });
         const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-        this.frame = frameMesh;
+        // The camera traces a single sightline. At low pitch that ray can pass
+        // under the screen while its lower edge still hides the player's head.
+        // Include the posts in the ray target without drawing another surface.
+        this.frame = new THREE.Mesh(new THREE.BoxGeometry(3.14, 3.6, .34), frameMat);
+        this.frame.position.y = 1.8;
+        this.frame.visible = false;
+        this.group.add(this.frame);
         frameMesh.position.set(0, 2.6, 0);
         this.group.add(frameMesh);
 

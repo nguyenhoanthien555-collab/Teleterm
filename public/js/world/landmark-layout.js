@@ -49,7 +49,7 @@ export function riceBermHeight(x, z) {
     return top;
 }
 
-export const PIER = { x: 10.5, start: 76, length: 24, width: 3.4, headWidth: 5.9, headLength: 4, top: 0.20 };
+export const PIER = { x: 10.5, start: 76, length: 24, width: 3.4, headWidth: 5.9, headLength: 4, top: 0.20, benchOffsetX: -1.55 };
 export const VILLAGE_BOARD = { x: 1.2, z: -23.5 };
 export const SUMMIT = { x: 0, z: -66.8 };
 export const CEDAR_WOODS = { x: -25, z: -47 };

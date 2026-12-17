@@ -1,3 +1,5 @@
+import { DRINKS } from '../shop/drinks.js';
+import { itemArt } from './item-art.js';
 /**
  * PLAYER INVENTORY SYSTEM — FULL 36-SLOT INVENTORY & MINECRAFT-STYLE HOTBAR
  * Implements Feature Group A & Sections 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
@@ -7,7 +9,7 @@
  * - Item-Specific Grip Profiles with Palm Contact & Finger Curl
  * - Minecraft-style Keyboard selection (1..9) with Selected Item Title Feedback
  * - Full Drag & Drop / Click Swap Inventory UI Modal [E / I]
- * - Hold RMB to Use / Drink with Mouth Target Alignment & State Machine
+ * - Single click or tap to drink
  * - Authoritative Server Persistence via /api/dev/inventory & LocalStorage fallback
  */
 
@@ -289,19 +291,7 @@ export const GRIP_PROFILES = {
 };
 
 export const ITEM_REGISTRY = {
-    drink_green_tea: {
-        id: 'drink_green_tea',
-        name: 'Iced Green Tea Can',
-        vi: 'Lon Trà Xanh Lạnh',
-        icon: 'coffee',
-        type: 'consumable',
-        holdable: true,
-        handPose: 'small_can',
-        gripProfile: 'small_can',
-        useAnimation: 'DrinkCan',
-        useSound: 'drink_soft',
-        model: 'can_green_tea'
-    },
+    ...DRINKS,
     reward_coffee_mug: {
         id: 'reward_coffee_mug',
         name: 'Developer Coffee Mug',
@@ -314,19 +304,6 @@ export const ITEM_REGISTRY = {
         useAnimation: 'Coffee',
         useSound: 'drink_soft',
         model: 'coffee_mug'
-    },
-    drink_water_bottle: {
-        id: 'drink_water_bottle',
-        name: 'Mineral Water Bottle',
-        vi: 'Chai Nước Khoáng',
-        icon: 'coffee',
-        type: 'consumable',
-        holdable: true,
-        handPose: 'bottle',
-        gripProfile: 'bottle',
-        useAnimation: 'DrinkCan',
-        useSound: 'drink_soft',
-        model: 'water_bottle'
     },
     item_cyber_phone: {
         id: 'item_cyber_phone',
@@ -389,19 +366,6 @@ export const ITEM_REGISTRY = {
         type: 'consumable',
         holdable: false,
         model: 'luminous_bait'
-    },
-    item_onsen_herbal_tea: {
-        id: 'item_onsen_herbal_tea',
-        name: 'Onsen Herbal Tea',
-        vi: 'Trà Thảo Mộc Suối Nước Nóng',
-        icon: 'coffee',
-        type: 'consumable',
-        holdable: true,
-        handPose: 'mug',
-        gripProfile: 'mug',
-        useAnimation: 'Coffee',
-        useSound: 'drink_soft',
-        model: 'onsen_tea'
     },
     item_lofi_boombox: {
         id: 'item_lofi_boombox',
@@ -618,6 +582,13 @@ export class PlayerInventory {
 
         const btnClose = document.getElementById('btn-close-inventory');
         if (btnClose) {
+            const wallet = document.createElement('span');
+            wallet.className = 'inventory-wallet';
+            wallet.style.cssText = 'color:#d59d4f;font:bold 12px monospace;margin-inline:auto 10px';
+            wallet.innerHTML = '◉ <span class="telecoins-amount"></span> TC';
+            wallet.title = 'TeleCoins';
+            btnClose.before(wallet);
+            this.setTeleCoins(this.teleCoins);
             btnClose.addEventListener('click', () => this.closeInventory());
         }
 
@@ -982,15 +953,14 @@ export class PlayerInventory {
             if (item) {
                 const iconEl = document.createElement('span');
                 iconEl.className = 'slot-icon';
-                if (window.TeleTermIcons) {
-                    iconEl.innerHTML = window.TeleTermIcons.render(item.icon || 'package', { size: 20 });
-                } else {
-                    iconEl.textContent = item.icon || '';
-                }
+                iconEl.innerHTML = itemArt(item, 25) || window.TeleTermIcons?.render(item.icon || ITEM_REGISTRY[item.id]?.icon || 'package', { size: 20 }) || '';
                 slotEl.appendChild(iconEl);
 
                 const itemName = isVi ? (item.vi || item.name) : item.name;
-                const slotTitle = `${itemName} [${i + 1}] — ${isVi ? 'Bấm chuột phải để Dùng' : 'Hold RMB to Drink/Use'}`;
+                const isDrink = Object.hasOwn(DRINKS, item.id) || item.id === 'reward_coffee_mug';
+                const hint = isDrink ? (isVi ? 'Chọn rồi nhấn một lần để uống' : 'Equip, then click once to drink')
+                    : (isVi ? 'Cầm hoặc cất' : 'Equip or stow');
+                const slotTitle = `${itemName} [${i + 1}] — ${hint}`;
                 slotEl.setAttribute('title', slotTitle);
 
                 if (isEquipped) {
@@ -1059,11 +1029,7 @@ export class PlayerInventory {
         if (item) {
             const iconEl = document.createElement('span');
             iconEl.className = 'modal-slot-icon';
-            if (window.TeleTermIcons) {
-                iconEl.innerHTML = window.TeleTermIcons.render(item.icon || 'package', { size: 22 });
-            } else {
-                iconEl.textContent = item.icon || '';
-            }
+            iconEl.innerHTML = itemArt(item, 27) || window.TeleTermIcons?.render(item.icon || ITEM_REGISTRY[item.id]?.icon || 'package', { size: 22 }) || '';
             slotEl.appendChild(iconEl);
 
             const itemName = isVi ? (item.vi || item.name) : item.name;

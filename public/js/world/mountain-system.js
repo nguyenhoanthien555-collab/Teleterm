@@ -315,16 +315,12 @@ export class MountainSystem {
             metalness: 0.05
         });
 
-        const snowCapMat = new THREE.MeshStandardMaterial({
-            color: 0xe2e8f0,
-            roughness: 0.45,
-            metalness: 0.08
-        });
+        const snow = new THREE.Color(0xe6efef);
 
         // 16 Major Alpine Massifs along the northern ridgeline z in [-78, -44]
         ALPINE_CRAGS.forEach(c => {
             const gy = this.terrain ? this.terrain.getTerrainHeight(c.x, c.z) : 6.0;
-            const granite = new THREE.DodecahedronGeometry(1, 2);
+            const granite = new THREE.DodecahedronGeometry(1, 4);
             const vertices = granite.attributes.position;
             const colors = [];
             const foot = new THREE.Color(0x53624d);
@@ -333,10 +329,16 @@ export class MountainSystem {
             for (let i = 0; i < vertices.count; i++) {
                 const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
                 const strata = Math.sin(y * 27 + x * 6 + z * 3) * 0.08;
-                const taper = 0.96 - y * 0.085 + strata * 0.48;
-                vertices.setXYZ(i, x * taper, y, z * taper);
+                // Vary the profile per ridge, leaving the collision footprint at the base.
+                const flute = Math.sin(x * 9 + c.x) * Math.cos(z * 7 + y * 2 + c.z);
+                const taper = 0.90 - y * 0.18 + strata * 0.64 + flute * 0.07;
+                const altitude = y + flute * 0.09;
+                vertices.setXYZ(i, x * taper, altitude, z * taper);
                 color.lerpColors(foot, peak, THREE.MathUtils.smoothstep(y, -0.44, 0.85));
                 color.multiplyScalar(0.9 + strata);
+                // Snow follows the actual sculpted surface, including ravines.
+                const snowline = Math.max(0.46, (10.3 - gy) / c.sy - 0.42);
+                color.lerp(snow, THREE.MathUtils.smoothstep(altitude + strata, snowline, snowline + 0.18));
                 colors.push(color.r, color.g, color.b);
             }
             granite.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -351,17 +353,6 @@ export class MountainSystem {
             cragMesh.updateMatrix();
             cragGroup.add(cragMesh);
 
-            // Snow-dusted cap for crags above 9.0m elevation
-            if (gy + c.sy * 0.85 > 9.0) {
-                const cap = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.45, 6), snowCapMat);
-                cap.position.set(c.x, gy + c.sy * 0.88, c.z);
-                cap.scale.set(c.sx * 0.85, c.sy * 0.35, c.sz * 0.85);
-                cap.rotation.y = c.rotY;
-                cap.castShadow = false;
-                cap.matrixAutoUpdate = false;
-                cap.updateMatrix();
-                cragGroup.add(cap);
-            }
         });
 
         cragGroup.matrixAutoUpdate = false;

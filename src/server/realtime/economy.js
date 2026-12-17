@@ -1,4 +1,5 @@
 const profileRepo = require('../persistence/profile-repository');
+const { DRINKS } = require('../../../public/js/shop/drinks.js');
 const { isDeepStrictEqual } = require('util');
 
 const SHOP_CATALOG = {
@@ -85,19 +86,6 @@ const STARTER_ROD = {
     handPose: 'fishing_rod',
     gripProfile: 'fishing_rod',
     model: 'bamboo_rod'
-};
-
-const VENDING_DRINK = {
-    id: 'drink_green_tea',
-    name: 'Iced Green Tea Can',
-    vi: 'Lon Trà Xanh Lạnh',
-    type: 'consumable',
-    holdable: true,
-    stackable: false,
-    handPose: 'small_can',
-    useAnimation: 'DrinkCan',
-    useSound: 'drink_soft',
-    vfx: null
 };
 
 function inventorySnapshot(profile) {
@@ -272,10 +260,17 @@ function sellAllFish(userId, { operationId, inventoryRevision } = {}) {
     });
 }
 
-function vend(userId, { operationId } = {}) {
-    return inventoryAction(userId, operationId, 'vend:green_tea', profile => {
-        const item = addItem(profile, VENDING_DRINK);
+function vend(userId, { itemId = 'drink_green_tea', operationId } = {}) {
+    if (typeof itemId !== 'string' || !Object.hasOwn(DRINKS, itemId)) {
+        return { success: false, error: 'item_not_found', operationId };
+    }
+    const drink = DRINKS[itemId];
+    const receipt = itemId === 'drink_green_tea' ? 'vend:green_tea' : `vend:${itemId}`;
+    return inventoryAction(userId, operationId, receipt, profile => {
+        if (profile.teleCoins < drink.price) return { success: false, error: 'insufficient_coins' };
+        const item = addItem(profile, drink);
         if (!item) return { success: false, error: 'inventory_full' };
+        profile.teleCoins -= drink.price;
         return { success: true, item, slotIndex: item.slotIndex };
     });
 }

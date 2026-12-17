@@ -5,7 +5,21 @@ export function createHandheldItemMesh(itemDef) {
     const group = new THREE.Group();
     group.name = `handheld_item_${itemDef.id}`;
 
-    if (itemDef.id === 'drink_green_tea') {
+    if (itemDef.id === 'drink_milk' || itemDef.id === 'drink_juice') {
+        const milk = itemDef.id === 'drink_milk';
+        const paper = new THREE.MeshStandardMaterial({ color: milk ? 0xfff8df : 0xffad31 });
+        const foil = new THREE.MeshStandardMaterial({ color: milk ? 0x4483cc : 0x579948 });
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(.046, .09, .042), paper));
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(.047, .024, .043), foil));
+        const top = new THREE.Mesh(new THREE.BoxGeometry(.044, .018, .006), foil);
+        top.position.y = .05;
+        group.add(top);
+        if (!milk) {
+            const straw = new THREE.Mesh(new THREE.CylinderGeometry(.002, .002, .042, 6), paper);
+            straw.position.set(.013, .062, .01);
+            group.add(straw);
+        }
+    } else if (['drink_green_tea', 'drink_soda', 'drink_coffee'].includes(itemDef.id)) {
         const topMat = new THREE.MeshStandardMaterial({
             color: 0xe2e8f0,
             roughness: 0.32,
@@ -18,12 +32,15 @@ export function createHandheldItemMesh(itemDef) {
         canCanvas.height = 256;
         const cctx = canCanvas.getContext('2d');
 
+        const [edge, center, label, caption] = {
+            drink_green_tea: ['#064e3b', '#10b981', 'お茶', 'GREEN TEA'],
+            drink_coffee: ['#291810', '#915434', '珈琲', 'BLACK'],
+            drink_soda: ['#42711c', '#94c93b', 'ラムネ', 'MELON']
+        }[itemDef.id];
         const cgrad = cctx.createLinearGradient(0, 0, 256, 0);
-        cgrad.addColorStop(0.0, '#064e3b');
-        cgrad.addColorStop(0.2, '#059669');
-        cgrad.addColorStop(0.5, '#10b981');
-        cgrad.addColorStop(0.8, '#059669');
-        cgrad.addColorStop(1.0, '#064e3b');
+        cgrad.addColorStop(0.0, edge);
+        cgrad.addColorStop(0.5, center);
+        cgrad.addColorStop(1.0, edge);
         cctx.fillStyle = cgrad;
         cctx.fillRect(0, 0, 256, 256);
 
@@ -40,12 +57,13 @@ export function createHandheldItemMesh(itemDef) {
         cctx.font = 'bold 38px "Noto Serif JP", serif, sans-serif';
         cctx.textAlign = 'center';
         cctx.textBaseline = 'middle';
-        cctx.fillText('お茶', 128, 120);
+        cctx.fillText(label, 128, 120, 76);
 
         cctx.font = 'bold 12px sans-serif';
-        cctx.fillText('GREEN TEA', 128, 165);
+        cctx.fillText(caption, 128, 165);
 
         const canTex = new THREE.CanvasTexture(canCanvas);
+        canTex.colorSpace = THREE.SRGBColorSpace;
         const canMat = new THREE.MeshStandardMaterial({
             map: canTex,
             roughness: 0.32,
@@ -84,17 +102,24 @@ export function createHandheldItemMesh(itemDef) {
         const coffee = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.01, 16), coffeeMat);
         coffee.position.y = 0.028;
         group.add(coffee);
-    } else if (itemDef.id === 'drink_water_bottle') {
+    } else if (itemDef.id === 'drink_water_bottle' || itemDef.id === 'drink_ramune') {
+        const ramune = itemDef.id === 'drink_ramune';
         const bottleMat = new THREE.MeshStandardMaterial({
-            color: 0x38bdf8,
+            color: ramune ? 0x4ddcc6 : 0x38bdf8,
             roughness: 0.15,
             metalness: 0.1,
             transparent: true,
             opacity: 0.82
         });
         const capMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 });
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 16), bottleMat);
+        const profile = ramune
+            ? [[0,-60],[23,-60],[23,8],[14,19],[20,34],[12,49],[12,60],[0,60]]
+            : [[0,-60],[22,-60],[22,38],[12,50],[12,60],[0,60]];
+        const body = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([r,y]) => new THREE.Vector2(r/1000,y/1000)), 16), bottleMat);
         group.add(body);
+        const label = new THREE.Mesh(new THREE.CylinderGeometry(.0235,.0235,.031,16), capMat);
+        label.position.y = -.024;
+        group.add(label);
         const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.018, 16), capMat);
         cap.position.y = 0.068;
         group.add(cap);
@@ -165,8 +190,8 @@ export function createHandheldItemMesh(itemDef) {
                 part.rotation.x = Math.PI / 2;
             }
         }
-    } else if (itemDef.id === 'item_onsen_herbal_tea') {
-        const bowlMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.3, metalness: 0.2 });
+    } else if (itemDef.id === 'item_onsen_herbal_tea' || itemDef.id === 'drink_matcha') {
+        const bowlMat = new THREE.MeshStandardMaterial({ color: itemDef.id === 'drink_matcha' ? 0xf8e8c3 : 0x451a03, roughness: 0.3, metalness: 0.2 });
         const teaMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.2 });
         const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.018, 0.045, 16), bowlMat);
         group.add(bowl);
@@ -253,7 +278,8 @@ export function attachHandheld(owner, mesh, profile) {
 
 export function carryPose(rig) {
     const pose = rig.heldMesh.userData.pose;
-    if (rig.holdingUmbrella || rig.isSeated || rig.jumpState !== 'GROUNDED') return 'empty_hand';
+    if (rig.holdingUmbrella || rig.jumpState !== 'GROUNDED') return 'empty_hand';
+    if (rig.isSeated) return rig.drinkTargets && ['small_can', 'bottle', 'mug'].includes(pose) ? pose : 'empty_hand';
     if (/^(Idle|Walk|Run|Sprint|Wave)$/i.test(rig.currentAnim)) return pose;
     if (['DrinkCan', 'Coffee'].includes(rig.currentAnim) && ['small_can', 'bottle', 'mug'].includes(pose)) return pose;
     if (rig.currentAnim === 'Reading' && pose === 'book') return pose;

@@ -15,9 +15,16 @@ test('village foundations reach the low corner of each hill and share the lighti
     const scene = new THREE.Scene();
     const paper = new THREE.MeshStandardMaterial();
     buildVillage(scene, terrain, paper);
-    assert.equal(scene.children.length, COTTAGES.length);
+    const cottages = scene.children.filter(group => group.name === 'HillsideCottage');
+    assert.equal(cottages.length, COTTAGES.length);
+    assert.equal(scene.children.length, cottages.length + 1);
+    const walk = scene.getObjectByName('HanamiLanternWalk');
+    assert.equal(walk.children.length, 2);
+    assert.ok(walk.children.every(mesh => mesh.isInstancedMesh));
+    assert.equal(walk.children[1].material, paper);
+    assert.equal(walk.children[1].count, 21);
     scene.updateMatrixWorld(true);
-    for (const [i, group] of scene.children.entries()) {
+    for (const [i, group] of cottages.entries()) {
         const [frame, lights] = group.children;
         assert.equal(group.children.length, 2);
         assert.ok(frame.isInstancedMesh && frame.userData.cameraSolid && lights.isInstancedMesh);

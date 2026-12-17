@@ -4,13 +4,13 @@
  * Xterm.js ConPTY, Codex AI, Interactive Antigravity Web Chat, and Accounts/Quota Switcher.
  */
 
-import { OpenWorld3D } from './js/open-world-3d.js?v=65';
+import { OpenWorld3D } from './js/open-world-3d.js?v=66';
 import { NpcDialogueSystem } from './js/npc-dialogue-system.js';
 import { HudWidgets } from './js/hud-widgets.js?v=2';
 import { AutoUpdater } from './js/auto-updater.js';
 import { GraphicsSettingsManager } from './js/ui/graphics-settings-manager.js?v=2';
 import { universalSettingsModal } from './js/ui/universal-settings-modal.js';
-import { i18n } from './js/i18n.js?v=8';
+import { i18n } from './js/i18n.js?v=9';
 import { platformAdapter } from './js/platform/teleterm-platform.js';
 import { DesktopLauncher } from './js/launcher/desktop-launcher.js';
 import { themeManager } from './js/ui/theme-manager.js';

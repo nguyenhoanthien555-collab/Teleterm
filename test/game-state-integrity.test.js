@@ -179,15 +179,15 @@ test('validates world seats and suggests one free side before the next snapshot'
     assert.equal(roomManager.seatLocks.size, 1);
 });
 
-test('limits avatar and pet updates by range, restores deltas and respects slow readers', t => {
+test('limits avatar updates by range, ignores retired pets and respects slow readers', t => {
     const a = joinViewer(t, 'range_a', { x: 83, y: 0, z: 111 });
     assert.deepEqual(roomManager.getPlayer('range_a').position, { x: 65, y: 0, z: 101 });
     a.send('move', { position: { x: 0, z: 0 } });
     a.send('pet_sync', { species: 'shiba' });
     const b = joinViewer(t, 'range_b', { x: 65, z: 0 });
     const legacy = joinViewer(t, 'range_c', { x: 0, z: -70 }, false);
-    assert.equal(b.welcome.pets[0].ownerId, 'range_a');
-    assert.equal(legacy.welcome.pets.length, 0);
+    assert.equal(b.welcome.pets, undefined);
+    assert.equal(legacy.welcome.pets, undefined);
     assert.equal(legacy.welcome.players.length, 0);
     assert.equal(legacy.welcome.roster.length, 3);
     assert.ok(a.take('player_join').every(p => !p.player.position));
@@ -208,7 +208,7 @@ test('limits avatar and pet updates by range, restores deltas and respects slow 
     assert.equal(b.take('pet_sync_broadcast').length, 0);
     assert.equal(legacy.take('pet_interact_broadcast').length, 0);
     a.send('move', { position: { x: 0 } });
-    assert.equal(tick()[0].pets[0].position.x, 2);
+    assert.equal(tick()[0].pets, undefined);
     b.ws.bufferedAmount = 140000;
     a.send('move', { position: { x: 4 } });
     assert.equal(tick().length, 0);
@@ -233,7 +233,7 @@ test('Kumorin validates gates, separates overlapping coordinates and restores Va
     assert.equal(arrival.worldId, 'kumorin');
     assert.deepEqual(arrival.position, { x: 0, y: 0, z: 500 });
     assert.equal(roomManager.seatLocks.size, 0);
-    assert.equal(roomManager.getPlayer('portal_a').petState, null);
+    assert.equal(roomManager.getPlayer('portal_a').petState, undefined);
     a.send('move', { position: { x: -999, y: 999, z: 999 } });
     assert.deepEqual(roomManager.getPlayer('portal_a').position, { x: -600, y: 150, z: 600 });
     a.send('move', { position: { x: 0, y: 0, z: 0 } });
@@ -356,9 +356,6 @@ test('keeps two players synchronized and restores durable gameplay after reconne
 
     newAlice.send('pet_sync', { petData: { petId: 'pet_alice', species: 'shiba' } });
     newAlice.send('pet_interact', { action: 'feed', petId: 'pet_alice', operationId: 'alice-feed' });
-    const fed = await newAlice.packet('pet_feed_ack');
-    assert.equal(fed.success, true);
-    assert.equal(fed.inventory[recipe.slotIndex], null);
 
     const closed = once(newAlice.ws, 'close');
     newAlice.ws.close();
@@ -367,7 +364,8 @@ test('keeps two players synchronized and restores durable gameplay after reconne
     profileRepo.init();
     const rejoined = await join('fixture_alice', { x: 11, y: 0.2, z: 86 });
     assert.equal(rejoined.welcome.profile.teleCoins, 85);
-    assert.equal(rejoined.welcome.profile.totalXp, caught.xp.awarded + 35 + 20);
+    assert.equal(rejoined.welcome.profile.totalXp, caught.xp.awarded + 35);
+    assert.equal(rejoined.welcome.profile.inventory[recipe.slotIndex].id, cooked.item.id);
     rejoined.send('trade_buy', trade);
     const replay = await rejoined.packet('trade_buy_ack');
     assert.equal(replay.replayed, true);

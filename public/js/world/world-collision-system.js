@@ -37,6 +37,7 @@ export class WorldCollisionSystem {
         this.obstacles = [
             ...hubObstacles,
             ...COTTAGES,
+            ...(world?.scene?.userData?.valleySolids ?? []),
             { minX: TEA_PAVILION.x - 0.35, maxX: TEA_PAVILION.x + 0.35,
                 minZ: TEA_PAVILION.z - 0.25, maxZ: TEA_PAVILION.z + 0.25 },
             // Village Vending Machine (Roadside Rest Stop)

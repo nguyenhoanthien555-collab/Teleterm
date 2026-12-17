@@ -190,7 +190,7 @@ export class BeachSystem {
         const dockBenchMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.90 });
         const dockIronMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.7 });
         const benchGroup = new THREE.Group();
-        benchGroup.position.set(0, PIER.top, tee.position.z);
+        benchGroup.position.set(PIER.benchOffsetX, PIER.top, tee.position.z);
 
         buildParkBench(benchGroup, { oak: dockBenchMat, frame: dockIronMat });
         pier.add(benchGroup);
@@ -226,7 +226,7 @@ export class BeachSystem {
         // 1. Weathered Driftwood logs
         const logMat = new THREE.MeshStandardMaterial({ color: 0x7c6a58, roughness: 0.92 });
         const logCoords = [
-            { x: -8.0, z: 66.0, rotY: 0.4 },
+            { x: -8.0, z: 73.0, rotY: 0.4 },
             { x: 2.0,  z: 71.0, rotY: -0.6 },
             { x: 26.0, z: 64.0, rotY: 0.8 },
             { x: 38.0, z: 69.0, rotY: -0.3 }

@@ -72,7 +72,6 @@ class RoomManager {
             isDancing: false,
             voiceMuted: true,
             voiceSpeaking: false,
-            petState: null,
             lastActive: Date.now()
         };
         this.players.set(userId, state);
@@ -107,7 +106,7 @@ class RoomManager {
         }
         Object.assign(p, {
             worldId, position, yaw: entering ? Math.PI : 0, anim: 'idle', speedNorm: 0,
-            moveSpeed: 0, verticalVelocity: 0, jumpState: 'GROUNDED', petState: null,
+            moveSpeed: 0, verticalVelocity: 0, jumpState: 'GROUNDED',
             isFishing: false, fishingState: 'idle', bobberPos: null, isDancing: false, isDrinking: false
         });
         return { success: true, worldId, position: { ...position } };
@@ -263,45 +262,6 @@ class RoomManager {
         const center = this.players.get(userId);
         if (!center) return [];
         return snapshots.filter(target => target.id !== userId && this.inRange(center, target));
-    }
-
-    updatePlayerPet(userId, petData) {
-        const p = this.players.get(userId);
-        if (!p) return null;
-        p.petState = {
-            petId: petData.petId || 'pet_' + userId.slice(0, 8),
-            species: petData.species || 'shiba',
-            state: petData.state || 'IDLE',
-            position: petData.position ? {
-                x: Number(petData.position.x) || 0,
-                y: Number(petData.position.y) || 0,
-                z: Number(petData.position.z) || 0
-            } : { x: 0, y: 0, z: 0 },
-            velocity: petData.velocity ? {
-                x: Number(petData.velocity.x) || 0,
-                y: Number(petData.velocity.y) || 0,
-                z: Number(petData.velocity.z) || 0
-            } : { x: 0, y: 0, z: 0 },
-            yaw: typeof petData.yaw === 'number' ? petData.yaw : 0,
-            happiness: typeof petData.happiness === 'number' ? petData.happiness : 80,
-            stamina: typeof petData.stamina === 'number' ? petData.stamina : 100,
-            lastUpdate: Date.now()
-        };
-        return p.petState;
-    }
-
-    getNearbyPets(viewer) {
-        const list = [];
-        for (const [userId, target] of this.players.entries()) {
-            if (target.petState && target !== viewer && this.inRange(viewer, target)) {
-                list.push({
-                    ownerId: userId,
-                    ownerName: target.displayName || target.username,
-                    ...target.petState
-                });
-            }
-        }
-        return list;
     }
 
     getAllPlayerSnapshots() {

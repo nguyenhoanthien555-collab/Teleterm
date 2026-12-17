@@ -1,6 +1,37 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('atlas keeps every pin readable at each destination and leaves the player visible', async () => {
+    const { destinations, atlasPins } = await import('../public/js/ui/trail-guide.js');
+    for (const [, , x, z] of destinations) {
+        const pins = atlasPins({ x, z });
+        assert.equal(pins.length, destinations.length);
+        pins.forEach((pin, i) => {
+            assert.ok(Math.hypot(x - pin.x, z - pin.z) >= 10);
+            for (const other of pins.slice(i + 1)) {
+                assert.ok(Math.hypot(pin.x - other.x, pin.z - other.z) >= 13);
+            }
+        });
+    }
+});
+
+test('Valley clusters have finite geometry and protect the harbour while leaving fishing lanes free', async () => {
+    const { Scene } = await import('three');
+    const { buildValleyRenewal } = await import('../public/js/world/valley-renewal.js');
+    const { WorldCollisionSystem } = await import('../public/js/world/world-collision-system.js');
+    const { PIER, ONSEN_POOL, RICE_BRIDGE } = await import('../public/js/world/landmark-layout.js');
+    const scene = new Scene(), terrain = { getTerrainHeight: (x, z) => Math.cos(z * .1) + Math.sin(x * .08) };
+    const group = buildValleyRenewal(scene, terrain);
+    assert.ok(group.children.length > 0 && group.children.length <= 10);
+    assert.ok(group.children.every(mesh => Number.isFinite(mesh.geometry.boundingSphere.radius)));
+    const collision = new WorldCollisionSystem(terrain, { scene });
+    assert.ok(collision.obstacles.some(box => box.minX < -4 && box.maxX > -4 && box.minZ < 62 && box.maxZ > 62));
+    for (const [x,z] of [[PIER.x,PIER.start+PIER.length-1], [ONSEN_POOL.x,ONSEN_POOL.exitZ], [RICE_BRIDGE.x,RICE_BRIDGE.z]]) {
+        assert.ok(scene.userData.valleySolids.every(b => x < b.minX-.5 || x > b.maxX+.5 || z < b.minZ-.5 || z > b.maxZ+.5));
+    }
+    assert.ok(PIER.benchOffsetX < -1 && PIER.benchOffsetX - 1 > -PIER.headWidth / 2);
+});
+
 const loadWorld = async () => {
     const layout = await import('../public/js/world/landmark-layout.js');
     const { WorldCollisionSystem } = await import('../public/js/world/world-collision-system.js');

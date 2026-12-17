@@ -1,5 +1,6 @@
 export const WALK_SPEED = 2.15;
-export const SPRINT_SPEED = 4.65;
+export const JOG_SPEED = 3.8;
+export const SPRINT_SPEED = 7.2;
 export const STICK_DEAD_ZONE = 0.14;
 
 export function getGaitSpeed(speed) {
@@ -25,9 +26,9 @@ export class PlayerLocomotion {
         if (delta <= 0) return;
 
         let x = Number(keys.right) - Number(keys.left);
-        let z = Number(keys.backward) - Number(keys.forward);
+        let z = Number(keys.backward) - Number(keys.forward || !!keys.autoRun);
         let magnitude = Math.hypot(x, z);
-        let pace = keys.sprint ? SPRINT_SPEED : WALK_SPEED;
+        let pace = keys.walk ? WALK_SPEED : keys.sprint || keys.autoRun ? SPRINT_SPEED : JOG_SPEED;
 
         const stickMagnitude = Math.hypot(stick.x, stick.y);
         if (stickMagnitude > STICK_DEAD_ZONE) {
@@ -36,7 +37,7 @@ export class PlayerLocomotion {
             x = stick.x;
             z = -stick.y;
             magnitude = stickMagnitude;
-            pace = keys.sprint ? SPRINT_SPEED * pressure : WALK_SPEED * pressure + (SPRINT_SPEED - WALK_SPEED) * run * run;
+            pace = keys.sprint ? SPRINT_SPEED * pressure : JOG_SPEED * pressure + (SPRINT_SPEED - JOG_SPEED) * run * run;
         }
 
         const sinYaw = Math.sin(cameraYaw);

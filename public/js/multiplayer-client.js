@@ -208,7 +208,6 @@ class MultiplayerClient {
             const customUser = urlParams.get('user');
             this.send({ type: 'join', customUser, deltaSnapshots: true });
             this.lastMove = null;
-            this.lastPet = null;
             this.lastSnapshotAt = null;
             this.rttMs = null;
             this.interpolationDelay = 110;
@@ -580,27 +579,6 @@ class MultiplayerClient {
         this.send({ type: 'pomodoro_sync_req' });
     }
 
-    sendPetSync(petData) {
-        if (this.pendingWorldChange) return;
-        if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount >= 32768) return;
-        const payload = JSON.stringify({ type: 'pet_sync', ...petData });
-        const now = performance.now();
-        if (payload === this.lastPet && now - this.lastPetAt < 1000) return;
-        this.ws.send(payload);
-        this.lastPet = payload;
-        this.lastPetAt = now;
-    }
-
-    sendPetInteract(action, petId, pos) {
-        const packet = {
-            type: 'pet_interact',
-            action,
-            petId,
-            position: pos
-        };
-        return action === 'feed' ? this.sendInventoryAction(packet) : this.send(packet);
-    }
-
     receiveChat(message, history = false) {
         if (!window.mmoChat || !message || (message.id && this.chatSeen.has(message.id))) return;
         if (message.id) {
@@ -608,11 +586,6 @@ class MultiplayerClient {
             if (this.chatSeen.size > 512) this.chatSeen.delete(this.chatSeen.values().next().value);
         }
         window.mmoChat.onIncomingMessage(message, history);
-    }
-
-    syncVisiblePets(pets) {
-        if (!Array.isArray(pets) || !window.petCompanionSystem) return;
-        window.petCompanionSystem.syncRemotePets(pets.filter(pet => this.remotePlayers.has(pet.ownerId)));
     }
 
     handlePacket(packet) {
@@ -627,7 +600,7 @@ class MultiplayerClient {
                     break;
                 }
                 this.worldId = packet.worldId;
-                this.lastMove = this.lastPet = this.lastSnapshotAt = null;
+                this.lastMove = this.lastSnapshotAt = null;
                 for (const id of this.remotePlayers.keys()) this.removeRemotePlayer(id);
                 pending.resolve({ worldId: packet.worldId, position: packet.position });
                 break;
@@ -694,7 +667,6 @@ class MultiplayerClient {
                         if (p.id !== this.myUserId) this.updateRemotePlayer(p, packet.timeSync?.serverTime);
                     });
                 }
-                this.syncVisiblePets(packet.pets);
                 break;
             }
 
@@ -764,7 +736,6 @@ class MultiplayerClient {
                     this.roster.set(peer.id, peer.username);
                     this.updateRemotePlayer(peer, stamp);
                 }
-                this.syncVisiblePets(packet.pets);
                 break;
             }
 
@@ -1005,34 +976,6 @@ class MultiplayerClient {
                 break;
             }
 
-            case 'pet_sync_broadcast': {
-                if (window.petCompanionSystem && this.remotePlayers.has(packet.ownerId)) {
-                    window.petCompanionSystem.onRemotePetSync(packet);
-                }
-                break;
-            }
-
-            case 'pet_interact_broadcast': {
-                if (window.petCompanionSystem) {
-                    window.petCompanionSystem.onRemotePetInteract(packet);
-                }
-                break;
-            }
-
-            case 'pet_feed_ack': {
-                this.confirmInventoryAction(packet);
-                if (window.petCompanionSystem) {
-                    window.petCompanionSystem.onPetFeedAck(packet);
-                }
-                break;
-            }
-
-            case 'pet_despawn': {
-                if (window.petCompanionSystem) {
-                    window.petCompanionSystem.removeRemotePet(packet.ownerId);
-                }
-                break;
-            }
         }
     }
 
@@ -1388,7 +1331,6 @@ class MultiplayerClient {
     }
 
     removeRemotePlayer(userId) {
-        window.petCompanionSystem?.removeRemotePet(userId);
         const rp = this.remotePlayers.get(userId);
         if (rp) {
             if (window.openWorld3D && window.openWorld3D.scene) {

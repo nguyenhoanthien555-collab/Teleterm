@@ -3,6 +3,24 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 
+test('keyboard and touch use matching speed limits with an optional precision walk', async () => {
+    const { PlayerLocomotion } = await import('../public/js/interaction/player-locomotion.js');
+    for (const [input, y, expected] of [
+        [{ forward: true }, 0, 3.8],
+        [{ forward: true, walk: true }, 0, 2.15],
+        [{ autoRun: true }, 0, 7.2],
+        [{}, 1, 7.2],
+        [{}, 0.1, 0]
+    ]) {
+        const movement = new PlayerLocomotion();
+        const pos = { x: 0, z: 0 };
+        const keys = { left: false, right: false, backward: false, forward: false, ...input };
+        for (let i = 0; i < 60; i++) movement.update(pos, keys, { x: 0, y }, 0, 1 / 60, true);
+        assert.ok(Math.abs(movement.speed - expected) < 0.001);
+        assert.ok(pos.z <= 0);
+    }
+});
+
 test('a sprint reversal brakes and turns before accelerating in the new direction', async () => {
     const source = await fs.readFile(path.join(__dirname, '../public/js/interaction/player-locomotion.js'), 'utf8');
     const { PlayerLocomotion, SPRINT_SPEED } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);

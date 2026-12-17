@@ -265,7 +265,7 @@ export const TRANSLATIONS = {
         prompt_boombox: 'Use Boombox',
         prompt_cook: 'Cook at the Campfire',
         prompt_pomodoro: 'Start Pomodoro',
-        prompt_pet: 'Interact with Pet',
+        action_cast: 'Cast', action_reel: 'Reel!', action_autorun: 'Auto run',
 
         // Quick Preset Buttons
         preset_btn_low: 'Low',
@@ -721,7 +721,7 @@ export const TRANSLATIONS = {
         prompt_boombox: 'Điều khiển máy phát nhạc',
         prompt_cook: 'Nấu ăn bên lửa trại',
         prompt_pomodoro: 'Bắt đầu Pomodoro',
-        prompt_pet: 'Tương tác với thú cưng',
+        action_cast: 'Thả câu', action_reel: 'Kéo cá!', action_autorun: 'Tự chạy',
 
         // Quick Preset Buttons
         preset_btn_low: 'Thấp',

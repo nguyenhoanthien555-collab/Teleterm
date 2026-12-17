@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { carpentry } from './village-carpentry.js';
+import { buildMachiyaLoft } from './village-renewal.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -232,7 +233,7 @@ function buildPergola(group, m) {
     roof.position.set((left + right)/2, 3.25, (back + front)/2);
     group.add(roof);
     const shop = carpentry(roof, m.paper);
-    shop.roof(right-left+.94, 3.92, 0);
+    buildMachiyaLoft(shop, m.paper, right-left, front - back, 0, 0x305565);
     // Shoji backing behind the displays, open at eye level along the terrace aisle.
     for (let bay = 0; bay < 4; bay++) {
         const x = (bay - 1.5)*2.14;

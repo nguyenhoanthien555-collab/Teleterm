@@ -249,7 +249,6 @@ class RealtimeGateway {
                         participants: Array.from(this.pomodoroSession.participants),
                         serverTime: Date.now()
                     },
-                    pets: roomManager.getNearbyPets(state)
                 });
 
                 // Presence is global. Position and appearance arrive via nearby snapshots.
@@ -307,7 +306,7 @@ class RealtimeGateway {
                 
                 const extra = {
                     speedNorm: finite(speedNorm) ? speedNorm : 0,
-                    moveSpeed: finite(packet.moveSpeed) ? Math.max(0, Math.min(6, packet.moveSpeed)) : undefined,
+                    moveSpeed: finite(packet.moveSpeed) ? Math.max(0, Math.min(7.2, packet.moveSpeed)) : undefined,
                     jumpState: ['ANTICIPATION', 'AIRBORNE', 'LANDING'].includes(packet.jumpState)
                         ? packet.jumpState : (safeAnim === 'jump' ? 'AIRBORNE' : 'GROUNDED'),
                     verticalVelocity: finite(packet.verticalVelocity) ? Math.max(-18, Math.min(8, packet.verticalVelocity)) : 0,
@@ -894,58 +893,6 @@ class RealtimeGateway {
                 return currentUserId;
             }
 
-            case 'pet_sync': {
-                if (!currentUserId) return currentUserId;
-                const petState = roomManager.updatePlayerPet(currentUserId, packet);
-                if (petState) {
-                    this.broadcastNearby(currentUserId, {
-                        type: 'pet_sync_broadcast',
-                        ownerId: currentUserId,
-                        ...petState
-                    }, currentUserId);
-                }
-                return currentUserId;
-            }
-
-            case 'pet_interact': {
-                if (!currentUserId) return currentUserId;
-                const { action, petId, position } = packet;
-                let feedOutcome = null;
-                if (action === 'feed') {
-                    if (!authenticatedSession) return currentUserId;
-                    const { operationId } = packet;
-                    try {
-                        feedOutcome = economy.inventoryAction(currentUserId, operationId, 'pet_feed', profile => {
-                            if (!roomManager.getPlayer(currentUserId)?.petState) return { success: false, error: 'no_active_pet' };
-                            const slotIndex = profile.inventory.findIndex(item => isRawFish(item) || item?.id === 'item_grilled_fish');
-                            if (slotIndex === -1) return { success: false, error: 'no_food' };
-                            const item = economy.removeItem(profile, slotIndex);
-                            const xp = grantInventoryXp(currentUserId, profile, 20, 'Fed Pet Companion');
-                            return {
-                                success: true, slotIndex, consumedItemName: item.name, awardedXp: xp.awarded, xp,
-                                message: 'Fed your pet ' + item.name + '! (+' + xp.awarded + ' XP, +20 Happiness, +30 Stamina)'
-                            };
-                        });
-                    } catch (error) {
-                        if (error.code !== 'profile_store_unavailable') throw error;
-                        feedOutcome = { success: false, operationId, error: error.code };
-                    }
-                    this.sendToClient(ws, { type: 'pet_feed_ack', ...feedOutcome });
-                    if (!feedOutcome.success || feedOutcome.replayed) return currentUserId;
-                }
-
-                this.broadcastNearby(currentUserId, {
-                    type: 'pet_interact_broadcast',
-                    ownerId: currentUserId,
-                    petId: petId || 'pet_' + currentUserId.slice(0, 8),
-                    action: action || 'pet',
-                    position: position || (roomManager.getPlayer(currentUserId)?.position || { x: 0, y: 0, z: 0 }),
-                    feedOutcome: feedOutcome ? { success: true, consumedItemName: feedOutcome.consumedItemName } : null,
-                    serverTime: Date.now()
-                });
-                return currentUserId;
-            }
-
             default:
                 return currentUserId;
         }
@@ -979,21 +926,15 @@ class RealtimeGateway {
             const full = timestamp >= ws.fullSnapshotAt;
             const visible = new Map();
             const players = [];
-            const pets = [];
             for (const p of nearby) {
                 const state = states.get(p.id);
                 visible.set(p.id, state);
                 if (full || ws.visibleStates.get(p.id) !== state) players.push(p);
-                if (full || !ws.visibleStates.has(p.id)) {
-                    const pet = roomManager.getPlayer(p.id).petState;
-                    if (pet) pets.push({ ownerId: p.id, ...pet });
-                }
             }
             const removed = [];
             for (const id of ws.visibleStates.keys()) if (!visible.has(id)) removed.push(id);
             if (!full && !players.length && !removed.length) continue;
-            this.sendToClient(ws, { type: 'world_snapshot', timestamp, full, players, removed,
-                pets: pets.length ? pets : undefined });
+            this.sendToClient(ws, { type: 'world_snapshot', timestamp, full, players, removed });
             ws.visibleStates = visible;
             if (full) ws.fullSnapshotAt = timestamp + 1000;
         }
@@ -1103,7 +1044,6 @@ class RealtimeGateway {
         const player = roomManager.removePlayer(userId);
         if (player) {
             this.broadcastToAll({ type: 'player_leave', id: userId, username: player.username });
-            this.broadcastToAll({ type: 'pet_despawn', ownerId: userId });
         }
         return player;
     }

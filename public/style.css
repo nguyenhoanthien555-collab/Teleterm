@@ -9631,258 +9631,11 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 }
 
 /* =========================================================================
-   MILESTONE 5: LIVING WILDLIFE & PET COMPANION HUD
-   ========================================================================= */
-.pet-companion-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 9550;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(6, 11, 24, 0.75);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.pet-companion-overlay.hidden {
-    display: none;
-    opacity: 0;
-    pointer-events: none;
-}
-
-.pet-card {
-    width: 400px;
-    max-width: 92vw;
-    background: var(--claude-surface);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid var(--claude-border);
-    border-radius: 14px;
-    box-shadow: var(--claude-modal-shadow);
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    color: var(--claude-text-primary);
-    font-family: var(--font-sans);
-    animation: petCardEnter 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes petCardEnter {
-    from {
-        opacity: 0;
-        transform: scale(0.96) translateY(8px);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1) translateY(0);
-    }
-}
-
-.pet-header {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-}
-
-.pet-avatar-icon {
-    font-size: 2.2rem;
-    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.4));
-}
-
-.pet-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-size: 1.35rem;
-    font-weight: 500;
-    color: var(--claude-text-primary);
-    letter-spacing: -0.01em;
-}
-
-.pet-subtitle {
-    margin: 3px 0 0;
-    font-size: 0.78rem;
-    color: var(--claude-text-tertiary);
-    font-family: var(--font-sans);
-    letter-spacing: 0.01em;
-}
-
-.pet-close-btn {
-    margin-left: auto;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: 1px solid var(--claude-border);
-    color: var(--claude-text-secondary);
-    font-size: 1.1rem;
-    cursor: pointer;
-    line-height: 1;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.pet-close-btn:hover {
-    background: var(--claude-surface-hover);
-    border-color: var(--claude-border-hover);
-    color: var(--claude-text-primary);
-}
-
-.pet-stats-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    background: var(--claude-bg);
-    padding: 16px;
-    border-radius: 10px;
-    border: 1px solid var(--claude-border);
-}
-
-.pet-stat-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: 0.84rem;
-}
-
-.stat-label {
-    width: 80px;
-    font-weight: 600;
-    color: var(--claude-text-secondary);
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-}
-
-.stat-bar-track {
-    flex: 1;
-    height: 8px;
-    background: rgba(255, 255, 255, 0.06);
-    border-radius: 9999px;
-    overflow: hidden;
-}
-
-.stat-bar-fill {
-    height: 100%;
-    border-radius: 9999px;
-    transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.bar-happiness {
-    background: var(--claude-accent);
-    box-shadow: none;
-}
-
-.bar-stamina {
-    background: var(--claude-amber);
-    box-shadow: none;
-}
-
-.stat-val {
-    font-family: var(--font-mono);
-    font-weight: 700;
-    font-size: 0.82rem;
-    color: var(--claude-text-primary);
-    width: 40px;
-    text-align: right;
-}
-
-.pet-status-badge {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.78rem;
-    color: var(--claude-accent);
-    font-weight: 600;
-    font-family: var(--font-mono);
-    margin-top: 4px;
-}
-
-.status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--claude-accent);
-    box-shadow: 0 0 6px var(--claude-accent-soft);
-    animation: statusPulse 2s infinite;
-}
-
-@keyframes statusPulse {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.5; transform: scale(0.85); }
-}
-
-.pet-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.pet-btn {
-    padding: 11px 18px;
-    border-radius: 8px;
-    font-weight: 500;
-    font-size: 0.88rem;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    border: none;
-    user-select: none;
-}
-
-.btn-pet {
-    background: var(--claude-accent);
-    border: 1px solid transparent;
-    color: #ffffff;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-}
-
-.btn-pet:hover {
-    background: var(--claude-accent-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.btn-feed {
-    background: var(--claude-surface-hover);
-    border: 1px solid var(--claude-border);
-    color: var(--claude-text-primary);
-}
-
-.btn-feed:hover {
-    background: #272522;
-    border-color: var(--claude-border-hover);
-    color: #ffffff;
-    transform: translateY(-1px);
-}
-
-.btn-switch {
-    background: transparent;
-    border: 1px solid var(--claude-border);
-    color: var(--claude-text-secondary);
-}
-
-.btn-switch:hover {
-    background: var(--claude-surface-hover);
-    border-color: var(--claude-border-hover);
-    color: var(--claude-text-primary);
-    transform: translateY(-1px);
-}
-
-/* =========================================================================
    LOW-POWER & MOBILE PERFORMANCE GOVERNANCE (Zero-Cost Backdrop Blur Bypass)
    ========================================================================= */
 @media (prefers-reduced-motion: reduce) {
     .cyber-modal-overlay,
     .cyber-modal-card,
-    .pet-companion-overlay,
-    .pet-card,
     .chat-panel-v2,
     .top-action-bar,
     .world-interact-prompt,
@@ -10107,21 +9860,21 @@ body.mode-explore .world-interact-prompt.docked-bottom {
 body.mode-explore:has(#campfire-lofi-badge:not([inert])) { --interaction-bottom: 146px; }
 #private-host-dialog { margin: auto; max-height: 92dvh; }
 #private-host-form button { min-height: 42px; padding-inline: 14px; }
-body.mode-explore :is(.cyber-btn-primary, .private-host-actions button[type=submit], .pet-btn.btn-pet) {
+body.mode-explore :is(.cyber-btn-primary, .private-host-actions button[type=submit]) {
     background: #ae4027 !important;
     border-color: #da704c !important;
     color: #fff9eb !important;
     box-shadow: none;
 }
-body.mode-explore :is(.cyber-btn-primary, .private-host-actions button[type=submit], .pet-btn.btn-pet):hover {
+body.mode-explore :is(.cyber-btn-primary, .private-host-actions button[type=submit]):hover {
     background: #be4b2d !important;
 }
-body.mode-explore :is(.customizer-content, .settings-tabs-sidebar, .gfx-select, .pet-stats-panel,
+body.mode-explore :is(.customizer-content, .settings-tabs-sidebar, .gfx-select,
     .fish-dex-footer, .inventory-modal-body) {
     background: var(--claude-bg);
     color: var(--text-primary);
 }
-body.mode-explore :is(.cyber-modal-card, .pet-card, .fish-dex-card, .radial-slice, .radial-wheel-center) {
+body.mode-explore :is(.cyber-modal-card, .fish-dex-card, .radial-slice, .radial-wheel-center) {
     background: var(--claude-surface) !important;
     color: var(--text-primary);
     border-color: var(--claude-border-hover) !important;
@@ -10157,12 +9910,12 @@ body.mode-explore .btn-boombox-next { background: var(--claude-surface-active); 
 body.mode-explore .tape-track-title { color: #ffcd93; }
 body.mode-explore .boombox-location { color: var(--text-muted); }
 body.mode-explore .boombox-close-btn { color: var(--text-primary); min-width: 40px; min-height: 40px; }
-body.mode-explore :is(.gfx-field-desc, .gfx-btn-sub, .mob-tool-sub, .fish-card-lore, .fish-card-stats, .pet-subtitle) {
+body.mode-explore :is(.gfx-field-desc, .gfx-btn-sub, .mob-tool-sub, .fish-card-lore, .fish-card-stats) {
     color: var(--text-muted);
 }
 body.mode-explore .fish-card.locked { opacity: 1; filter: none; }
 body.mode-explore .fish-dex-summary b { color: var(--claude-accent); }
-body.mode-explore:has(:is(#modal-fish-dex, .cyber-modal-overlay, .pet-companion-overlay,
+body.mode-explore:has(:is(#modal-fish-dex, .cyber-modal-overlay,
     #modal-zen-pomodoro, #modal-boombox-controls, #modal-campfire-cooking, #photo-studio-modal,
     #modal-mobile-full-tools):not(.hidden),
     #trail-atlas[open], #private-host-dialog[open]) .tod-quest-toast { display: none; }
@@ -10212,7 +9965,7 @@ body.mode-explore .mobile-drawer-telemetry-bar { display: flex; }
 body.mode-explore .settings-tab-btn .tab-sub { display: none; }
 body.mode-explore .settings-tab-btn { min-height: 48px; }
 body.mode-explore .universal-settings-card { max-width: 900px !important; padding: 16px !important; }
-body.mode-explore :is(.fish-dex-close-btn, .pet-close-btn, .modal-close-btn, .mobile-drawer-close-btn) {
+body.mode-explore :is(.fish-dex-close-btn, .modal-close-btn, .mobile-drawer-close-btn) {
     min-width: 40px;
     min-height: 40px;
     color: var(--text-primary);
@@ -10245,7 +9998,6 @@ body.mode-explore :is(.fish-dex-close-btn, .pet-close-btn, .modal-close-btn, .mo
     body.mode-explore .tod-quest-toast { max-width: 270px; padding: 8px 10px; font-size: 12px; }
     body.mode-explore .tod-quest-toast p { display: none; }
     body.mode-explore .tod-quest-phase { margin-bottom: 2px; }
-    body.mode-explore .pet-card { max-height: 92dvh; overflow-y: auto; }
 }
 @media (max-width: 640px) {
     body.mode-explore .player-inventory-hotbar { width: calc(100% - 16px); max-width: 366px; bottom: calc(8px + env(safe-area-inset-bottom)); }
@@ -10306,4 +10058,21 @@ button.g-tracker-bookmark-tab {
         max-width: calc(50vw - 18px);
         left: 8px;
     }
+}
+
+#btn-auto-run[aria-pressed=true] { background:#246756; color:white; outline:2px solid #e6c88b; }
+
+.telescope-view { touch-action: none; }
+.telescope-view label {
+    position: absolute; bottom: 86px; display: flex; gap: 12px;
+    align-items: center; background: #151f22db; padding: 0 18px;
+    border-radius: 24px; color: #fff5df;
+}
+.telescope-view input { accent-color: #edba83; height: 44px; width: min(45vw,240px); }
+@media (max-width: 900px), (pointer: coarse) {
+    body.mode-explore .hotbar-slots-container { margin-inline: auto; width: fit-content; max-width: 100%; box-sizing: border-box; }
+    body.mode-explore .hotbar-slots-container .inventory-slot { flex: 0 1 44px; width: 44px; }
+    .hotbar-slots-container .inventory-slot:not(:has(.slot-icon)):not(.selected) { display: none; }
+    .player-inventory-hotbar:not(:has(.slot-icon)) { display: none; }
+    body.mode-explore:has(#btn-mobile-cast:not(.hidden), #btn-mobile-drink:not(.hidden), #btn-mobile-stop-action:not(.hidden)) .tod-quest-toast { display: none; }
 }

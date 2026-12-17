@@ -18,7 +18,7 @@
  * - Dynamic Weather, 24-hr Lighting Cycle & Procedural Ambient Nature Audio
  */
 
-import { TrailGuide } from './ui/trail-guide.js';
+import { TrailGuide } from './ui/trail-guide.js?v=3';
 import * as THREE from '/vendor/three/build/three.module.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
@@ -31,11 +31,12 @@ import { FootstepAudioSystem } from './world/footstep-audio-system.js?v=36';
 import { FootfallEffects } from './world/footfall-effects.js';
 import { SurfaceDetector } from './world/surface-detector.js?v=37';
 import { HumanoidContract } from './animation/humanoid-contract.js?v=36';
-import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=47';
+import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=48';
 import { DEFAULT_AVATAR_PRESET, applyAvatarPalette, applyAvatarPreset, normalizeAvatarPreset } from './animation/avatar-styling.js?v=2';
 import { InteractionManager } from './interaction/interaction-manager.js?v=39';
-import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.js?v=4';
-import { benchFootprints } from './world/companion-path.js';
+import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.js?v=5';
+import { buildValleyRenewal } from './world/valley-renewal.js';
+import { openVending } from './shop/vending.js';
 import { KumorinPortal } from './world/kumorin-portal.js';
 import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
@@ -101,20 +102,19 @@ const anchorPrompts = {
     party_boombox: ['music', 'prompt_boombox', 'Use Boombox', 0.85],
     cooking_hearth: ['flame', 'prompt_cook', 'Cook at the Campfire', 0.85],
     pomodoro_sanctuary: ['clock', 'prompt_pomodoro', 'Start Pomodoro', 0.95],
-    pet_companion: ['sparkles', 'prompt_pet', 'Interact with Pet', 1.05]
 };
 const movementKeys = {
     KeyW: 'forward', ArrowUp: 'forward',
     KeyS: 'backward', ArrowDown: 'backward',
     KeyA: 'left', ArrowLeft: 'left',
     KeyD: 'right', ArrowRight: 'right',
-    ShiftLeft: 'sprint', ShiftRight: 'sprint'
+    KeyC: 'walk', ShiftLeft: 'sprint', ShiftRight: 'sprint'
 };
 const gameplayOverlaySelector = [
     '.cyber-modal-overlay', '.vn-overlay', '.anime-dialogue-overlay',
     '.radial-emote-overlay', '.mobile-tools-drawer-overlay', '#photo-studio-modal',
     '#modal-fish-dex', '#modal-campfire-cooking', '#modal-zen-pomodoro',
-    '#modal-boombox-controls', '#desk-decor-modal', '#modal-pet-companion', '#xp-shop-modal',
+    '#modal-boombox-controls', '#desk-decor-modal', '#valley-vending[open]', '#xp-shop-modal',
     '#trail-atlas[open]', '#private-host-dialog[open]', '#telescope-view'
 ].map(selector => `${selector}:not(.hidden):not([hidden]):not([style*="display: none"])`).join(',');
 const isTextInput = element => !!(element?.isContentEditable || element?.closest?.('input, textarea, select, .xterm'));
@@ -305,6 +305,7 @@ export class OpenWorld3D {
 
         this.worldComposition = new WorldComposition(this.scene);
         this.worldComposition.buildAll();
+        buildValleyRenewal(this.scene, this.worldComposition.terrain);
         this.cameraObstacles = [
             ...(this.worldComposition.mountains.cragsGroup?.children ?? []),
             ...this.scene.children.filter(object => /^(TreeTrunks|SakuraCanopies|CedarCanopies)$/.test(object.name))
@@ -533,32 +534,6 @@ export class OpenWorld3D {
                 interactionRadius: 3.5,
                 action: () => {
                     if (window.zenGardenPomodoro) window.zenGardenPomodoro.open();
-                }
-            });
-        }
-
-        // Milestone 5: Living Wildlife Ecosystem & Interactive Pet Companions
-        if (window.PetCompanionSystem) {
-            this.petCompanionSystem = new window.PetCompanionSystem(this.scene, this.collisionSystem);
-            window.petCompanionSystem = this.petCompanionSystem;
-        } else if (window.petCompanionSystem) {
-            this.petCompanionSystem = window.petCompanionSystem;
-        }
-        if (this.interactionManager) {
-            if (this.petCompanionSystem) {
-                this.petCompanionSystem.benches = benchFootprints(this.interactionManager.anchors.values());
-            }
-            this.interactionManager.registerAnchor({
-                id: 'pet_companion_anchor',
-                type: 'custom',
-                category: 'pet_companion',
-                labelKey: 'anchor_pet_companion',
-                label: 'Pet Companion 🐾 [E]',
-                position: { x: 0, y: 0.5, z: 0 },
-                interactionRadius: 2.8,
-                action: () => {
-                    const petSys = this.petCompanionSystem || window.petCompanionSystem;
-                    if (petSys) petSys.open();
                 }
             });
         }
@@ -1645,16 +1620,28 @@ export class OpenWorld3D {
         }
     }
 
+    useHeldItem() {
+        if (!this.rodTipObject) return this.useEquippedDrink();
+        if (!this.canControlPlayer() || this.getGameplayOverlay() || !this.isGrounded || this.isSitting) return false;
+        if (this.playerEmote) this.cancelPlayerAction();
+        if (this.locomotion.speed > 0.06 || !this.handheldItemMesh?.visible) {
+            this.onToast(window.TeleTermI18n?.getLanguage() === 'vi' ? 'Dừng lại để thả câu.' : 'Stop moving to cast.', 'info');
+            return false;
+        }
+        this.zenFishing.castLine(this.player.position, this.player.rotation.y);
+        return true;
+    }
+
     useEquippedDrink() {
         if (this.isDrinkingHolding || !this.retargeter || !this.canControlPlayer() || this.getGameplayOverlay() ||
-            !this.handheldItemMesh?.visible || !this.isGrounded || this.locomotion.speed > 0.06) return false;
+            !this.handheldItemMesh || this.retargeter.holdingUmbrella || (!this.isSitting && (!this.isGrounded || this.locomotion.speed > 0.06))) return false;
         const inventory = window.playerInventory;
         const item = inventory?.getEquippedItem();
         if (!item || !['DrinkCan', 'Coffee'].includes(item.useAnimation)) {
             return false;
         }
 
-        this.cancelPlayerAction();
+        if (!this.isSitting) this.cancelPlayerAction();
         const slot = inventory.equippedSlot;
         this.startDrinkingHold(null, () => {
             if (inventory.equippedSlot !== slot || inventory.getEquippedItem()?.id !== item.id) return;
@@ -2480,7 +2467,15 @@ export class OpenWorld3D {
             !this.isTypingInDiegeticKiosk && !this.worldComposition?.toriiWarp?.isWarping;
     }
 
+    setAutoRun(active) {
+        if (active && (!this.canControlPlayer() || this.getGameplayOverlay())) return;
+        if (active) this.cancelPlayerAction();
+        this.keys.autoRun = active;
+        this.autoRunButton?.setAttribute('aria-pressed', String(active));
+    }
+
     clearPlayerInput() {
+        this.setAutoRun(false);
         this.pressedMovementKeys.clear();
         for (const key in this.keys) this.keys[key] = false;
         this.jumpConsumed = false;
@@ -2500,6 +2495,7 @@ export class OpenWorld3D {
         this.checkInteractions();
         const target = this.activeInteractTarget;
         if (!target || (expectedKey !== null && target.key !== expectedKey)) return false;
+        this.setAutoRun(false);
         this.activateInteraction(target);
         if (this.getGameplayOverlay() || this.isTypingInDiegeticKiosk) this.clearPlayerInput();
         this.checkInteractions(!this.canControlPlayer() || !!this.getGameplayOverlay());
@@ -2546,11 +2542,24 @@ export class OpenWorld3D {
         if (emote && this.retargeter?.getAnimation() !== emote.animation) this.playerEmote = null;
         else if (emote && (emote.remaining -= delta) <= 0) this.cancelPlayerAction();
 
-        const show = !blocked && !this.isSitting && this.canCancelPlayerAction();
+        const show = !blocked && (!this.isSitting || this.isDrinkingHolding) && this.canCancelPlayerAction();
         if (show !== this.showCancelAction) {
             this.showCancelAction = show;
             this.cancelActionButton?.classList.toggle('hidden', !show);
             this.mobileEmotesButton?.classList.toggle('hidden', show);
+        }
+        if (this.mobileCastButton) {
+            const state = this.zenFishing?.state;
+            const action = blocked || !this.rodTipObject || this.isSitting ? null :
+                state === 'IDLE' ? 'action_cast' : state === 'BITE' ? 'action_reel' : null;
+            if (action !== this.castAction) {
+                this.castAction = action;
+                this.mobileCastButton.classList.toggle('hidden', !action);
+                if (action) {
+                    this.mobileCastButton.dataset.i18n = action;
+                    this.mobileCastButton.textContent = window.TeleTermI18n?.t(action) || 'Cast';
+                }
+            }
         }
         if (this.mobileDrinkButton) {
             const drink = this.currentlyEquippedItemDef?.useAnimation;
@@ -2589,7 +2598,7 @@ export class OpenWorld3D {
 
         this.isDrinkingHolding = false;
 
-        // Desktop Mouse Drag Orbit Controls & Hold-to-Drink RMB Routing (Sections 11 & 12)
+        // Desktop Mouse Drag Orbit Controls & single-click item use (Sections 11 & 12)
         this.canvas.addEventListener('mousedown', (e) => {
             if (!this.canControlPlayer() || this.getGameplayOverlay()) return;
             focusWorldCanvas();
@@ -2613,7 +2622,7 @@ export class OpenWorld3D {
             }
 
             // Normal left-click / orbit behavior
-            this.pendingCast = e.button === 0 && this.rodTipObject ? { x: e.clientX, y: e.clientY } : null;
+            this.pendingCast = e.button === 0 && (this.rodTipObject || ['DrinkCan', 'Coffee'].includes(equippedItem?.useAnimation)) ? { x: e.clientX, y: e.clientY } : null;
             this.isPointerDown = true;
             this.previousPointer.x = e.clientX;
             this.previousPointer.y = e.clientY;
@@ -2669,12 +2678,8 @@ export class OpenWorld3D {
         });
 
         window.addEventListener('mouseup', (e) => {
-            if (e.button === 2 && this.isDrinkingHolding) this.stopDrinkingHold();
-            if (this.pendingCast && this.isPointerDown && e.button === 0 && e.target === this.canvas &&
-                this.canControlPlayer() && !this.getGameplayOverlay() && this.isGrounded &&
-                this.handheldItemMesh?.visible && this.rodTipObject && this.locomotion.speed <= 0.06) {
-                if (this.playerEmote) this.cancelPlayerAction();
-                this.zenFishing.castLine(this.player.position, this.player.rotation.y);
+            if (this.pendingCast && this.isPointerDown && e.button === 0 && e.target === this.canvas) {
+                this.useHeldItem();
             }
             this.pendingCast = null;
             this.isPointerDown = false;
@@ -2880,6 +2885,7 @@ export class OpenWorld3D {
             const overlay = this.getGameplayOverlay();
             const code = e.code;
             if (code === 'Escape') {
+                this.setAutoRun(false);
                 let close;
                 switch (overlay?.id) {
                     case 'modal-player-inventory':
@@ -2887,9 +2893,6 @@ export class OpenWorld3D {
                         break;
                     case 'modal-torii-warp':
                         close = () => this.worldComposition?.toriiWarp?.closeWarpModal();
-                        break;
-                    case 'modal-pet-companion':
-                        close = () => window.petCompanionSystem?.close();
                         break;
                     case 'modal-notice-board':
                         close = () => this.noticeBoardModal?.close();
@@ -2939,6 +2942,10 @@ export class OpenWorld3D {
             if (overlay || isTextInput(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
             if (code === 'Space' && e.target?.closest?.('button, [role="button"]')) return;
 
+            if (code === 'KeyR' && !e.repeat) {
+                this.setAutoRun(!this.keys.autoRun);
+                return;
+            }
             const movement = movementKeys[code];
             if (!movement && !['Space', 'KeyB', 'KeyE', 'KeyZ', 'KeyG', 'KeyO', 'KeyJ', 'KeyH'].includes(code)) return;
             e.preventDefault();
@@ -2947,7 +2954,10 @@ export class OpenWorld3D {
 
             focusWorldCanvas();
             if (movement) {
-                if (movement !== 'sprint') this.cancelPlayerAction();
+                if (movement !== 'sprint' && movement !== 'walk') {
+                    this.setAutoRun(false);
+                    this.cancelPlayerAction();
+                }
                 this.pressedMovementKeys.add(code);
                 this.keys[movement] = true;
                 return;
@@ -3004,6 +3014,10 @@ export class OpenWorld3D {
         this.mobileEmotesButton?.addEventListener('click', () => {
             if (this.canControlPlayer() && !this.getGameplayOverlay()) this.emoteWheel?.open();
         });
+        this.mobileCastButton = document.getElementById('btn-mobile-cast');
+        this.mobileCastButton?.addEventListener('click', () => this.useHeldItem());
+        this.autoRunButton = document.getElementById('btn-auto-run');
+        this.autoRunButton?.addEventListener('click', () => this.setAutoRun(!this.keys.autoRun));
         this.mobileDrinkButton = document.getElementById('btn-mobile-drink');
         this.mobileDrinkButton?.addEventListener('click', () => this.useEquippedDrink());
         this.cancelActionButton?.addEventListener('click', () => {
@@ -3025,6 +3039,7 @@ export class OpenWorld3D {
             e.preventDefault();
             this.canvas.focus({ preventScroll: true });
             const touch = e.changedTouches[0];
+            this.setAutoRun(false);
             this.joystickTouchId = touch.identifier;
             const rect = joystickZone.getBoundingClientRect();
             startX = rect.left + rect.width / 2;
@@ -3230,20 +3245,6 @@ export class OpenWorld3D {
         const pomodoroSys = this.zenGardenPomodoro || window.zenGardenPomodoro;
         if (pomodoroSys) {
             pomodoroSys.update(delta, this.player ? this.player.position : null);
-        }
-
-        // 3p. Update Pet Companion System & Procedural Quadruped Kinematics
-        const petSys = this.petCompanionSystem || window.petCompanionSystem;
-        if (petSys) {
-            petSys.update(delta, this.player?.position, this.player, this.isSitting);
-            if (this.interactionManager && petSys.localPet) {
-                const anchor = this.interactionManager.getAnchor ? this.interactionManager.getAnchor('pet_companion_anchor') : (this.interactionManager.anchors instanceof Map ? this.interactionManager.anchors.get('pet_companion_anchor') : null);
-                if (anchor && anchor.position) {
-                    anchor.position.x = petSys.localPet.position.x;
-                    anchor.position.y = petSys.localPet.position.y + 0.4;
-                    anchor.position.z = petSys.localPet.position.z;
-                }
-            }
         }
 
         // 4. Update 3D Comic Speech Bubbles
@@ -3484,7 +3485,7 @@ export class OpenWorld3D {
         const playerPos = this.player?.position;
         interactionCandidates.length = 0;
 
-        if (!blocked && playerPos) {
+        if (!blocked && playerPos && !this.isDrinkingHolding && (!this.zenFishing || this.zenFishing.state === 'IDLE')) {
             if (this.isSitting) {
                 addInteractionCandidate('seat_exit', null, 0, playerPos, playerPos.y + 1.25, 'chair', i18n?.t('prompt_stand') ?? 'Stand Up');
             } else if (this.isGrounded && this.kumorin?.actionAt(playerPos)) {
@@ -3515,7 +3516,6 @@ export class OpenWorld3D {
 
         let target = null;
         let bestScore = Infinity;
-        let lookingAtPet = false;
         if (playerPos) {
             const aimX = -Math.sin(this.cameraRotation.yaw);
             const aimZ = -Math.cos(this.cameraRotation.yaw);
@@ -3523,24 +3523,14 @@ export class OpenWorld3D {
                 const dx = candidate.posX - playerPos.x;
                 const dz = candidate.posZ - playerPos.z;
                 const ahead = (dx * aimX + dz * aimZ) / Math.max(0.5, Math.hypot(dx, dz));
-                const petBias = candidate.data?.category === 'pet_companion' ? 1.7 : 0;
-                if (petBias) {
-                    if (this.locomotion.speed > 0.06 || ahead < 0.32 || this.playerEmote ||
-                        (this.zenFishing && this.zenFishing.state !== 'IDLE')) continue;
-                    lookingAtPet = true;
-                    const now = performance.now();
-                    this.petFocusSince ??= now;
-                    if (now - this.petFocusSince < 200) continue;
-                }
                 const sticky = candidate.key === this.interactTargetKey ? 0.16 : 0;
-                const score = candidate.dist + 0.6 * (1 - ahead) + petBias - sticky;
+                const score = candidate.dist + 0.6 * (1 - ahead) - sticky - (candidate.data?.type === 'vending_machine' ? 1 : 0);
                 if (score < bestScore) {
                     bestScore = score;
                     target = candidate;
                 }
             }
         }
-        if (!lookingAtPet) this.petFocusSince = null;
         this.activeInteractTarget = target;
         this.interactTargetKey = target?.key ?? null;
         this.nearbyAnchor = target?.type === 'anchor' ? target.data : null;
@@ -3555,7 +3545,6 @@ export class OpenWorld3D {
             const prompt = anchorPrompts[anchor.category] ?? anchorPrompts[anchor.type];
             const isSeat = anchor.type === 'seat';
             if ((!prompt && typeof anchor.action !== 'function') || (isSeat && manager.isOccupied(anchor.id))) continue;
-            if (anchor.category === 'pet_companion' && !this.petCompanionSystem && !window.petCompanionSystem) continue;
 
             const capacity = anchor.capacity || (anchor.category === 'bench' ? 2 : 1);
             const position = isSeat && capacity > 1
@@ -3680,12 +3669,42 @@ export class OpenWorld3D {
             const close = document.createElement('button');
             close.type = 'button';
             close.addEventListener('click', () => this.closeTelescope());
-            overlay.append(title, close);
+            const zoom = document.createElement('input');
+            zoom.type = 'range';
+            zoom.min = '12';
+            zoom.max = '52';
+            zoom.addEventListener('input', () => {
+                this.camera.fov = 64 - Number(zoom.value);
+                this.camera.updateProjectionMatrix();
+            });
+            const controls = document.createElement('label');
+            controls.append('− ', zoom, ' +');
+            overlay.append(title, controls, close);
+            let drag;
+            overlay.addEventListener('pointerdown', e => {
+                if (e.target !== overlay) return;
+                overlay.setPointerCapture(e.pointerId);
+                drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            });
+            overlay.addEventListener('lostpointercapture', () => { drag = null; });
+            overlay.addEventListener('pointermove', e => {
+                if (drag?.id !== e.pointerId) return;
+                const sensitivity = THREE.MathUtils.degToRad(this.camera.fov) / overlay.clientHeight;
+                const angles = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
+                angles.y += (e.clientX - drag.x) * sensitivity;
+                angles.x = THREE.MathUtils.clamp(angles.x + (e.clientY - drag.y) * sensitivity, -1.2, 1.2);
+                this.camera.quaternion.setFromEuler(angles);
+                drag.x = e.clientX;
+                drag.y = e.clientY;
+            });
             document.body.append(overlay);
             this.telescopeOverlay = overlay;
         }
         const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
-        const title = vi ? 'Hồ cá Koi · Thung lũng Phong' : 'Koi Pond · Maple Valley';
+        const title = vi ? 'Đài quan sát · Kéo để nhìn quanh' : 'Valley lookout · Drag to look around';
+        const zoom = this.telescopeOverlay.querySelector('input');
+        zoom.value = '37';
+        zoom.setAttribute('aria-label', vi ? 'Độ phóng đại' : 'Zoom');
         this.telescopeOverlay.firstElementChild.textContent = title;
         this.telescopeOverlay.lastElementChild.textContent = vi ? 'Rời kính' : 'Leave telescope';
         this.telescopeOverlay.setAttribute('aria-label', title);
@@ -3722,42 +3741,7 @@ export class OpenWorld3D {
     }
 
     async vendGreenTea() {
-        const inventory = window.playerInventory;
-        if (!inventory || this.isVendingTea) return;
-        const i18n = window.TeleTermI18n;
-        const success = () => {
-            this.playVendingSound();
-            this.onToast(i18n?.t('toast_vending_purchased') ?? 'Retrieved an iced green tea.', 'success');
-            void this.questManager?.recordEvent('hold_item', { itemId: 'drink_green_tea' });
-        };
-
-        if (inventory.inventoryRevision == null && !document.body.classList.contains('game-only')) {
-            if (inventory.addItem({ id: 'drink_green_tea' })) success();
-            return;
-        }
-
-        this.isVendingTea = true;
-        try {
-            this.vendingOperationId ||= window.multiplayerClient?.createInventoryOperationId?.() ||
-                Array.from(crypto.getRandomValues(new Uint32Array(4)), word => word.toString(16)).join('-');
-            const response = await fetch('/api/dev/vending/vend', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ operationId: this.vendingOperationId }),
-                signal: AbortSignal.timeout(8000)
-            });
-            const data = await response.json();
-            if (response.ok || response.status < 500) this.vendingOperationId = null;
-            inventory.applyServerInventory(data);
-            if (response.ok && data.success) success();
-            else if (data.error === 'inventory_full') {
-                this.onToast(i18n?.t('toast_vending_full') ?? 'Make room in your inventory first.', 'warning');
-            } else throw new Error(data.error);
-        } catch {
-            this.onToast(i18n?.t('toast_vending_unavailable') ?? 'The vending machine is unavailable. Try again in a moment.', 'warning');
-        } finally {
-            this.isVendingTea = false;
-        }
+        openVending(this);
     }
 
     updatePromptScreenPosition() {

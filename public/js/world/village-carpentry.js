@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COTTAGES } from './landmark-layout.js';
+import { buildVillageRenewal, buildMachiyaLoft } from './village-renewal.js';
 
 const cedar = 0x71422d, charcoal = 0x32404a, plaster = 0xffe4ba, trim = 0xbc8052, dark = 0x49332c;
 
@@ -98,8 +99,13 @@ export function buildVillage(scene, terrain, paper) {
             box(plaster,.48,.025,.05,.52*i,1.82,front+.25);
             box(plaster,.15,.15,.05,.52*i,2.07,front+.25,0,Math.PI/4);
         }
-        roof(w+.86, d+1.15, 2.74);
+        if (yaw === 0) {
+            buildMachiyaLoft({ box, roof }, paper, w, d, 2.74, cloth);
+        } else {
+            roof(w+.86, d+1.15, 2.74);
+        }
         finish();
         scene.add(group);
     }
+    buildVillageRenewal(scene, terrain, paper);
 }
