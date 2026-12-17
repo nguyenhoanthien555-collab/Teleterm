@@ -339,6 +339,7 @@ export class VoiceChatManager {
         };
 
         pc.onicecandidate = (event) => {
+            if (this.peers.get(peerId) !== peer) return;
             if (event.candidate && window.multiplayerClient) {
                 window.multiplayerClient.send({
                     type: 'voice_signal',
@@ -352,6 +353,7 @@ export class VoiceChatManager {
         };
 
         pc.ontrack = (event) => {
+            if (this.peers.get(peerId) !== peer) return;
             if (event.track.kind === 'audio') {
                 const stream = event.streams[0] || new MediaStream([event.track]);
                 const nodes = this._attachSpatialAudio(peerId, stream);
@@ -365,6 +367,7 @@ export class VoiceChatManager {
         };
 
         pc.onconnectionstatechange = () => {
+            if (this.peers.get(peerId) !== peer) return;
             if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
                 this.disconnectPeer(peerId);
             }
@@ -379,8 +382,12 @@ export class VoiceChatManager {
         try {
             peer.audioTransceiver = peer.pc.addTransceiver('audio', { direction: 'sendrecv' });
             await this.updatePeerMicrophone(peer);
+            // Changing worlds may remove or replace this peer during negotiation.
+            if (this.peers.get(peerId) !== peer) return;
             const offer = await peer.pc.createOffer();
+            if (this.peers.get(peerId) !== peer) return;
             await peer.pc.setLocalDescription(offer);
+            if (this.peers.get(peerId) !== peer) return;
 
             if (window.multiplayerClient) {
                 window.multiplayerClient.send({
@@ -393,7 +400,7 @@ export class VoiceChatManager {
                 });
             }
         } catch (err) {
-            console.warn('[VoiceChat] Error creating offer for peer:', peerId, err);
+            if (this.peers.get(peerId) === peer) console.warn('[VoiceChat] Error creating offer for peer:', peerId, err);
         }
     }
 
@@ -405,6 +412,7 @@ export class VoiceChatManager {
         try {
             if (signal.type === 'offer') {
                 await peer.pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: signal.sdp }));
+                if (this.peers.get(senderId) !== peer) return;
 
                 // Drain queued ICE candidates
                 if (peer.queuedCandidates.length > 0) {
@@ -414,6 +422,7 @@ export class VoiceChatManager {
                     peer.queuedCandidates = [];
                 }
 
+                if (this.peers.get(senderId) !== peer) return;
                 peer.audioTransceiver = peer.pc.getTransceivers()
                     .find(transceiver => transceiver.receiver.track.kind === 'audio');
                 if (peer.audioTransceiver) {
@@ -421,8 +430,11 @@ export class VoiceChatManager {
                     await this.updatePeerMicrophone(peer);
                 }
 
+                if (this.peers.get(senderId) !== peer) return;
                 const answer = await peer.pc.createAnswer();
+                if (this.peers.get(senderId) !== peer) return;
                 await peer.pc.setLocalDescription(answer);
+                if (this.peers.get(senderId) !== peer) return;
 
                 if (window.multiplayerClient) {
                     window.multiplayerClient.send({
@@ -453,7 +465,7 @@ export class VoiceChatManager {
                 }
             }
         } catch (err) {
-            console.warn('[VoiceChat] Error processing voice signal:', err);
+            if (this.peers.get(senderId) === peer) console.warn('[VoiceChat] Error processing voice signal:', err);
         }
     }
 
@@ -473,6 +485,7 @@ export class VoiceChatManager {
     disconnectPeer(peerId) {
         const peer = this.peers.get(peerId);
         if (!peer) return;
+        this.peers.delete(peerId);
 
         try {
             if (peer.dummyAudio) {
@@ -484,8 +497,6 @@ export class VoiceChatManager {
             if (peer.gain) peer.gain.disconnect();
             if (peer.pc) peer.pc.close();
         } catch (e) {}
-
-        this.peers.delete(peerId);
 
         // Turn off overhead wave indicator
         const overhead = window.openWorld3D?.overheadUi || window.openWorld3D?.overheadUiSystem;
@@ -674,4 +685,4 @@ export class VoiceChatManager {
 }
 
 // Global instance attached to window
-window.voiceChatManager = new VoiceChatManager();
+if (typeof window !== 'undefined') window.voiceChatManager = new VoiceChatManager();

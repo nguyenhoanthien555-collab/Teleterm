@@ -218,6 +218,8 @@ export class BambooForestSystem {
         // Path clearance helper for Bamboo Meditation trail
         const roofHalfWidth = TEA_PAVILION.roofRadius * Math.SQRT1_2;
         const isProtected = (x, z, clearance) => {
+            // Keep the stone gate in view from both the Onsen and tea house paths.
+            if (Math.abs(x + 31.5) < 2.8 + clearance && Math.abs(z + 24) < 5 + clearance) return true;
             if (Math.abs(x - TEA_PAVILION.x) < roofHalfWidth + clearance &&
                 Math.abs(z - TEA_PAVILION.z) < roofHalfWidth + clearance) return true;
             if (Math.hypot((x - ONSEN_POOL.x) / (ONSEN_POOL.radiusX + clearance),

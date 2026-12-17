@@ -193,7 +193,7 @@ export class ZenFishingSystem {
         for (const distance of [5.2, 4, 6.4, 3]) {
             targetX = playerPos.x + directionX * distance;
             targetZ = playerPos.z + directionZ * distance;
-            waterInfo = detectWaterTarget(targetX, targetZ);
+            waterInfo = detectWaterTarget(targetX, targetZ, window.multiplayerClient?.worldId);
             if (waterInfo) break;
         }
         if (!waterInfo) {

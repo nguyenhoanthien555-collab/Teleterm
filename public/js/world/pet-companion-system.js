@@ -392,10 +392,10 @@ export class PetEntity {
             const forwardOffset = ownerSeated ? 0.48 : -1.35;
             target.x += cos * sideOffset + sin * forwardOffset;
             target.z += cos * forwardOffset - sin * sideOffset;
-            if (Math.hypot((target.x - ONSEN_POOL.x) / ONSEN_POOL.radiusX, (target.z - ONSEN_POOL.z) / ONSEN_POOL.radiusZ) < 1.03) {
+            if (!terrain?.isKumorin && Math.hypot((target.x - ONSEN_POOL.x) / ONSEN_POOL.radiusX, (target.z - ONSEN_POOL.z) / ONSEN_POOL.radiusZ) < 1.03) {
                 target.set(ONSEN_POOL.x + 0.75, target.y, ONSEN_POOL.exitZ + 0.45);
             }
-            keepOnDeck(target, playerPos);
+            if (!terrain?.isKumorin) keepOnDeck(target, playerPos);
             avoidBenches(target, benches, playerPos, this.position);
             const diff = this.followVelocity.subVectors(target, this.position);
             diff.y = 0;
@@ -441,11 +441,11 @@ export class PetEntity {
             const resolved = terrain?.resolveCollision?.(this.position.x, this.position.z, x, z, 0.18);
             this.position.x = resolved?.x ?? x;
             this.position.z = resolved?.z ?? z;
-            keepOnDeck(this.position, playerPos);
+            if (!terrain?.isKumorin) keepOnDeck(this.position, playerPos);
             avoidBenches(this.position, benches, this.position);
             const groundY = terrain?.getTerrainHeight?.(this.position.x, this.position.z) ??
                 terrain?.getHeightAt?.(this.position.x, this.position.z) ?? playerPos.y;
-            this.isSwimming = groundY < RIVER_WATER_Y - 0.22 && Math.abs(this.position.z - riverCenterZ(this.position.x)) < 6.5;
+            this.isSwimming = !terrain?.isKumorin && groundY < RIVER_WATER_Y - 0.22 && Math.abs(this.position.z - riverCenterZ(this.position.x)) < 6.5;
             const surface = this.isSwimming ? RIVER_WATER_Y - 0.25 : groundY;
             this.position.y = Math.abs(this.position.y - surface) > 0.30
                 ? surface : THREE.MathUtils.lerp(this.position.y, surface, 1 - Math.exp(-24 * delta));
@@ -470,7 +470,7 @@ export class PetEntity {
             const travel = Math.hypot(this.position.x - oldX, this.position.z - oldZ);
             this.speed = warped ? 0 : THREE.MathUtils.lerp(this.speed,
                 Math.min(8.2, travel / Math.max(delta, 0.001)), 1 - Math.exp(-12 * delta));
-            this.isSwimming = this.position.y < RIVER_WATER_Y - 0.18 &&
+            this.isSwimming = !terrain?.isKumorin && this.position.y < RIVER_WATER_Y - 0.18 &&
                 Math.abs(this.position.z - riverCenterZ(this.position.x)) < 6.5;
             let yawDiff = this.targetYaw - this.yaw;
             while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;

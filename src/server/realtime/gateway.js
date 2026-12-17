@@ -203,6 +203,7 @@ class RealtimeGateway {
                 const previousSocket = existing?.ws;
                 const state = existing || roomManager.addPlayer(userId, ws, profile, packet.position || null);
                 if (previousSocket) {
+                    if (state.worldId === 'kumorin') roomManager.changeWorld(userId, 'valley');
                     state.ws = ws;
                     previousSocket.close(4409, 'session replaced');
                 }
@@ -267,6 +268,20 @@ class RealtimeGateway {
                     clientSendTime,
                     serverReceiveTime: Date.now()
                 });
+                return currentUserId;
+            }
+
+            case 'world_change': {
+                if (!currentUserId) return currentUserId;
+                const result = roomManager.changeWorld(currentUserId, packet.worldId);
+                if (result.success) {
+                    this.activeFishing.delete(currentUserId);
+                    this.activeCookings.delete(currentUserId);
+                    this.pomodoroSession.participants.delete(currentUserId);
+                    ws.visibleStates.clear();
+                    ws.fullSnapshotAt = 0;
+                }
+                this.sendToClient(ws, { type: 'world_changed', ...result });
                 return currentUserId;
             }
 
@@ -386,6 +401,10 @@ class RealtimeGateway {
 
                 const recipientName = targetPlayer.displayName || targetPlayer.username;
                 const sharePin = packet.sharePin === true;
+                if (sharePin && roomManager.getPlayer(currentUserId).worldId !== targetPlayer.worldId) {
+                    this.sendToClient(ws, { type: 'chat_error', error: 'different_world', message: 'Meet in the same world to share a pin.' });
+                    return currentUserId;
+                }
                 const result = chatService.postMessage(profile, sharePin ? 'Meet here' : packet.text, 'whisper', targetPlayer.id, recipientName);
                 if (result.success) {
                     if (sharePin) {
@@ -466,7 +485,7 @@ class RealtimeGateway {
                 const player = roomManager.getPlayer(currentUserId);
                 const { bobberPos, operationId, rodId } = packet;
                 const water = Number.isFinite(bobberPos?.x) && Number.isFinite(bobberPos?.z)
-                    ? detectWaterTarget(bobberPos.x, bobberPos.z) : null;
+                    ? detectWaterTarget(bobberPos.x, bobberPos.z, player.worldId) : null;
                 if (!water || Math.hypot(bobberPos.x - player.position.x, bobberPos.z - player.position.z) > 8) {
                     this.sendToClient(ws, { type: 'fish_cast_ack', success: false, operationId, error: 'cast_near_water' });
                     return currentUserId;
@@ -482,7 +501,7 @@ class RealtimeGateway {
                     if (authenticatedSession) this.sendToClient(ws, { type: 'fish_cast_ack', success: false, operationId, error: 'fishing_rod_required' });
                     return currentUserId;
                 }
-                const position = { x: bobberPos.x, y: Number.isFinite(bobberPos.y) ? bobberPos.y : water.waterY, z: bobberPos.z };
+                const position = { x: bobberPos.x, y: player.worldId === 'valley' && Number.isFinite(bobberPos.y) ? bobberPos.y : water.waterY, z: bobberPos.z };
                 const biteAt = now + (rodId === 'item_golden_rod' ? 4600 : 5500) + Math.round(Math.random() * 3000);
                 this.activeFishing.set(currentUserId, { operationId, biteAt, expiresAt: biteAt + 7000, position, biome: water.biome });
                 roomManager.updatePlayerCustom(currentUserId, { isFishing: true, fishingState: 'waiting', bobberPos: position });
@@ -561,7 +580,7 @@ class RealtimeGateway {
                 const sender = roomManager.players.get(currentUserId);
                 const target = roomManager.players.get(targetPlayerId);
 
-                if (sender && target && target.ws && target.ws.readyState === WebSocket.OPEN) {
+                if (sender && target && roomManager.inRange(sender, target) && target.ws && target.ws.readyState === WebSocket.OPEN) {
                     const executionTimestamp = Date.now() + 150; // Sync 150ms in future
                     const payload = {
                         type: 'clink_drinks_event',
@@ -611,7 +630,7 @@ class RealtimeGateway {
                 const { targetId, signal } = packet;
                 if (!targetId || !signal) return currentUserId;
                 const targetPlayer = roomManager.players.get(targetId);
-                if (targetPlayer && targetPlayer.ws && targetPlayer.ws.readyState === WebSocket.OPEN) {
+                if (targetPlayer && roomManager.inRange(roomManager.getPlayer(currentUserId), targetPlayer) && targetPlayer.ws && targetPlayer.ws.readyState === WebSocket.OPEN) {
                     this.sendToClient(targetPlayer.ws, {
                         type: 'voice_signal',
                         senderId: currentUserId,
@@ -638,6 +657,10 @@ class RealtimeGateway {
             case 'cook_start': {
                 if (!currentUserId || !authenticatedSession) return currentUserId;
                 const { slotIndex, operationId } = packet;
+                if (roomManager.getPlayer(currentUserId).worldId !== 'valley') {
+                    this.sendToClient(ws, { type: 'cook_start_err', operationId, error: 'wrong_world', message: 'Return to the campfire first.' });
+                    return currentUserId;
+                }
                 const item = Number.isInteger(slotIndex) ? profileRepo.get(currentUserId)?.inventory?.[slotIndex] : null;
                 if (!isRawFish(item)) {
                     this.sendToClient(ws, { type: 'cook_start_err', operationId, error: 'no_raw_fish', message: 'Select a raw fish to roast.' });
@@ -757,7 +780,7 @@ class RealtimeGateway {
             }
 
             case 'boombox_interact': {
-                if (!currentUserId) return currentUserId;
+                if (roomManager.getPlayer(currentUserId)?.worldId !== 'valley') return currentUserId;
                 const { action, position } = packet;
 
                 if (action === 'play') {
@@ -978,8 +1001,10 @@ class RealtimeGateway {
 
     broadcastToAll(data, excludeUserId = null, nearbyOwner = null) {
         const payload = JSON.stringify(data);
+        const actor = data.playerId && roomManager.getPlayer(data.playerId);
         for (const [userId, player] of roomManager.players.entries()) {
             if (excludeUserId && userId === excludeUserId) continue;
+            if (actor && actor.worldId !== player.worldId) continue;
             if (nearbyOwner && (player.ws.bufferedAmount > 128 * 1024 || !roomManager.inRange(player, nearbyOwner))) continue;
             if (player.ws.readyState === WebSocket.OPEN) {
                 try {
@@ -992,7 +1017,7 @@ class RealtimeGateway {
     }
 
     isNearPomodoro(player, tolerance = 0) {
-        if (!player?.position) return false;
+        if (!player?.position || player.worldId !== 'valley') return false;
         const { center, radius } = this.pomodoroSession;
         return Math.hypot(player.position.x - center.x, player.position.z - center.z) <= radius + tolerance;
     }

@@ -5,6 +5,7 @@ import { CHERRY_GROVE_BENCH, HUB_DECK } from '../world/hub-layout.js';
 
 // Pin the walkable side of each landmark.
 export const destinations = [
+    ['Kumorin gate', 'Cổng Kumorin', -31.5, -21.5],
     ['Sakura Hub', 'Sakura Hub', HUB_DECK.stairs.minX, HUB_DECK.stairs.minZ + 1.2],
     ['Village plaza', 'Quảng trường', VILLAGE_BOARD.x, VILLAGE_BOARD.z + 1.5],
     ['Tea house', 'Trà đình', TEA_PAVILION.x, TEA_PAVILION.z + 3.65],
@@ -114,6 +115,7 @@ export class TrailGuide {
     }
 
     open() {
+        if (this.game.kumorin?.active) return this.game.kumorin.guide();
         if (this.dialog.open || !this.game.player) return;
         this.game.clearPlayerInput();
         const vi = lang();

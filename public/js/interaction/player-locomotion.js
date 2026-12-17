@@ -67,8 +67,9 @@ export class PlayerLocomotion {
             const nextX = oldX + dx;
             const nextZ = oldZ + dz;
             const resolved = collision ? collision.resolveCollision(oldX, oldZ, nextX, nextZ) : null;
-            position.x = Math.max(-50, Math.min(60, resolved?.x ?? nextX));
-            position.z = Math.max(-75, Math.min(100, resolved?.z ?? nextZ));
+            const bounds = collision?.bounds;
+            position.x = Math.max(bounds?.minX ?? -50, Math.min(bounds?.maxX ?? 60, resolved?.x ?? nextX));
+            position.z = Math.max(bounds?.minZ ?? -75, Math.min(bounds?.maxZ ?? 100, resolved?.z ?? nextZ));
             if (Math.abs(position.x - nextX) > 0.0001) {
                 this.velocityX = 0;
                 slid = true;

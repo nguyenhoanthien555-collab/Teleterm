@@ -218,6 +218,60 @@ test('limits avatar and pet updates by range, restores deltas and respects slow 
     assert.equal(recovered.players[0].position.x, 4);
 });
 
+test('Kumorin validates gates, separates overlapping coordinates and restores Valley presence', t => {
+    const a = joinViewer(t, 'portal_a', { x: 0, z: 0 });
+    const b = joinViewer(t, 'portal_b', { x: 0, z: 0 });
+    const enter = { worldId: 'kumorin', position: { x: -31.5, z: -24 } };
+    a.send('world_change', enter);
+    assert.equal(a.take('world_changed')[0].reason, 'GATE_TOO_FAR');
+    a.send('move', { position: enter.position, seatAnchorId: 'hub_desk_chair_1' });
+    a.send('pet_sync', { species: 'shiba' });
+    gateway.broadcastWorldSnapshots();
+    assert.equal(b.take('world_snapshot')[0].players[0].id, 'portal_a');
+    a.send('world_change', enter);
+    const [arrival] = a.take('world_changed');
+    assert.equal(arrival.worldId, 'kumorin');
+    assert.deepEqual(arrival.position, { x: 0, y: 0, z: 500 });
+    assert.equal(roomManager.seatLocks.size, 0);
+    assert.equal(roomManager.getPlayer('portal_a').petState, null);
+    a.send('move', { position: { x: -999, y: 999, z: 999 } });
+    assert.deepEqual(roomManager.getPlayer('portal_a').position, { x: -600, y: 150, z: 600 });
+    a.send('move', { position: { x: 0, y: 0, z: 0 } });
+    a.send('pet_sync', { species: 'shiba' });
+    a.send('whisper', { recipientId: 'portal_b', sharePin: true });
+    assert.equal(a.take('chat_error')[0].error, 'different_world');
+    assert.equal(b.take('pet_sync_broadcast').length, 0);
+    gateway.broadcastWorldSnapshots();
+    assert.deepEqual(b.take('world_snapshot')[0].removed, ['portal_a']);
+    assert.deepEqual(a.take('world_snapshot')[0].players, []);
+    a.send('move', { position: { x: 0, z: 86 } });
+    a.send('fish_cast', { rodId: 'item_bamboo_rod', operationId: 'sea', bobberPos: { x: 2, z: 86 } });
+    assert.equal(a.take('fish_cast_ack')[0].success, false);
+    a.send('move', { position: { x: -209, z: -30 } });
+    a.send('fish_cast', { rodId: 'item_bamboo_rod', operationId: 'lake', bobberPos: { x: -213, z: -30 } });
+    assert.equal(a.take('fish_cast_ack')[0].success, true);
+    assert.equal(gateway.activeFishing.get('portal_a').position.y, 18);
+    a.send('world_change', { worldId: 'valley' });
+    assert.equal(a.take('world_changed')[0].worldId, 'valley');
+    assert.equal(gateway.activeFishing.has('portal_a'), false);
+    gateway.broadcastWorldSnapshots();
+    assert.equal(b.take('world_snapshot')[0].players[0].worldId, 'valley');
+});
+
+test('players entering Kumorin together land beside one another', t => {
+    const gate = { x: -31.5, z: -24 };
+    const spots = new Set();
+    for (let i = 0; i < 6; i++) {
+        const viewer = joinViewer(t, 'arrival_' + i, gate);
+        viewer.send('world_change', { worldId:'kumorin' });
+        const [ack] = viewer.take('world_changed');
+        assert.ok(ack.success);
+        assert.ok(Math.abs(ack.position.x) < 3 && ack.position.z >= 498);
+        spots.add(JSON.stringify(ack.position));
+    }
+    assert.equal(spots.size, 6);
+});
+
 test('private pins use the sender position and never enter public history', t => {
     const sender = joinViewer(t, 'pin_a', { x: 8, z: 98 });
     const recipient = joinViewer(t, 'pin_b', { x: 0, z: -80 });

@@ -216,6 +216,11 @@ export class SpatialAudioZoneManager {
             }
         }
 
+        if (window.openWorld3D?.kumorin?.active) {
+            if (!this.zones.has('kumorin')) this.createCedarWind();
+            if (this.currentZoneId !== 'kumorin') this.setZone('kumorin');
+            return;
+        }
         // 2. Identify nearest biome anchor
         let nearestZone = 'hub';
         let minDistSq = Infinity;
@@ -232,6 +237,48 @@ export class SpatialAudioZoneManager {
 
         if (nearestZone !== this.currentZoneId) {
             this.setZone(nearestZone);
+        }
+    }
+
+    createCedarWind() {
+        const ctx = this.ctx;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        const wind = ctx.createBufferSource();
+        wind.buffer = this.createNoiseBuffer(5);
+        wind.loop = true;
+        const leaves = ctx.createBiquadFilter();
+        leaves.type = 'bandpass';
+        leaves.frequency.value = 610;
+        leaves.Q.value = .48;
+        const gust = ctx.createOscillator();
+        gust.frequency.value = .085;
+        const depth = ctx.createGain();
+        depth.gain.value = 310;
+        gust.connect(depth).connect(leaves.frequency);
+        wind.connect(leaves).connect(gain).connect(this.masterGain);
+        gust.start();
+        wind.start();
+        this.zones.set('kumorin', { gainNode: gain, baseVol: .14 });
+    }
+
+    ringShrineBell(chimes = false) {
+        const ctx = this.ctx;
+        if (!ctx || !this.masterGain) return;
+        const now = ctx.currentTime;
+        const notes = chimes ? [[880,.05,2,.01],[1175,.043,1.8,.15],[1320,.035,2,.24],[988,.039,2,.54],[1760,.025,2,.84]]
+            : [[294,.16,6],[587,.08,4],[788,.045,3],[1241,.024,1.5]];
+        for (const [hz, strength, decay, offset = 0] of notes) {
+            const start = now + offset;
+            const tone = ctx.createOscillator();
+            tone.frequency.value = hz;
+            const env = ctx.createGain();
+            env.gain.setValueAtTime(0, start);
+            env.gain.linearRampToValueAtTime(strength * soundSettings.getEffectivePlayerSoundsVolume(), start + .012);
+            env.gain.setTargetAtTime(0, start + .013, decay / 6);
+            tone.connect(env).connect(this.masterGain);
+            tone.start(start);
+            tone.stop(start + decay);
         }
     }
 

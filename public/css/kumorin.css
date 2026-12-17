@@ -1,0 +1,52 @@
+#kumorin-guide, #kumorin-dialog button {
+    font: 600 14px/1.35 system-ui, sans-serif;
+    border: 1px solid #b0d1ba42;
+    color: #e7eee5;
+    background: #1b332f;
+    cursor: pointer;
+    min-height: 44px;
+    border-radius: 10px;
+    padding: 10px 15px;
+}
+#kumorin-dialog {
+    margin:auto;
+    width: min(370px, 92vw);
+    max-height: 88dvh;
+    box-sizing: border-box;
+    padding: 25px;
+    border: 1px solid #93b7a452;
+    border-radius: 16px;
+    background: linear-gradient(160deg,#203430,#0c191b 70%);
+    color: #f0efe1;
+    box-shadow: 0 16px 52px #0007;
+}
+#kumorin-dialog::backdrop { background:#071315aa; backdrop-filter:blur(4px); }
+#kumorin-dialog h2 { font: 28px/1.15 Georgia,serif; margin: 18px 0 10px; }
+#kumorin-dialog p { font: 14px/1.55 system-ui; color:#becfc9; margin:0 0 16px; }
+#kumorin-dialog small { letter-spacing:3px; color:#d7bd86; }
+#kumorin-dialog button { display:flex; width:100%; justify-content:space-between; margin-top:6px; }
+#kumorin-dialog button:is(:hover,:focus-visible), #kumorin-guide:hover { background:#2b4842; }
+#kumorin-dialog button span { color:#d7bd86; font-variant-numeric:tabular-nums; }
+#kumorin-dialog .k-close { position:absolute; right:8px; top:4px; width:auto; border:0; background:transparent; font-size:20px; }
+#kumorin-dialog #kumorin-cross, #kumorin-dialog #kumorin-rescue { background:#e5cf9f; color:#132420; justify-content:center; }
+#kumorin-fade { position:fixed; inset:0; z-index:200000; background:#0d191c; pointer-events:none; display:grid; place-items:center;
+    color:#d7bd86; font: 18px Georgia,serif; opacity:0; transition:opacity .8s; }
+#kumorin-fade.crossing { opacity:1; pointer-events:auto; transition-duration:.45s; }
+#kumorin-guide { display:none; position:fixed; z-index:490; top:calc(58px + env(safe-area-inset-top)); right:14px; background:#0b191ade; }
+body.in-kumorin.mode-explore #kumorin-guide { display:block; }
+body.in-kumorin :is(.genshin-quest-tracker,.tod-quest-toast,.world-overhead-container,#trail-bearing),
+body.in-kumorin:has(#modal-mobile-full-tools:not(.hidden)) #kumorin-guide { display:none!important; }
+@media (prefers-reduced-motion:reduce) { #kumorin-fade {transition:none;} }
+@media (min-width:550px) and (max-height:490px) {
+    #kumorin-dialog[open]:has(#kumorin-rescue) {
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        column-gap:8px;
+        padding:14px;
+        width:min(560px,94vw);
+        max-height:96dvh;
+    }
+    #kumorin-dialog:has(#kumorin-rescue) :is(small,p) { display:none; }
+    #kumorin-dialog h2, #kumorin-rescue { grid-column:1/-1; }
+    #kumorin-dialog h2 { margin:0 0 8px; font-size:22px; }
+}

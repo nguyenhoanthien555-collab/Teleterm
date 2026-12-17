@@ -48,6 +48,8 @@ class MultiplayerClient {
     constructor() {
         this.ws = null;
         this.isConnected = false;
+        this.worldId = 'valley';
+        this.pendingWorldChange = null;
         this.myUserId = null;
         this.myProfile = null;
         this.pendingInventoryActions = new Map();
@@ -243,6 +245,15 @@ class MultiplayerClient {
             if (this.timeSyncInterval) clearInterval(this.timeSyncInterval);
             this.roster.clear();
             for (const id of this.remotePlayers.keys()) this.removeRemotePlayer(id);
+            if (this.pendingWorldChange) {
+                clearTimeout(this.pendingWorldChange.timer);
+                this.pendingWorldChange.reject(new Error('Disconnected during world transfer'));
+                this.pendingWorldChange = null;
+            }
+            if (this.worldId !== 'valley') {
+                this.worldId = 'valley';
+                window.openWorld3D?.kumorin?.recover();
+            }
             if (event.code === 4409) {
                 window.openWorld3D?.onToast?.('This account is active in another tab.', 'info');
                 return;
@@ -318,7 +329,31 @@ class MultiplayerClient {
         return Date.now() + this.serverTimeOffset;
     }
 
+    requestWorldChange(worldId) {
+        if (!this.myUserId || !this.isConnected || this.pendingWorldChange ||
+            !['valley', 'kumorin'].includes(worldId) || worldId === this.worldId) {
+            return Promise.reject(new Error('World transfer unavailable'));
+        }
+        // Flush the final approach before the server checks gate proximity.
+        this.sendMovementTick();
+        return new Promise((resolve, reject) => {
+            if (!this.send({ type: 'world_change', worldId })) {
+                reject(new Error('World not connected'));
+                return;
+            }
+            const timer = setTimeout(() => {
+                // An unacknowledged transfer may have committed on the server.
+                // Rejoin in the Valley rather than guessing the active space.
+                this.pendingWorldChange = null;
+                this.ws.close(4000, 'World transfer timed out');
+                reject(new Error('World transfer timed out'));
+            }, 10000);
+            this.pendingWorldChange = { worldId, timer, resolve, reject };
+        });
+    }
+
     sendMovementTick() {
+        if (this.pendingWorldChange) return;
         if (!this.isConnected || !window.openWorld3D || !window.openWorld3D.player) return;
 
         const ow = window.openWorld3D;
@@ -546,6 +581,7 @@ class MultiplayerClient {
     }
 
     sendPetSync(petData) {
+        if (this.pendingWorldChange) return;
         if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount >= 32768) return;
         const payload = JSON.stringify({ type: 'pet_sync', ...petData });
         const now = performance.now();
@@ -581,6 +617,21 @@ class MultiplayerClient {
 
     handlePacket(packet) {
         switch (packet.type) {
+            case 'world_changed': {
+                const pending = this.pendingWorldChange;
+                if (!pending) break;
+                clearTimeout(pending.timer);
+                this.pendingWorldChange = null;
+                if (!packet.success || packet.worldId !== pending.worldId) {
+                    pending.reject(new Error(packet.reason || 'World transfer rejected'));
+                    break;
+                }
+                this.worldId = packet.worldId;
+                this.lastMove = this.lastPet = this.lastSnapshotAt = null;
+                for (const id of this.remotePlayers.keys()) this.removeRemotePlayer(id);
+                pending.resolve({ worldId: packet.worldId, position: packet.position });
+                break;
+            }
             case 'time_sync_ack': {
                 const now = Date.now();
                 const rtt = now - packet.clientSendTime;

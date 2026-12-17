@@ -22,7 +22,13 @@ function clampCoordinate(value, previous, min, max) {
     return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : previous;
 }
 
-function applyPosition(target, pos) {
+function applyPosition(target, pos, worldId) {
+    if (worldId === 'kumorin') {
+        target.x = clampCoordinate(pos?.x, target.x, -600, 600);
+        target.y = clampCoordinate(pos?.y, target.y, -40, 150);
+        target.z = clampCoordinate(pos?.z, target.z, -600, 600);
+        return target;
+    }
     target.x = clampCoordinate(pos?.x, target.x, -65, 65);
     target.y = clampCoordinate(pos?.y, target.y, -5, 35);
     // Include the end of the southern pier at z = 100.5.
@@ -39,6 +45,7 @@ class RoomManager {
     addPlayer(userId, ws, profile, initialPosition = null) {
         const state = {
             id: userId,
+            worldId: 'valley',
             ws,
             username: profile.username || 'Dev_' + userId.slice(0, 5),
             displayName: profile.displayName || profile.username,
@@ -72,6 +79,40 @@ class RoomManager {
         return state;
     }
 
+    changeWorld(userId, worldId) {
+        const p = this.players.get(userId);
+        if (!p || !['valley', 'kumorin'].includes(worldId) || p.worldId === worldId) {
+            return { success: false, reason: 'INVALID_WORLD' };
+        }
+        // Valley is always an available safe exit, even if an asset fails to load.
+        const entering = worldId === 'kumorin';
+        if (entering && Math.hypot(p.position.x + 31.5, p.position.z + 24) > 3.5) {
+            return { success: false, reason: 'GATE_TOO_FAR' };
+        }
+        this.releasePlayerSeat(userId);
+        const position = entering ? { x: 0, y: 0, z: 500 } : { x: -31.5, y: 1, z: -21.5 };
+        if (entering) {
+            // Fill free standing spots along the paved approach, leaving the return gate clear.
+            const nearby = Array.from(this.players.values()).filter(other => other.worldId === worldId &&
+                Math.abs(other.position.z - 500) < 10);
+            arrival: for (let row = 0; row < 7; row++) {
+                for (const x of [0, -1.4, 1.4, -2.8, 2.8]) {
+                    const z = 500 - row * 1.4;
+                    if (nearby.some(other => Math.hypot(other.position.x-x, other.position.z-z) < 1.2)) continue;
+                    position.x = x;
+                    position.z = z;
+                    break arrival;
+                }
+            }
+        }
+        Object.assign(p, {
+            worldId, position, yaw: entering ? Math.PI : 0, anim: 'idle', speedNorm: 0,
+            moveSpeed: 0, verticalVelocity: 0, jumpState: 'GROUNDED', petState: null,
+            isFishing: false, fishingState: 'idle', bobberPos: null, isDancing: false, isDrinking: false
+        });
+        return { success: true, worldId, position: { ...position } };
+    }
+
     removePlayer(userId) {
         this.releasePlayerSeat(userId);
         const p = this.players.get(userId);
@@ -90,6 +131,7 @@ class RoomManager {
             this.releasePlayerSeat(userId);
             return { success: true };
         }
+        if (player.worldId !== 'valley') return { success: false, reason: 'INVALID_WORLD' };
         const capacity = doubleSeats.has(anchorId) ? 2 : singleSeats.has(anchorId) ? 1 : 0;
         if (!Number.isInteger(slot) || slot < 0 || slot >= capacity) {
             return { success: false, reason: 'INVALID_SLOT' };
@@ -159,7 +201,7 @@ class RoomManager {
         p.jumpState = extra.jumpState || 'GROUNDED';
         p.verticalVelocity = extra.verticalVelocity || 0;
         p.moveSpeed = extra.moveSpeed;
-        applyPosition(p.position, pos);
+        applyPosition(p.position, pos, p.worldId);
         if (typeof yaw === 'number') p.yaw = yaw;
         if (anim) p.anim = anim;
         if (holoTool) p.activeTool = holoTool;
@@ -211,6 +253,7 @@ class RoomManager {
     }
 
     inRange(center, target) {
+        if (center.worldId !== target.worldId) return false;
         const dx = center.position.x - target.position.x;
         const dz = center.position.z - target.position.z;
         return dx * dx + dz * dz <= VISIBILITY_RADIUS * VISIBILITY_RADIUS;
@@ -266,6 +309,7 @@ class RoomManager {
         for (const target of this.players.values()) {
             list.push({
                 id: target.id,
+                worldId: target.worldId,
                 username: target.displayName || target.username,
                 level: target.level,
                 title: target.title,

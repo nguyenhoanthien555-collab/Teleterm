@@ -183,7 +183,8 @@ export const FISH_SPECIES = [
 
 export function rollFishCatch(biome, isActive) {
     // Filter species by preferred biome
-    const biomePool = FISH_SPECIES.filter(f => f.preferredBiome === biome);
+    const habitat = biome === 'kumorin' ? 'river' : biome;
+    const biomePool = FISH_SPECIES.filter(f => f.preferredBiome === habitat);
     const generalPool = FISH_SPECIES;
 
     const roll = Math.random();
@@ -216,7 +217,11 @@ export function rollFishCatch(biome, isActive) {
     return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
-export function detectWaterTarget(x, z) {
+export function detectWaterTarget(x, z, worldId = 'valley') {
+    if (worldId === 'kumorin') {
+        return ((x + 294) / 83) ** 2 + ((z + 30) / 65) ** 2 <= 1
+            ? { waterY: 18, biome: 'kumorin' } : null;
+    }
     if (((x + 36) / 4.8) ** 2 + ((z + 38) / 3.6) ** 2 <= 1) return { waterY: 0.5, biome: 'onsen' };
     if (((x - 38) / 5.2) ** 2 + ((z + 26) / 4) ** 2 <= 1) return { waterY: 0.52, biome: 'zen_pond' };
     if (z >= 70 && z <= 110 && Math.abs(x) <= 70) return { waterY: -0.28, biome: 'south_pier' };

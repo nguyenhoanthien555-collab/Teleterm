@@ -36,6 +36,7 @@ import { DEFAULT_AVATAR_PRESET, applyAvatarPalette, applyAvatarPreset, normalize
 import { InteractionManager } from './interaction/interaction-manager.js?v=39';
 import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.js?v=4';
 import { benchFootprints } from './world/companion-path.js';
+import { KumorinPortal } from './world/kumorin-portal.js';
 import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
 import { createHandheldItemMesh, attachHandheld } from './inventory/handheld-items.js';
@@ -587,6 +588,7 @@ export class OpenWorld3D {
         window.addEventListener('resize', () => this.onWindowResize());
 
         // 8. Render Loop
+        this.kumorin = new KumorinPortal(this);
         this.animate();
     }
 
@@ -802,9 +804,10 @@ export class OpenWorld3D {
             if (!this.player || !this.surfaceDetector || !this.footstepAudio || !this.isGrounded || this.isSitting) return;
             const ankle = this.retargeter.mappedBones[foot === 'left' ? 'LeftFoot' : 'RightFoot'];
             const contact = ankle?.getWorldPosition(_tempFootContact) ?? this.player.position;
-            const surface = this.surfaceDetector.detect(contact.x, contact.z);
+            const surface = this.kumorin?.active ? (Math.abs(contact.x) < 3 && contact.z > 400 ? 'stone' : 'dirt')
+                : this.surfaceDetector.detect(contact.x, contact.z);
             this.footstepAudio.playFootstep(surface, isRunning);
-            if (isRunning || surface === 'sand_dry' || surface === 'water_shallow') {
+            if (!this.kumorin?.active && (isRunning || surface === 'sand_dry' || surface === 'water_shallow')) {
                 this.footfallEffects?.spawn(contact.x, this.getTerrainHeight(contact.x, contact.z), contact.z, surface, isRunning ? 1 : 0.58);
             }
         };
@@ -2472,7 +2475,7 @@ export class OpenWorld3D {
     }
 
     canControlPlayer() {
-        return this.isExploreMode && !document.body.classList.contains('mode-focus') &&
+        return !this.kumorin?.busy && !this.kumorin?.dialog.open && this.isExploreMode && !document.body.classList.contains('mode-focus') &&
             !window.desktopLauncher?.isLauncherVisible && !window.isPhotoModeActive &&
             !this.isTypingInDiegeticKiosk && !this.worldComposition?.toriiWarp?.isWarping;
     }
@@ -2739,7 +2742,7 @@ export class OpenWorld3D {
                     target.closest('.modal-backdrop') ||
                     target.closest('.mobile-tools-drawer-overlay') ||
                     target.closest('.mobile-tools-drawer-sheet') ||
-                    target.closest('#trail-atlas, #trail-bearing') ||
+                    target.closest('#trail-atlas, #trail-bearing, #kumorin-guide, #kumorin-dialog') ||
                     target.closest('#modal-mobile-full-tools') ||
                     target.closest('.mob-tool-tile') ||
                     target.closest('[data-mob-action]') ||
@@ -3132,10 +3135,11 @@ export class OpenWorld3D {
         }
         window.playerInventory?.syncHeldVisibility?.();
         this.checkInteractions(inputBlocked);
-        this.trailGuide?.update(inputBlocked);
+        const inForest = this.kumorin.active;
+        if (!inForest) this.trailGuide?.update(inputBlocked);
 
         // 1. Update Autonomous NPC Life Simulation (with Animation Distance LOD)
-        if (this.npcLifeSystem) {
+        if (!inForest && this.npcLifeSystem) {
             this.npcLifeSystem.update(delta, this.player ? this.player.position : null);
         }
         const gameplayUpdateMs = performance.now() - phaseStart;
@@ -3143,7 +3147,8 @@ export class OpenWorld3D {
         // 2. Update Environmental Composition (Weather, Water, Shoreline Foam, Streaming, Audio)
         phaseStart = performance.now();
         this.dayNightCycle?.advance(delta);
-        if (this.worldComposition) {
+        if (inForest) this.kumorin.update(delta);
+        else if (this.worldComposition) {
             this.worldComposition.update(delta, this.player?.position, this.camera.position);
         }
 
@@ -3175,12 +3180,12 @@ export class OpenWorld3D {
         }
 
         // 3f. Update Dynamic Biome Weather System (GPU Instanced Particles)
-        if (this.dynamicWeather && this.player) {
+        if (!inForest && this.dynamicWeather && this.player) {
             this.dynamicWeather.update(delta, this.player.position, this.dayNightCycle?.time ?? this.worldComposition?.timeOfDay?.time ?? 12.0);
         }
 
         // 3h. Update Day/Night Celestial Cycle & Atmospheric Shader Sync
-        if (this.dayNightCycle) {
+        if (!inForest && this.dayNightCycle) {
             const curWeather = this.dynamicWeather ? this.dynamicWeather.getCurrentWeather() : 'none';
             this.dayNightCycle.updateLighting(delta, curWeather);
             const { sunDirection, globalAtmosphereUniforms } = this.dayNightCycle;
@@ -3195,7 +3200,7 @@ export class OpenWorld3D {
         }
 
         // 3j. Update Living NPC Dynamic Schedule Manager
-        if (this.livingNpcSchedule) {
+        if (!inForest && this.livingNpcSchedule) {
             const timeHour = this.dayNightCycle ? this.dayNightCycle.time : 12.0;
             const curWeather = this.dynamicWeather ? this.dynamicWeather.getCurrentWeather() : 'none';
             this.livingNpcSchedule.update(delta, timeHour, curWeather);
@@ -3207,12 +3212,12 @@ export class OpenWorld3D {
         }
 
         // 3l. Update Diegetic Terminal Kiosk (Interactive 3D screen at Hub)
-        if (this.diegeticKiosk && this.player) {
+        if (!inForest && this.diegeticKiosk && this.player) {
             this.diegeticKiosk.update(delta);
         }
 
         // 3m. Update Time-of-Day Quest Manager
-        if (this.timeOfDayQuestManager && this.dayNightCycle) {
+        if (!inForest && this.timeOfDayQuestManager && this.dayNightCycle) {
             this.timeOfDayQuestManager.update();
         }
 
@@ -3247,7 +3252,7 @@ export class OpenWorld3D {
         }
 
         // 5. Update Screen-Space Overhead Badges (Safety-clamped, Distance-scaled)
-        if (this.overheadUi) {
+        if (!inForest && this.overheadUi) {
             this.overheadUi.update();
         }
 
@@ -3260,7 +3265,7 @@ export class OpenWorld3D {
 
         phaseStart = performance.now();
         this.renderer.info.reset();
-        if (this.postProcessing?.enabled && !cooling) {
+        if (!inForest && this.postProcessing?.enabled && !cooling) {
             this.postProcessing.render(delta);
         } else {
             this.renderer.render(this.scene, this.camera);
@@ -3454,10 +3459,14 @@ export class OpenWorld3D {
         ray.far = desiredDistance + 0.25;
         const hits = this.cameraHits;
         hits.length = 0;
-        ray.intersectObjects(this.cameraObstacles, false, hits);
-        if (extraObstacles) ray.intersectObjects(extraObstacles, false, hits);
+        if (!this.kumorin?.active) {
+            ray.intersectObjects(this.cameraObstacles, false, hits);
+            if (extraObstacles) ray.intersectObjects(extraObstacles, false, hits);
+        }
         let clearance = Math.min(desiredDistance, hits.length ? hits[0].distance - 0.24 : desiredDistance);
-        if (focus.x < -8 && focus.x > -45 && focus.z < -9 && focus.z > -51) {
+        if (this.kumorin?.active) {
+            clearance = this.collisionSystem.cameraClearance(focus, direction, clearance);
+        } else if (focus.x < -8 && focus.x > -45 && focus.z < -9 && focus.z > -51) {
             clearance = this.worldComposition.bambooForest.cameraClearance(focus, direction, clearance);
         }
         for (let distance = 0.5; distance < clearance; distance += 0.5) {
@@ -3478,7 +3487,10 @@ export class OpenWorld3D {
         if (!blocked && playerPos) {
             if (this.isSitting) {
                 addInteractionCandidate('seat_exit', null, 0, playerPos, playerPos.y + 1.25, 'chair', i18n?.t('prompt_stand') ?? 'Stand Up');
-            } else if (this.isGrounded) {
+            } else if (this.isGrounded && this.kumorin?.actionAt(playerPos)) {
+                const action = this.kumorin.actionAt(playerPos);
+                addInteractionCandidate('kumorin', action, 0, playerPos, playerPos.y + 1.4, 'compass', action.label);
+            } else if (this.isGrounded && !this.kumorin?.active) {
                 this.collectNearbyAnchors(playerPos, i18n);
                 this.collectNearbyNpcs(playerPos, i18n);
 
@@ -3601,7 +3613,9 @@ export class OpenWorld3D {
     }
 
     activateInteraction({ type, data }) {
-        if (type === 'seat_exit') {
+        if (type === 'kumorin') {
+            this.kumorin.interact(data);
+        } else if (type === 'seat_exit') {
             this.standUp();
         } else if (type === 'torii_warp') {
             this.worldComposition.toriiWarp.openWarpModal();

@@ -65,7 +65,8 @@ test('pier widens only at the head and keeps the player clear of its sides', asy
 test('guide destinations stay outside water, solid props and alpine cliffs', async () => {
     const { detector, collision } = await loadWorld();
     const { destinations } = await import('../public/js/ui/trail-guide.js');
-    assert.equal(destinations.length, 14);
+    assert.equal(destinations.length, 15);
+    assert.deepEqual(destinations.find(([name]) => name === 'Kumorin gate')?.slice(2), [-31.5,-21.5]);
     for (const [name, vi, x, z] of destinations) {
         assert.ok(vi);
         assert.doesNotMatch(detector.detect(x, z), /^water/, name);
