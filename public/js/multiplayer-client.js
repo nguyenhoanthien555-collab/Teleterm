@@ -9,7 +9,7 @@
  * - Complete Remote Avatar Biomechanics via AvatarRetargeter & AvatarFaceRig
  * - Hand Socket Dynamic Replication (Grip Profiles, Palm Alignment, Drinking State)
  * - Synchronized Zen Fishing Replication (Catenary line, floating bobber, bite splash, 3D celebration)
- * - Social Co-Presence: Synchronized Campfire/Onsen Seating, Lockstep Group Dance, Clink Drinks [G]
+ * - Social Co-Presence: Synchronized Campfire/Onsen Seating, Lockstep Group Dance, Clink Drinks [F]
  * - Multi-tier Distance LOD Culling for physics & DOM nameplates
  */
 
@@ -120,68 +120,38 @@ class MultiplayerClient {
     }
 
     setupClinkKeybind() {
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'g' || e.key === 'G') {
-                const active = document.activeElement;
-                if (active && (
-                    active.tagName === 'INPUT' ||
-                    active.tagName === 'TEXTAREA' ||
-                    active.isContentEditable ||
-                    active.closest?.('.xterm') ||
-                    active.closest?.('#mmo-chat-container')
-                )) {
-                    return;
-                }
-
-                // Check if user has a drink equipped and there is an adjacent player
-                this.handleClinkKeyPress();
-            }
+        window.addEventListener('keydown', e => {
+            if (e.code !== 'KeyF' || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey ||
+                e.target?.closest?.('input, textarea, [contenteditable], .xterm, #mmo-chat-container')) return;
+            if (this.requestClink()) e.preventDefault();
         });
     }
 
-    handleClinkKeyPress() {
-        if (!this.isConnected || !window.openWorld3D) return;
-
-        const localItem = window.openWorld3D.currentlyEquippedItemDef || window.openWorld3D.equippedItemDef;
-        if (!localItem || !localItem.id || !localItem.id.startsWith('drink_')) {
-            const i18n = window.TeleTermI18n;
-            const isVi = i18n && i18n.getLanguage() === 'vi';
-            if (window.openWorld3D.onToast) {
-                window.openWorld3D.onToast(
-                    isVi ? 'Hãy cầm đồ uống trên tay trước khi cụng ly (Phím 1-9)! 🍵' : 'Hold a drink in hand first to clink (Keys 1-9)! 🍵',
-                    'info'
-                );
-            }
-            return;
-        }
-
-        // Find nearest remote player within 3.2m
-        const myPos = window.openWorld3D.player?.position;
-        if (!myPos) return;
-
-        let bestPeer = null;
-        let bestDist = 3.2;
-
-        for (const [id, rp] of this.remotePlayers.entries()) {
-            const dist = myPos.distanceTo(rp.group.position);
-            if (dist < bestDist) {
-                bestDist = dist;
-                bestPeer = rp;
+    nearestClinkPeer() {
+        const world = window.openWorld3D;
+        const drinks = window.TeleTermDrinks;
+        if (!this.isConnected || !world?.player || !drinks ||
+            !Object.hasOwn(drinks, world.equippedItemDef?.id) || world.isSitting || world.isDrinkingHolding ||
+            world.clinkUntil > performance.now() || !world.canControlPlayer() || world.getGameplayOverlay()) return null;
+        let nearest = null;
+        let range = 2.8;
+        for (const peer of this.remotePlayers.values()) {
+            if (!Object.hasOwn(drinks, peer.equippedItem) || peer.isDrinking || peer.seatAnchorId) continue;
+            const distance = world.player.position.distanceTo(peer.group.position);
+            if (distance <= range) {
+                nearest = peer;
+                range = distance;
             }
         }
+        return nearest;
+    }
 
-        if (bestPeer) {
-            this.sendClinkDrinks(bestPeer.id);
-        } else {
-            const i18n = window.TeleTermI18n;
-            const isVi = i18n && i18n.getLanguage() === 'vi';
-            if (window.openWorld3D.onToast) {
-                window.openWorld3D.onToast(
-                    isVi ? 'Không có người chơi nào gần bạn để cụng ly! 🍻' : 'No player nearby to clink drinks with! 🍻',
-                    'warning'
-                );
-            }
-        }
+    requestClink() {
+        const peer = this.nearestClinkPeer();
+        if (!peer || peer.id !== this.nearbyClinkPeerId || this.nextClink > performance.now()) return false;
+        this.nextClink = performance.now() + 1200;
+        this.sendClinkDrinks(peer.id);
+        return true;
     }
 
     connect() {
@@ -802,8 +772,8 @@ class MultiplayerClient {
                 break;
             }
 
-            case 'clink_drinks_exec': {
-                this.executeClinkAnimation(packet.player1Id, packet.player2Id, packet.syncTimestamp);
+            case 'clink_drinks_event': {
+                this.executeClinkAnimation(packet.player1Id, packet.player2Id, packet.executionTimestamp);
                 break;
             }
 
@@ -1371,9 +1341,14 @@ class MultiplayerClient {
     executeClinkAnimation(player1Id, player2Id, syncTimestamp) {
         const now = this.getSyncedServerTime();
         const delay = Math.max(0, syncTimestamp - now);
+        const world = window.openWorld3D;
+        const partnerId = player1Id === this.myUserId ? player2Id : player1Id;
+        if (!world?.player || !this.remotePlayers.has(partnerId)) return;
+        world.clinkPartnerId = partnerId;
+        world.clinkUntil = performance.now() + delay + 750;
 
         setTimeout(() => {
-            this.playClinkSound();
+            if (world.clinkPartnerId !== partnerId || !this.remotePlayers.has(partnerId)) return;
 
             const p1 = this.remotePlayers.get(player1Id);
             const p2 = this.remotePlayers.get(player2Id);
@@ -1396,22 +1371,27 @@ class MultiplayerClient {
                 const isVi = i18n && i18n.getLanguage() === 'vi';
                 if (window.openWorld3D?.onToast) {
                     window.openWorld3D.onToast(
-                        isVi ? `🍻 Cụng ly thành công cùng ${partnerName}! (+10 Zen XP)` : `🍻 Cheers with ${partnerName}! (+10 Zen XP)`,
+                        isVi ? `🍻 Cụng ly thành công cùng ${partnerName}!` : `🍻 Cheers with ${partnerName}!`,
                         'success'
                     );
                 }
             }
 
-            // Spawn golden celebration sparks between the two players
-            const pos1 = isMeP1 ? window.openWorld3D?.player?.position : p1?.group?.position;
-            const pos2 = isMeP2 ? window.openWorld3D?.player?.position : p2?.group?.position;
+            // Let both players turn and raise their cups before the impact.
+        }, delay);
+        setTimeout(() => {
+            const partner = this.remotePlayers.get(partnerId);
+            if (!partner || world.clinkPartnerId !== partnerId || !world.player) return;
+            this.playClinkSound();
+            const pos1 = world.player.position;
+            const pos2 = partner.group.position;
             if (pos1 && pos2) {
                 const midX = (pos1.x + pos2.x) * 0.5;
                 const midY = ((pos1.y || 0) + (pos2.y || 0)) * 0.5 + 1.15;
                 const midZ = (pos1.z + pos2.z) * 0.5;
                 this.spawnClinkSparks(midX, midY, midZ);
             }
-        }, delay);
+        }, delay + 375);
     }
 
     playClinkSound() {
@@ -1566,6 +1546,13 @@ class MultiplayerClient {
                 rp.currentYaw = from.yaw + Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta)) * t;
                 rp.group.rotation.y = rp.currentYaw;
             }
+            // Keep network coordinates and the nameplate intact when two players coincide.
+            const local = window.openWorld3D?.player?.position;
+            if (local) {
+                const radius = rp.overlapsLocal ? 0.45 : 0.35;
+                rp.overlapsLocal = position.distanceToSquared(local) < radius * radius;
+                rp.group.visible = !rp.overlapsLocal;
+            }
             const distance = Math.hypot(position.x - oldX, position.z - oldZ);
             const stale = renderTime - to.time > 200;
             const speedNorm = rp.seatAnchorId || stale ? 0 : from.speedNorm + (to.speedNorm - from.speedNorm) * t;
@@ -1602,7 +1589,7 @@ class MultiplayerClient {
             }
 
             // A snapshot may arrive before the rig or its rod.
-            const showLine = !!(rp.isFishing && rp.rodTipObject && rp.handheldItemMesh?.visible && distToCam <= 60);
+            const showLine = !!(!rp.overlapsLocal && rp.isFishing && rp.rodTipObject && rp.handheldItemMesh?.visible && distToCam <= 60);
             if (rp.fishingLine) rp.fishingLine.visible = showLine;
             if (rp.fishingBobber) rp.fishingBobber.visible = showLine;
             if (rp.fishingRipple) rp.fishingRipple.visible = showLine;
@@ -1685,37 +1672,22 @@ class MultiplayerClient {
             }
         }
 
-        // 7. Clink Drinks Proximity HUD Prompt
-        const localItem = window.openWorld3D?.currentlyEquippedItemDef || window.openWorld3D?.equippedItemDef;
-        const localHasDrink = Boolean(localItem?.id?.startsWith('drink_'));
-        let nearestDrinkPeer = null;
-        let nearestDist = 2.8;
-
-        if (localHasDrink && window.openWorld3D?.player) {
-            const myPos = window.openWorld3D.player.position;
-            for (const rp of this.remotePlayers.values()) {
-                if (rp.equippedItem && rp.equippedItem.startsWith('drink_')) {
-                    const dist = myPos.distanceTo(rp.group.position);
-                    if (dist < nearestDist) {
-                        nearestDist = dist;
-                        nearestDrinkPeer = rp;
-                    }
-                }
-            }
-        }
-
-        if (nearestDrinkPeer) {
+        const peer = this.nearestClinkPeer();
+        this.nearbyClinkPeerId = peer?.id ?? null;
+        if (peer) {
             if (!this.clinkPromptEl) {
-                this.clinkPromptEl = document.createElement('div');
-                this.clinkPromptEl.className = 'hud-clink-prompt-badge';
-                this.clinkPromptEl.innerHTML = `<span class="clink-key">[G]</span> <span class="clink-text"></span>`;
-                document.body.appendChild(this.clinkPromptEl);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'hud-clink-prompt-badge';
+                button.innerHTML = '<span class="clink-key">F</span><span class="clink-text"></span>';
+                button.addEventListener('click', () => this.requestClink());
+                this.clinkPromptEl = button;
+                document.body.appendChild(button);
             }
-            const i18n = window.TeleTermI18n;
-            const isVi = i18n && i18n.getLanguage() === 'vi';
-            this.clinkPromptEl.querySelector('.clink-text').textContent = isVi 
-                ? `Cụng ly cùng ${nearestDrinkPeer.username} 🍻` 
-                : `Clink drinks with ${nearestDrinkPeer.username} 🍻`;
+            const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+            const label = (vi ? 'Cụng ly cùng ' : 'Cheers with ') + peer.username;
+            const text = this.clinkPromptEl.lastElementChild;
+            if (text.textContent !== label) text.textContent = label;
             this.clinkPromptEl.classList.remove('hidden');
         } else if (this.clinkPromptEl) {
             this.clinkPromptEl.classList.add('hidden');

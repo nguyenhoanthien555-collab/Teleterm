@@ -10,6 +10,7 @@ const chatService = require('../social/chat-service');
 const xpService = require('../progression/xp-service');
 const profileRepo = require('../persistence/profile-repository');
 const economy = require('./economy');
+const { DRINKS } = require('../../../public/js/shop/drinks.js');
 const { detectWaterTarget, rollFishCatch } = require('../../../public/js/minigames/fishing-rules.mjs');
 const security = require('../auth/security');
 const logger = require('../logger');
@@ -579,8 +580,15 @@ class RealtimeGateway {
                 const sender = roomManager.players.get(currentUserId);
                 const target = roomManager.players.get(targetPlayerId);
 
-                if (sender && target && roomManager.inRange(sender, target) && target.ws && target.ws.readyState === WebSocket.OPEN) {
-                    const executionTimestamp = Date.now() + 150; // Sync 150ms in future
+                const now = Date.now();
+                if (sender && target && sender !== target && sender.ws === ws &&
+                    roomManager.inRange(sender, target) && target.ws?.readyState === WebSocket.OPEN &&
+                    Math.hypot(sender.position.x - target.position.x, sender.position.y - target.position.y,
+                        sender.position.z - target.position.z) <= 2.8 &&
+                    [sender, target].every(p => !p.isDrinking && !p.seatAnchorId &&
+                        Object.hasOwn(DRINKS, p.equippedItem) && !(p.clinkUntil > now))) {
+                    sender.clinkUntil = target.clinkUntil = now + 1200;
+                    const executionTimestamp = now + 150;
                     const payload = {
                         type: 'clink_drinks_event',
                         player1Id: currentUserId,
@@ -589,6 +597,8 @@ class RealtimeGateway {
                     };
                     this.sendToClient(sender.ws, payload);
                     this.sendToClient(target.ws, payload);
+                } else {
+                    this.sendToClient(ws, { type: 'clink_drinks_err' });
                 }
                 return currentUserId;
             }

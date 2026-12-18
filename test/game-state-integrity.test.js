@@ -179,6 +179,37 @@ test('validates world seats and suggests one free side before the next snapshot'
     assert.equal(roomManager.seatLocks.size, 1);
 });
 
+test('clink pairs two nearby drink holders once, including onsen tea', t => {
+    const a = joinViewer(t, 'toast_a', { x: 12, y: .2, z: 98 });
+    const b = joinViewer(t, 'toast_b', { x: 10, y: .2, z: 98 });
+    const clink = () => a.send('clink_drinks_req', { targetUserId: 'toast_b' });
+    a.send('move', { equippedItem: 'drink_green_tea' });
+    b.send('move', { equippedItem: 'item_bamboo_rod' });
+    clink();
+    assert.equal(a.take('clink_drinks_err').length, 1);
+    assert.equal(b.take('clink_drinks_event').length, 0);
+    b.send('move', { equippedItem: 'item_onsen_herbal_tea' });
+    a.send('clink_drinks_req', { targetUserId: 'toast_a' });
+    assert.equal(a.take('clink_drinks_err').length, 1);
+    const other = roomManager.getPlayer('toast_b');
+    other.worldId = 'kumorin';
+    clink();
+    assert.equal(a.take('clink_drinks_err').length, 1);
+    other.worldId = 'valley';
+    other.position.x = 9;
+    clink();
+    assert.equal(a.take('clink_drinks_err').length, 1);
+    other.position.x = 10;
+    const start = Date.now();
+    clink();
+    const [event] = a.take('clink_drinks_event');
+    assert.equal(event.player2Id, 'toast_b');
+    assert.ok(event.executionTimestamp >= start + 150);
+    assert.deepEqual(b.take('clink_drinks_event'), [event]);
+    clink();
+    assert.equal(b.take('clink_drinks_event').length, 0);
+});
+
 test('limits avatar updates by range, ignores retired pets and respects slow readers', t => {
     const a = joinViewer(t, 'range_a', { x: 83, y: 0, z: 111 });
     assert.deepEqual(roomManager.getPlayer('range_a').position, { x: 65, y: 0, z: 101 });

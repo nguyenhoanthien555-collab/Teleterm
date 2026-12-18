@@ -1109,6 +1109,7 @@ export class PlayerInventory {
 export const playerInventory = new PlayerInventory();
 if (typeof window !== 'undefined') {
     window.playerInventory = playerInventory;
+    window.TeleTermDrinks = DRINKS;
     window.GRIP_PROFILES = GRIP_PROFILES;
     window.ITEM_REGISTRY = ITEM_REGISTRY;
 }

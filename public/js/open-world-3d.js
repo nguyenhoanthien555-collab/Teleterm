@@ -3290,6 +3290,22 @@ export class OpenWorld3D {
         const previousYaw = this.player.rotation.y;
         this.locomotion.update(position, this.keys, this.joystickVector, this.cameraRotation.yaw, delta, this.isGrounded, this.collisionSystem, previousYaw);
         const { distance, speed } = this.locomotion;
+        let clink = 0;
+        if (this.clinkPartnerId) {
+            const peer = window.multiplayerClient?.remotePlayers.get(this.clinkPartnerId)?.group.position;
+            const remaining = this.clinkUntil - performance.now();
+            if (!peer || remaining <= 0 || !this.isGrounded || this.locomotion.facing !== null ||
+                !Object.hasOwn(window.TeleTermDrinks, this.equippedItemDef?.id) || this.isDrinkingHolding ||
+                position.distanceTo(peer) > 2.8) {
+                this.clinkPartnerId = null;
+                this.clinkUntil = 0;
+            } else {
+                if (position.distanceToSquared(peer) > .01) {
+                    this.locomotion.facing = Math.atan2(peer.x - position.x, peer.z - position.z);
+                }
+                if (remaining < 750) clink = Math.sin(remaining * Math.PI / 750);
+            }
+        }
         this.player.rotation.y = this.locomotion.turn(previousYaw, delta, this.isGrounded);
         const turnDistance = this.isGrounded ? Math.abs(this.player.rotation.y - previousYaw) * 0.23 : 0;
 
@@ -3302,6 +3318,7 @@ export class OpenWorld3D {
             this.playerContactShadow.scale.setScalar(1 + lift * 0.38);
         }
         this.retargeter?.update(delta, speed > 0.06, speed > 3.8, {
+            clink,
             fishingState: this.zenFishing?.state,
             moveSpeed: speed,
             travelDistance: distance,
