@@ -63,6 +63,7 @@ class RoomManager {
             speedNorm: 0,
             equippedItem: 'none',
             isDrinking: false,
+            isCycling: false,
             seatAnchorId: null,
             seatSlot: 0,
             isFishing: false,
@@ -106,7 +107,7 @@ class RoomManager {
         }
         Object.assign(p, {
             worldId, position, yaw: entering ? Math.PI : 0, anim: 'idle', speedNorm: 0,
-            moveSpeed: 0, verticalVelocity: 0, jumpState: 'GROUNDED',
+            moveSpeed: 0, verticalVelocity: 0, jumpState: 'GROUNDED', isCycling: false,
             isFishing: false, fishingState: 'idle', bobberPos: null, isDancing: false, isDrinking: false
         });
         return { success: true, worldId, position: { ...position } };
@@ -199,7 +200,8 @@ class RoomManager {
         }
         p.jumpState = extra.jumpState || 'GROUNDED';
         p.verticalVelocity = extra.verticalVelocity || 0;
-        p.moveSpeed = extra.moveSpeed;
+        p.isCycling = extra.isCycling === true && p.worldId === 'valley' && !p.seatAnchorId;
+        p.moveSpeed = Number.isFinite(extra.moveSpeed) ? Math.max(0, Math.min(p.isCycling ? 11 : 7.2, extra.moveSpeed)) : undefined;
         applyPosition(p.position, pos, p.worldId);
         if (typeof yaw === 'number') p.yaw = yaw;
         if (anim) p.anim = anim;
@@ -210,6 +212,11 @@ class RoomManager {
         if (extra.isFishing !== undefined) p.isFishing = Boolean(extra.isFishing);
         if (extra.fishingState !== undefined) p.fishingState = String(extra.fishingState).slice(0, 24);
         if (extra.bobberPos !== undefined) p.bobberPos = extra.bobberPos;
+        if (p.isCycling) Object.assign(p, {
+            anim: 'idle', jumpState: 'GROUNDED', verticalVelocity: 0, equippedItem: 'none',
+            isFishing: false, fishingState: 'idle', bobberPos: null, isDancing: false,
+            isDrinking: false, isUmbrellaOpen: false, activeTool: 'NONE'
+        });
         p.lastActive = Date.now();
         return { success: true };
     }
@@ -281,6 +288,7 @@ class RoomManager {
                 anim: target.anim,
                 speedNorm: target.speedNorm || 0,
                 moveSpeed: target.moveSpeed,
+                isCycling: Boolean(target.isCycling),
                 jumpState: target.jumpState || 'GROUNDED',
                 verticalVelocity: target.verticalVelocity || 0,
                 equippedItem: target.equippedItem || 'none',

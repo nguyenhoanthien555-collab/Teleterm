@@ -249,6 +249,38 @@ test('limits avatar updates by range, ignores retired pets and respects slow rea
     assert.equal(recovered.players[0].position.x, 4);
 });
 
+test('cycling replicates a grounded Valley pose and clears on dismount, seating or transfer', t => {
+    const gate = { x: -31.5, z: -24 };
+    const a = joinViewer(t, 'rider_a', gate);
+    const b = joinViewer(t, 'rider_b', gate);
+    const ride = { isCycling: true, moveSpeed: 80, anim: 'jump', jumpState: 'AIRBORNE',
+        verticalVelocity: 2, isFishing: true, isDrinking: true, equippedItem: 'tea' };
+    a.send('move', ride);
+    gateway.broadcastWorldSnapshots();
+    const [peer] = b.take('world_snapshot')[0].players;
+    assert.equal(peer.isCycling, true);
+    assert.equal(peer.moveSpeed, 11);
+    assert.equal(peer.jumpState, 'GROUNDED');
+    assert.equal(peer.verticalVelocity, 0);
+    assert.equal(peer.isFishing, false);
+    assert.equal(peer.isDrinking, false);
+    assert.equal(peer.equippedItem, 'none');
+    const rider = roomManager.getPlayer('rider_a');
+    a.send('move', { moveSpeed: 80 });
+    assert.equal(rider.isCycling, false);
+    assert.equal(rider.moveSpeed, 7.2);
+    a.send('move', { ...ride, seatAnchorId: 'hub_desk_chair_1' });
+    assert.equal(rider.isCycling, false);
+    a.send('move', ride);
+    assert.equal(rider.isCycling, true);
+    a.send('world_change', { worldId: 'kumorin' });
+    assert.equal(rider.worldId, 'kumorin');
+    assert.equal(rider.isCycling, false);
+    a.send('move', ride);
+    assert.equal(rider.isCycling, false);
+    assert.equal(rider.moveSpeed, 7.2);
+});
+
 test('Kumorin validates gates, separates overlapping coordinates and restores Valley presence', t => {
     const a = joinViewer(t, 'portal_a', { x: 0, z: 0 });
     const b = joinViewer(t, 'portal_b', { x: 0, z: 0 });

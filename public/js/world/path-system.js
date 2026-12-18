@@ -173,8 +173,9 @@ export class PathSystem {
             metalness: 0.02,
             side: THREE.DoubleSide,
             polygonOffset: true,
-            polygonOffsetFactor: -4.0,
-            polygonOffsetUnits: -4.0
+            // A large slope bias draws the path over tyres and shoes at low camera angles.
+            polygonOffsetFactor: -0.25,
+            polygonOffsetUnits: -1
         });
 
         // Generate Ribbon Mesh for Main Path

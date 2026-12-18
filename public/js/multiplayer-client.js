@@ -369,6 +369,7 @@ class MultiplayerClient {
 
         const movement = {
             type: 'move',
+            isCycling: Boolean(ow.isCycling),
             seatRevision: ow.seatRevision || 0,
             jumpState: ow.jumpState,
             verticalVelocity: Number((ow.verticalVelocity || 0).toFixed(2)),
@@ -1214,6 +1215,7 @@ class MultiplayerClient {
         const newSnap = {
             time: now,
             moveSpeed: playerData.moveSpeed,
+            isCycling: playerData.isCycling === true && !playerData.seatAnchorId,
             jumpState: playerData.jumpState || 'GROUNDED',
             verticalVelocity: playerData.verticalVelocity || 0,
             seatSlot: playerData.seatSlot ?? 0,
@@ -1232,7 +1234,7 @@ class MultiplayerClient {
         const buffer = rp.snapshotBuffer;
         const previous = buffer[buffer.length - 1];
         const changedSeat = rp.seatAnchorId !== newSnap.seatAnchorId || rp.seatSlot !== newSnap.seatSlot;
-        if (!previous || changedSeat || now <= previous.time || newPos.distanceToSquared(previous.position) > 9) {
+        if (!previous || changedSeat || previous.isCycling !== newSnap.isCycling || now <= previous.time || newPos.distanceToSquared(previous.position) > 9) {
             // Never sweep across the landscape during a warp or seat transition.
             buffer.length = 0;
             rp.group.position.copy(newPos);
@@ -1247,6 +1249,7 @@ class MultiplayerClient {
         rp.targetPos.copy(newSnap.position);
         rp.targetYaw = newSnap.yaw;
         rp.anim = newSnap.anim;
+        rp.isCycling = newSnap.isCycling;
         if (changedSeat || newSnap.seatAnchorId) this.applyRemoteSeat(rp, newSnap.seatAnchorId, newSnap.seatSlot);
         if (!newSnap.seatAnchorId) rp.seatSlot = 0;
 
@@ -1288,6 +1291,7 @@ class MultiplayerClient {
     }
 
     disposeRemoteAvatar(rp) {
+        if (rp.retargeter) window.openWorld3D?.updateCycleRig?.(rp, rp.group, rp.retargeter, false, 0, 0);
         if (rp.handheldItemMesh) this.updateRemotePlayerItem(rp, null);
         rp.group.remove(rp.avatarMesh);
         rp.avatarMesh.traverse(child => {
@@ -1574,7 +1578,8 @@ class MultiplayerClient {
                 const moveSpeed = stale || rp.seatAnchorId ? 0 : pose.moveSpeed;
                 if (rp.isDrinking && rp.handheldItemMesh && !rig.drinkHoldState) rig.startDrinkingHold();
                 if (!rp.isDrinking && rig.drinkHoldState) rig.stopDrinkingHold();
-                rig.update(delta, isMoving, speedNorm > 0.7, {
+                if (rp.isCycling) rig.update(delta, false, false, { cycling: true, travelDistance: 0 });
+                else rig.update(delta, isMoving, speedNorm > 0.7, {
                     clink: rp.isClinking ? Math.sin(rp.clinkTimer * Math.PI / 0.75) : 0,
                     fishingState: rp.isFishing ? rp.fishingState.toUpperCase() : 'IDLE',
                     physicsWeight, travelDistance: distance, moveSpeed,
@@ -1582,6 +1587,7 @@ class MultiplayerClient {
                     groundClearance: jump === 'AIRBORNE' ? Math.max(0, position.y - window.openWorld3D.getTerrainHeight(position.x, position.z)) : 0,
                     hologramTyping: holograms?.enabled && holo?.visible
                 });
+                window.openWorld3D?.updateCycleRig?.(rp, rp.group, rig, rp.isCycling, distance, delta);
                 if (rp.isClinking) {
                     rp.clinkTimer -= delta;
                     if (rp.clinkTimer <= 0) rp.isClinking = false;

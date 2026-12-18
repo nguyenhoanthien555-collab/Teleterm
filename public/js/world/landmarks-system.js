@@ -614,6 +614,7 @@ export class LandmarksSystem {
         const bikeBody = new THREE.Group();
         bikeBody.rotation.x = 0.13; // ~7.5 deg natural kickstand lean
         bikeGroup.add(bikeBody);
+        this.bikeTemplate = bikeBody;
 
         // Materials
         const frameMat = new THREE.MeshStandardMaterial({
@@ -703,6 +704,7 @@ export class LandmarksSystem {
         // Front & Rear Wheels
         bikeBody.add(makeSpokedWheel(-0.48)); // Rear wheel
         bikeBody.add(makeSpokedWheel(0.48));  // Front wheel
+        for (const wheel of bikeBody.children) wheel.name = 'wheel';
 
         // FENDERS (MUDGUARDS)
         // Rear Fender with chrome strut stay
@@ -892,6 +894,7 @@ export class LandmarksSystem {
 
         // DRIVETRAIN (Chainring, Crankset, Pedals, Chain Guard)
         const driveGroup = new THREE.Group();
+        driveGroup.name = 'drive';
         driveGroup.position.set(-0.08, 0.28, 0);
 
         // Chainring disc
@@ -931,6 +934,7 @@ export class LandmarksSystem {
         const kickstandFoot = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.01, 0.03), chromeMat);
         kickstandFoot.position.set(-0.14, 0.005, -0.20);
         bikeBody.add(kickstandFoot);
+        bikeBody.children.at(-2).name = kickstandFoot.name = 'stand';
 
         // RUSTIC TIMBER PARKING RACK STAND (Behind rear wheel)
         const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3f2b, roughness: 0.9 });

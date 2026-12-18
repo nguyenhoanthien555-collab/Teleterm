@@ -7,6 +7,7 @@ import { AvatarFaceRig } from './avatar-face-rig.js?v=40';
 import { SecondaryMotionSolver } from './secondary-motion.js?v=2';
 import { SkirtCloth } from './skirt-cloth.js';
 import { aimBone, FootContact, placeLimbEnd } from './foot-contact.js';
+import { solveCyclePose } from '../world/cycle-rig.js';
 import { getGaitSpeed, WALK_SPEED, SPRINT_SPEED } from '../interaction/player-locomotion.js?v=5';
 import { HOLOGRAM_KEYBOARD } from '../ui/hologram-layout.js';
 
@@ -872,7 +873,7 @@ export class AvatarRetargeter {
             this.currentRots[boneName] = cur;
         }
 
-        if (!isSeated && lodOptions.groundHeight && gaitDistance > 0.0003 &&
+        if (!lodOptions.cycling && !isSeated && lodOptions.groundHeight && gaitDistance > 0.0003 &&
             this.jumpState === 'GROUNDED' && gaitSpeed > 0.11) {
             this.footContact.apply(this.gaitPhase / STEP_CYCLE, this.gaitStance, rootObj.rotation.y);
         } else {
@@ -903,7 +904,8 @@ export class AvatarRetargeter {
         // When legs pitch/rotate (sitting or walking), we must counteract the parent leg's
         // rotation on SkirtBack to prevent the back of the skirt from sticking horizontally
         // through chair backrests or flying up like Marilyn Monroe.
-        const isSitting = isSeated;
+        if (lodOptions.cycling) solveCyclePose(this, rootObj);
+        const isSitting = isSeated || !!lodOptions.cycling;
         const lLeg = this.mappedBones.LeftUpperLeg;
         const rLeg = this.mappedBones.RightUpperLeg;
 

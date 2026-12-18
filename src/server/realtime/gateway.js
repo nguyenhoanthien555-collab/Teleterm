@@ -307,7 +307,8 @@ class RealtimeGateway {
                 
                 const extra = {
                     speedNorm: finite(speedNorm) ? speedNorm : 0,
-                    moveSpeed: finite(packet.moveSpeed) ? Math.max(0, Math.min(7.2, packet.moveSpeed)) : undefined,
+                    isCycling: packet.isCycling === true,
+                    moveSpeed: finite(packet.moveSpeed) ? packet.moveSpeed : undefined,
                     jumpState: ['ANTICIPATION', 'AIRBORNE', 'LANDING'].includes(packet.jumpState)
                         ? packet.jumpState : (safeAnim === 'jump' ? 'AIRBORNE' : 'GROUNDED'),
                     verticalVelocity: finite(packet.verticalVelocity) ? Math.max(-18, Math.min(8, packet.verticalVelocity)) : 0,
@@ -325,6 +326,7 @@ class RealtimeGateway {
                 };
 
                 const result = roomManager.updatePlayerMovement(currentUserId, safePosition, safeYaw, safeAnim, safeHoloTool, extra);
+                if (result?.success && roomManager.getPlayer(currentUserId)?.isCycling) this.activeFishing.delete(currentUserId);
                 if (result && !result.success) {
                     this.telemetry.seatCollisions++;
                     this.sendToClient(ws, {
@@ -470,7 +472,7 @@ class RealtimeGateway {
 
             case 'umbrella_sync': {
                 if (!currentUserId) return currentUserId;
-                const isOpen = Boolean(packet.isOpen);
+                const isOpen = Boolean(packet.isOpen) && !roomManager.getPlayer(currentUserId)?.isCycling;
                 roomManager.updatePlayerCustom(currentUserId, { isUmbrellaOpen: isOpen });
                 this.broadcastToAll({
                     type: 'umbrella_update',
@@ -486,7 +488,7 @@ class RealtimeGateway {
                 const { bobberPos, operationId, rodId } = packet;
                 const water = Number.isFinite(bobberPos?.x) && Number.isFinite(bobberPos?.z)
                     ? detectWaterTarget(bobberPos.x, bobberPos.z, player.worldId) : null;
-                if (!water || Math.hypot(bobberPos.x - player.position.x, bobberPos.z - player.position.z) > 8) {
+                if (player.isCycling || !water || Math.hypot(bobberPos.x - player.position.x, bobberPos.z - player.position.z) > 8) {
                     this.sendToClient(ws, { type: 'fish_cast_ack', success: false, operationId, error: 'cast_near_water' });
                     return currentUserId;
                 }
@@ -605,7 +607,7 @@ class RealtimeGateway {
 
             case 'vibe_dance_sync': {
                 if (!currentUserId) return currentUserId;
-                const isDancing = Boolean(packet.isDancing);
+                const isDancing = Boolean(packet.isDancing) && !roomManager.getPlayer(currentUserId)?.isCycling;
                 roomManager.updatePlayerCustom(currentUserId, { isDancing: isDancing });
                 const serverStartTime = Date.now();
                 this.broadcastToAll({

@@ -245,7 +245,8 @@ export const TRANSLATIONS = {
 
         // 3D Floating Interaction Prompts
         prompt_press: 'Press',
-        action_jump: 'Jump',
+        action_jump: 'Jump', action_bell: 'Bell',
+        prompt_ride: 'Ride bicycle', prompt_dismount: 'Dismount',
         action_emotes: 'Emotes',
         action_drink: 'Drink',
         action_stop: 'Stop Action',
@@ -702,7 +703,8 @@ export const TRANSLATIONS = {
 
         // 3D Floating Interaction Prompts
         prompt_press: 'Bấm',
-        action_jump: 'Nhảy',
+        action_jump: 'Nhảy', action_bell: 'Chuông',
+        prompt_ride: 'Đi xe đạp', prompt_dismount: 'Xuống xe',
         action_emotes: 'Cử chỉ',
         action_drink: 'Uống',
         action_stop: 'Dừng hành động',

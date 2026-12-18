@@ -34,6 +34,8 @@ import { HumanoidContract } from './animation/humanoid-contract.js?v=36';
 import { AvatarRetargeter } from './animation/avatar-retargeter.js?v=48';
 import { DEFAULT_AVATAR_PRESET, applyAvatarPalette, applyAvatarPreset, normalizeAvatarPreset } from './animation/avatar-styling.js?v=2';
 import { InteractionManager } from './interaction/interaction-manager.js?v=39';
+import { updateBicycle } from './interaction/bicycle-motion.js';
+import { updateCycleRig } from './world/cycle-rig.js';
 import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.js?v=5';
 import { buildValleyRenewal } from './world/valley-renewal.js';
 import { openVending } from './shop/vending.js';
@@ -95,7 +97,7 @@ const anchorPrompts = {
     coding_desk: ['terminal', 'prompt_coding_desk', 'Sit at Coding Desk', 1.0],
     vending_machine: ['coffee', 'prompt_buy_drink', 'Buy Drink', 1.2],
     terminal_kiosk: ['terminal', 'prompt_terminal', 'Terminal', 1.35],
-    bicycle: ['bell', 'prompt_ring_bell', 'Ring Bell', 0.95],
+    bicycle: ['bell', 'prompt_ride', 'Ride bicycle', 0.95],
     trail_sign: ['compass', 'trail_map', 'Valley guide', 1.5],
     notice_board: ['file-text', 'prompt_notice_board', 'Read Notice Board', 1.25],
     telescope: ['compass', 'anchor_alpine_telescope', 'Look through telescope', 1.25],
@@ -147,6 +149,7 @@ export class OpenWorld3D {
         this.isExploreMode = true;
         this.nearbyNpc = null;
         this.nearbyAnchor = null;
+        this.isCycling = false;
         this.isSitting = false;
         this.currentSeatAnchor = null;
 
@@ -1565,6 +1568,7 @@ export class OpenWorld3D {
     }
 
     equipHandheldItem(itemDef) {
+        if (this.isCycling) this.setCycling(false);
         this.unequipHandheldItem();
         itemDef = ITEM_REGISTRY[itemDef?.id ?? itemDef] ?? itemDef;
         if (!itemDef?.holdable || !this.retargeter?.mappedBones?.RightHand) return;
@@ -2283,6 +2287,7 @@ export class OpenWorld3D {
     }
 
     sitDown(anchor) {
+        if (this.isCycling) this.setCycling(false);
         if (this.isSitting) return;
         if (!anchor) return;
         if (!this.interactionManager.claimAnchor(anchor.id, 'player', this.player.position)) {
@@ -2445,6 +2450,7 @@ export class OpenWorld3D {
     }
 
     teleportPlayer(x, z) {
+        if (this.isCycling) this.setCycling(false);
         if (!this.player) return;
         if (this.isSitting) this.standUp();
         this.clearPlayerInput();
@@ -2504,6 +2510,7 @@ export class OpenWorld3D {
     }
 
     playPlayerEmote(animation) {
+        if (this.isCycling) this.setCycling(false);
         if (!this.retargeter || !this.isGrounded || !this.canControlPlayer()) return false;
         this.cancelPlayerAction();
         this.playerEmote = { animation, remaining: EMOTE_DURATION[animation] ?? 3.0 };
@@ -2578,7 +2585,33 @@ export class OpenWorld3D {
         this.diegeticKiosk?.setFocus(true);
     }
 
+    updateCycleRig(owner, parent, rig, riding, distance, delta) {
+        updateCycleRig(owner, parent, rig, this.worldComposition?.landmarks?.bikeTemplate, riding, distance, delta);
+    }
+
+    setCycling(riding) {
+        if (this.isCycling === riding) return;
+        if (riding) {
+            this.cancelPlayerAction();
+            window.playerInventory?.unequip();
+            this.player.rotation.y = 0;
+        }
+        this.clearPlayerInput();
+        this.resetJump();
+        this.isCycling = riding;
+        this.updateCycleRig(this, this.player, this.retargeter, riding, 0, 0);
+        const button = document.getElementById('btn-mobile-jump');
+        const label = button?.querySelector('[data-i18n]');
+        if (label) {
+            label.dataset.i18n = riding ? 'action_bell' : 'action_jump';
+            label.textContent = window.TeleTermI18n?.t(label.dataset.i18n) ?? (riding ? 'Bell' : 'Jump');
+            const icon = button.querySelector('.tt-icon');
+            if (icon && window.TeleTermIcons) icon.innerHTML = window.TeleTermIcons.render(riding ? 'bell' : 'chevron-up', { size: 16 });
+        }
+    }
+
     requestJump() {
+        if (this.isCycling) return this.playBicycleBellSound();
         this.cancelPlayerAction();
         this.jumpBufferTimer = 0.14;
     }
@@ -2888,6 +2921,7 @@ export class OpenWorld3D {
             const overlay = this.getGameplayOverlay();
             const code = e.code;
             if (code === 'Escape') {
+                if (this.isCycling && !overlay) return this.setCycling(false);
                 this.setAutoRun(false);
                 let close;
                 switch (overlay?.id) {
@@ -3281,6 +3315,16 @@ export class OpenWorld3D {
 
     updatePlayerMovement(delta) {
         if (!this.player || delta <= 0) return;
+        if (this.isCycling) {
+            const { position, rotation } = this.player;
+            rotation.y = updateBicycle(this.locomotion, position, this.keys, this.joystickVector,
+                this.cameraRotation.yaw, delta, this.collisionSystem, rotation.y);
+            position.y = this.getTerrainHeight(position.x, position.z);
+            this.playerContactShadow?.position.set(position.x, position.y + 0.02, position.z);
+            this.retargeter?.update(delta, false, false, { cycling: true, travelDistance: 0 });
+            this.updateCycleRig(this, this.player, this.retargeter, true, this.locomotion.distance, delta);
+            return;
+        }
         if (this.isSitting) {
             this.retargeter?.update(delta);
             return;
@@ -3508,7 +3552,9 @@ export class OpenWorld3D {
         interactionCandidates.length = 0;
 
         if (!blocked && playerPos && !this.isDrinkingHolding && (!this.zenFishing || this.zenFishing.state === 'IDLE')) {
-            if (this.isSitting) {
+            if (this.isCycling) {
+                addInteractionCandidate('cycle_exit', null, 0, playerPos, playerPos.y + 1.25, 'bell', i18n?.t('prompt_dismount') ?? 'Dismount');
+            } else if (this.isSitting) {
                 addInteractionCandidate('seat_exit', null, 0, playerPos, playerPos.y + 1.25, 'chair', i18n?.t('prompt_stand') ?? 'Stand Up');
             } else if (this.isGrounded && this.kumorin?.actionAt(playerPos)) {
                 const action = this.kumorin.actionAt(playerPos);
@@ -3546,7 +3592,8 @@ export class OpenWorld3D {
                 const dz = candidate.posZ - playerPos.z;
                 const ahead = (dx * aimX + dz * aimZ) / Math.max(0.5, Math.hypot(dx, dz));
                 const sticky = candidate.key === this.interactTargetKey ? 0.16 : 0;
-                const score = candidate.dist + 0.6 * (1 - ahead) - sticky - (candidate.data?.type === 'vending_machine' ? 1 : 0);
+                const station = candidate.data?.type === 'vending_machine' || candidate.data?.type === 'bicycle';
+                const score = station ? candidate.dist - 1 : candidate.dist + 0.6 * (1 - ahead) - sticky;
                 if (score < bestScore) {
                     bestScore = score;
                     target = candidate;
@@ -3624,7 +3671,9 @@ export class OpenWorld3D {
     }
 
     activateInteraction({ type, data }) {
-        if (type === 'kumorin') {
+        if (type === 'cycle_exit') {
+            this.setCycling(false);
+        } else if (type === 'kumorin') {
             this.kumorin.interact(data);
         } else if (type === 'seat_exit') {
             this.standUp();
@@ -3667,6 +3716,7 @@ export class OpenWorld3D {
                 this.openTelescope(anchor);
                 return;
             case 'bicycle':
+                this.setCycling(true);
                 this.playBicycleBellSound();
                 window.dispatchEvent(new CustomEvent('teleterm:interact-object', { detail: { target: 'vintage-bicycle' } }));
                 this.onToast(i18n?.t('toast_bicycle_bell') ?? 'The vintage bicycle bell chimes.', 'info');
