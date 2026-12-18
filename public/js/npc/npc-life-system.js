@@ -355,9 +355,31 @@ export const NPC_SCHEDULES = {
     }
 };
 
+// The two hair layers alone cost 23,604 triangles per NPC in the shadow pass.
+// Keep their visible skinned materials and let one head-bound volume cast instead.
+const hairShadowShape = new THREE.IcosahedronGeometry(1, 1);
+const hairShadowMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+
+export function attachHairShadow(group, head) {
+    if (!head?.isBone) return;
+    const layers = [];
+    group.traverse(part => {
+        if (part.isSkinnedMesh && part.castShadow && /^Hair001/.test(part.name)) layers.push(part);
+    });
+    if (!layers.length) return;
+    const proxy = new THREE.Mesh(hairShadowShape, hairShadowMaterial);
+    proxy.name = 'NpcHairShadow';
+    proxy.castShadow = true;
+    proxy.position.set(0, .067, -.037);
+    proxy.scale.set(.147, .184, .152);
+    head.add(proxy);
+    for (const part of layers) part.castShadow = false;
+}
+
 export class NpcLifeAgent {
     constructor(npcGroup, retargeter, scheduleDef, terrainSystem, interactionManager, overheadUi = null) {
         this.group = npcGroup;
+        attachHairShadow(npcGroup, retargeter?.mappedBones?.Head);
         this.shadowParts = [];
         npcGroup.traverse?.(part => {
             if (part.isMesh && part.castShadow) this.shadowParts.push(part);

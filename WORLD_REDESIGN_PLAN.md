@@ -16,7 +16,18 @@ Phạm vi hiện tại giữ nguyên Kumorin và Sakura Alice, bỏ pet theo yê
 
 Đo `--cold` từ thao tác đăng nhập khách đến khi rig đã tải và phím W làm nhân vật đi hơn 3 cm. Ba lần Chrome mới qua loopback trước giới hạn đèn là 23,43 / 42,14 / 40,25 giây, sau giới hạn còn 14,36 / 13,49 / 13,40 giây. Trung vị giảm 66,5% trên máy này. Đây là phép đo cục bộ, chịu ảnh hưởng của tải nền và bộ nhớ đệm driver.
 
-Mẫu mới có thêm rừng, với p95 tối đa 7,3 ms trên Max, 20,9 ms trên High và 35,9 ms trên Low giả lập. Hub trên Max có lượt đạt 770.506 tam giác, cao hơn ngân sách 700.000. Không dùng số liệu cũ phía dưới làm kết luận cho bản hiện tại.
+Mẫu mới có thêm rừng. Trước khi tối ưu bóng tóc NPC, Hub trên Max có lượt đạt 770.506 tam giác. Sau khi thay hai lớp tóc trong lượt vẽ bóng bằng một khối bám xương đầu, cả 5 NPC vẫn giữ tóc gốc ở lượt vẽ chính. Ba lượt Max sau sửa trên Chrome 1440 × 900, DPR 1,5, bóng 2048, giờ 14:00 cho kết quả sau.
+
+| Điểm | FPS trung bình từng lượt | Median khung hình (ms) | p95 cao nhất (ms) | Lệnh vẽ trung bình mỗi lượt | Đỉnh tam giác |
+| --- | --- | --- | --- | --- | --- |
+| Hub | 92,3 / 95,9 / 104,7 | 9,6–10,9 | 15,6 | 315–353 | 676.730 |
+| Maple | 117,4 / 134,2 / 133,4 | 7–8,6 | 10,6 | 229 | 380.417 |
+| Deep Forest | 142,3 / 142,7 / 143,6 | 6,9–7 | 7,2 | 99–104 | 273.555 |
+| Coast | 143,1 / 143,1 / 143,1 | 6,9 | 7,1 | 96 | 209.879 |
+
+Trước khi đổi bóng NPC, High đạt 59,6–60,1 FPS và p95 tối đa 21 ms. Low giả lập đạt 30–30,1 FPS và p95 tối đa 36,4 ms. Đây là bài đo ngắn trên máy tính, chưa thay cho bài kiểm tra điện thoại 15 phút.
+
+Đặt `TELETERM_QA_URL=http://127.0.0.1:4200` rồi chạy `node test/verify-valley-browser.cjs`. Đã thử vào và rời 25 ghế qua API, camera 5 hướng tại bàn đầu tiên, phím E và Escape ở kính, boombox, bảng làng, bản đồ, Pomodoro và khôi phục giờ sau chụp ảnh. Trên Chrome cảm ứng 568 × 320 và 667 × 375 đã xác nhận cột vào Hub không che người ngồi, thông báo nhiệm vụ không đè tên và nút nhảy.
 
 Hướng đề xuất là thung lũng miền quê Nhật cách điệu, với Hub công nghệ làm điểm nhấn. Giữ độ mềm của phong cảnh và Sakura Alice, dùng màu và silhouette để phân biệt nơi chốn. Gỗ dầu, đá phong hóa, đồng sẫm và giấy đèn tạo nền chung. Cyan, cam và ánh màn hình tập trung ở Hub, kiosk và bảng thông tin. [Audit bản RC1](WORLD_AUDIT.md)
 

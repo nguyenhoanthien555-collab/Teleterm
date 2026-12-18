@@ -24,6 +24,9 @@ export const HUB_RAILS = [
     { x: -6.08, z: 2.56, width: 0.16, depth: 4.64 }
 ];
 export const HUB_PERGOLA = { left: -5.55, right: 3.25, front: -1.66, back: -4.67 };
+export const HUB_ENTRANCE_POSTS = [HUB_DECK.stairs.minZ, HUB_DECK.stairs.maxZ].map(z => ({
+    x: HUB_DECK.stairs.maxX + .18, z, top: HUB_DECK.surfaceY + 2.55, radius: .4
+}));
 export const HUB_PLANTERS = [
     { x: -5.55, z: 3.96 }, { x: -5.57, z: -3.78 }, { x: 4.99, z: -4.18 }, { x: 4.98, z: 4.52 }
 ];

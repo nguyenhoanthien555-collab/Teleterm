@@ -5,7 +5,7 @@ const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 const origin = new URL(process.env.TELETERM_QA_URL || 'http://127.0.0.1:4196');
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname));
-const output = path.resolve('scratch/playtest/valley-regression');
+const output = path.resolve(process.env.TELETERM_QA_SHOTS || 'scratch/playtest/valley-regression');
 
 async function verify(page) {
     const exceptions = [];
@@ -38,6 +38,29 @@ async function verify(page) {
     }
     console.log('Seat entry and exit passed', seats.length);
 
+    const desk = await page.evaluate(() => {
+        const w = window.openWorld3D;
+        const chair = w.interactionManager.getAnchor('hub_desk_chair_1');
+        const old = { ...w.cameraRotation };
+        w.teleportPlayer(chair.position.x, chair.position.z + .7);
+        w.sitDown(chair);
+        const clearances = [-.57, 0, Math.PI / 2, -Math.PI / 2, Math.PI].map(yaw => {
+            w.cameraRotation.yaw = w.targetCameraRotation.yaw = yaw;
+            w.cameraRotation.pitch = w.targetCameraRotation.pitch = .06;
+            w.updateCamera(0);
+            return w.cameraClearance;
+        });
+        const seated = w.isSitting;
+        w.standUp();
+        Object.assign(w.cameraRotation, old);
+        Object.assign(w.targetCameraRotation, old);
+        w.updateCamera(0);
+        return { clearances, seated };
+    });
+    assert.ok(desk.seated);
+    assert.ok(desk.clearances.every(d => Number.isFinite(d) && d > .4), JSON.stringify(desk));
+    assert.ok(desk.clearances[0] < 3.2, 'camera must stop before the entrance post');
+
     for (const [id, modal] of [
         ['alpine_overlook_telescope', 'telescope-view'],
         ['campfire_party_boombox', 'modal-boombox-controls'],
@@ -52,7 +75,11 @@ async function verify(page) {
             w.canvas.focus();
             return [w.camera.fov, w.camera.near];
         }, id);
-        await page.waitForFunction(id => window.openWorld3D.interactTargetKey === 'anchor:' + id, {}, id);
+        await page.waitForFunction(id => {
+            const w = window.openWorld3D;
+            return w.interactTargetKey === 'anchor:' + id && w.canControlPlayer() &&
+                !w.getGameplayOverlay() && w.interactPromptEl.getClientRects().length > 0;
+        }, {}, id);
         await page.keyboard.press('e');
         await page.waitForFunction(id => window.openWorld3D.getGameplayOverlay()?.id === id, {}, modal);
         assert.equal(await page.evaluate(() => [...document.querySelectorAll('.tod-quest-toast')]

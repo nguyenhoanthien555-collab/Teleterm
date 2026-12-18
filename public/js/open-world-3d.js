@@ -23,7 +23,7 @@ import * as THREE from '/vendor/three/build/three.module.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { WorldComposition } from './world/world-composition.js?v=46';
-import { HUB_DECK, HUB_PERGOLA, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
+import { HUB_DECK, HUB_PERGOLA, HUB_ENTRANCE_POSTS, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
 import { WorldCollisionSystem } from './world/world-collision-system.js?v=39';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
 import { OverheadUiSystem } from './ui/overhead-ui-system.js?v=36';
@@ -319,7 +319,7 @@ export class OpenWorld3D {
         this.worldComposition.toriiWarp.group.traverse(obj => {
             if (obj.isMesh && !obj.material.transparent) this.cameraObstacles.push(obj);
         });
-        this.cameraPosts = [];
+        this.cameraPosts = [...HUB_ENTRANCE_POSTS];
         for (const { destination: { pos, rotY = 0 }, groundY } of this.worldComposition.toriiWarp.shrines) {
             for (const side of [-1.8, 1.8]) {
                 this.cameraPosts.push({ x: pos.x + side * Math.cos(rotY), z: pos.z - side * Math.sin(rotY),
@@ -3625,7 +3625,11 @@ export class OpenWorld3D {
                 const ahead = (dx * aimX + dz * aimZ) / Math.max(0.5, Math.hypot(dx, dz));
                 const sticky = candidate.key === this.interactTargetKey ? 0.16 : 0;
                 const station = candidate.data?.type === 'vending_machine' || candidate.data?.type === 'bicycle';
-                const score = station ? candidate.dist - 1 : candidate.dist + 0.6 * (1 - ahead) - sticky;
+                // The radio sits on a stump above the logs. Prefer it within arm's
+                // reach, without penalising its height against ground-level seats.
+                const radio = candidate.data?.category === 'party_boombox' && dx*dx + dz*dz <= .9*.9;
+                const score = radio ? Math.hypot(dx, dz) - .35 :
+                    station ? candidate.dist - 1 : candidate.dist + 0.6 * (1 - ahead) - sticky;
                 if (score < bestScore) {
                     bestScore = score;
                     target = candidate;
@@ -3871,6 +3875,7 @@ export class OpenWorld3D {
             prompt.setAttribute('aria-label', target.actionText);
         }
         prompt.classList.toggle('touch-prompt', this.isMobileDevice);
+        prompt.classList.toggle('seat-exit', target.type === 'seat_exit');
         prompt.style.display = 'flex';
         prompt.classList.remove('hidden');
 

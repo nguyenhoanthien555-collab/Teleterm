@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
     HUB_DECK, HUB_DESKS, HUB_DESK, HUB_BAR, HUB_STOOLS, HUB_LOUNGE,
-    HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS, hubStepHeight
+    HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS, HUB_ENTRANCE_POSTS, hubStepHeight
 } from './hub-layout.js';
 
 function makeWoodGrain() {
@@ -192,9 +192,10 @@ function buildDeck(group, terrain, m) {
         paperLantern(group, m, treadStart + 0.06, 0.99, railZ, 0.70);
     }
 
-    const entrance = stairs.maxX - x + 0.18;
-    for (const railZ of [stairZ - stairWidth / 2, stairZ + stairWidth / 2]) {
-        box(group, m.walnut, [0.13, 2.55, 0.13], [entrance, 1.275, railZ], 0.012, true);
+    const entrance = HUB_ENTRANCE_POSTS[0].x - x;
+    for (const post of HUB_ENTRANCE_POSTS) {
+        const railZ = post.z - z, height = post.top - surfaceY;
+        box(group, m.walnut, [0.13, height, 0.13], [entrance, height / 2, railZ], 0.012, true);
         box(group, m.frame, [0.22, 0.12, 0.22], [entrance, 0.06, railZ], 0.015);
     }
     box(group, m.walnut, [0.23, 0.18, stairWidth + 0.44], [entrance, 2.55, stairZ], 0.022, true);

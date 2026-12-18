@@ -9789,7 +9789,20 @@ body.vn-active :is(#mobile-rpg-actions, #virtual-joystick-zone, #world-interact-
 }
 @media (max-height: 550px) and (orientation: landscape) {
     .genshin-quest-tracker { max-width: calc(50% - 120px); }
-    .tod-quest-toast { top: 108px; bottom: auto; width: min(300px, 40vw); font-size: 12px; padding: 6px 10px; }
+    .tod-quest-toast {
+        top: calc(50px + env(safe-area-inset-top)); bottom: auto; right: 0; left: 0;
+        margin-inline: auto; width: min(300px, 44vw); font-size: 11px; padding: 5px 9px;
+    }
+    .tod-quest-toast .tod-quest-phase { margin: 0; }
+    body.mode-explore .world-interact-prompt.touch-prompt.seat-exit.docked-bottom {
+        left: auto !important; right: calc(50% + 38px) !important;
+        bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+        transform: none !important; max-width: calc(50vw - 156px); white-space: normal;
+    }
+}
+@media (max-height: 340px) and (orientation: landscape) {
+    .tod-quest-toast .tod-quest-phase { display: none; }
+    body.mode-explore .tod-quest-toast { padding-block: 5px; }
 }
 
 /* Valley interface. Preserve the light palette when selected. */
