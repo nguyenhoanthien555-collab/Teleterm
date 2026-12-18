@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 
+// Flank the cedar walk without planting across its northern sight line.
+const cedarRows = [
+    [-28.5,-48], [-21.4,-49], [-28.8,-52.2], [-21.7,-53.5],
+    [-28.3,-56], [-20.7,-57.8], [-27.8,-60.6], [-20.4,-61.4]
+];
+
 /**
  * ALPINE PINE WOODS & MOUNTAIN TRAIL SYSTEM (RỪNG THÔNG TUYẾT CHÍNH BẮC)
  * Far North Biome: z in [-85, -45], x in [-45, 45]
@@ -18,7 +24,7 @@ export class PineForestSystem {
         this.crownTier2Mesh = null;
         this.crownTier3Mesh = null;
         this.boulderMesh = null;
-        this.count = 75;
+        this.count = 75 + cedarRows.length;
     }
 
     build(path) {
@@ -118,8 +124,10 @@ export class PineForestSystem {
         let bPlaced = 0;
 
         for (let i = 0; i < this.count; i++) {
-            const px = -42.0 + rnd() * 84.0;
-            const pz = -46.0 - rnd() * 34.0; // z from -46 to -80
+            const row = cedarRows[i - (this.count - cedarRows.length)];
+            const px = row ? row[0] : -42 + rnd() * 84;
+            const pz = row ? row[1] : -46 - rnd() * 34;
+            if (!row && cedarRows.some(([x,z]) => Math.hypot(px-x,pz-z) < 2.4)) continue;
 
             // Exclude Alpine Overlook observation deck at (34.0, -48.0)
             const distToOverlook = Math.hypot(px - 34.0, pz - -48.0);
@@ -173,7 +181,7 @@ export class PineForestSystem {
             this.crownTier3Mesh.setMatrixAt(placed, dummy.matrix);
 
             // Occasional boulder beside tree root
-            if (bPlaced < boulderCount && rnd() < 0.42 && path?.distanceToEdge(px, pz) > 2.1) {
+            if (!row && bPlaced < boulderCount && rnd() < 0.42 && path?.distanceToEdge(px, pz) > 2.1) {
                 const bx = px + (rnd() - 0.5) * 2.2;
                 const bz = pz + (rnd() - 0.5) * 2.2;
                 const by = this.terrain.getTerrainHeight(bx, bz) + 0.2;

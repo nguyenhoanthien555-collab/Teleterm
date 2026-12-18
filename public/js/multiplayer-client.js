@@ -44,7 +44,61 @@ function getScratchpads() {
     };
 }
 
+// Badge transforms use the bottom centre. Reuse bounds across frames so even a
+// crowded plaza needs no DOM measurements or forced synchronous layout.
+class PeerPlateLayout {
+    static shortName(name) {
+        const chars = Array.from(name || '');
+        return chars.length > 5 ? chars.slice(0, 2).join('') + '…' + chars.slice(-2).join('') : name;
+    }
+    boxes = [];
+
+    begin(localX, localY) {
+        this.count = 0;
+        if (Number.isFinite(localX) && Number.isFinite(localY)) {
+            this.reserve(localX, localY, 72, 62);
+        }
+    }
+
+    reserve(x, y, half, height) {
+        for (let i = 0; i < this.count; i++) {
+            const box = this.boxes[i];
+            if (Math.abs(x - box.x) < half + box.half + 4 &&
+                y > box.y - box.height - 4 && y - height < box.y + 4) return null;
+        }
+        const box = this.boxes[this.count] ??= {};
+        this.count++;
+        box.x = x;
+        box.y = y;
+        box.half = half;
+        box.height = height;
+        return box;
+    }
+
+    place(x, y, width, chat) {
+        // Keep a stable order, first shortening a name, then stacking at most
+        // three lines before hiding a label too far from its avatar.
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const nameOnly = attempt > 0;
+            const bottom = y - Math.max(0, attempt - 1) * 28;
+            const height = nameOnly ? 24 : 42;
+            const half = nameOnly ? 32 : 92;
+            if (bottom < 52 + height) continue;
+            const left = chat && bottom - height < chat.bottom ? chat.right : 0;
+            if (width - left < half * 2 || Math.min(x - left, width - x) < (nameOnly ? 18 : half)) continue;
+            const center = Math.min(width - half, Math.max(left + half, x));
+            const box = this.reserve(center, bottom, half, height);
+            if (box) {
+                box.nameOnly = nameOnly;
+                return box;
+            }
+        }
+        return null;
+    }
+}
+
 class MultiplayerClient {
+    plateLayout = new PeerPlateLayout();
     constructor() {
         this.ws = null;
         this.isConnected = false;
@@ -1043,11 +1097,13 @@ class MultiplayerClient {
         // 6. Nameplate DOM element
         const nameplate = document.createElement('div');
         nameplate.className = 'remote-player-nameplate';
+        nameplate.title = playerData.username;
         nameplate.innerHTML = `
             <div class="nameplate-title">${escapeHtml(playerData.title || 'Script Novice')}</div>
             <div class="nameplate-main">
                 <span class="nameplate-lvl">Lv.${playerData.level || 1}</span>
-                <span class="nameplate-name">${escapeHtml(playerData.username)}</span>
+                <span class="nameplate-name full-name">${escapeHtml(playerData.username)}</span>
+                <span class="nameplate-name short-name">${escapeHtml(PeerPlateLayout.shortName(playerData.username))}</span>
             </div>
         `;
         document.body.appendChild(nameplate);
@@ -1520,6 +1576,7 @@ class MultiplayerClient {
         const localBadge = window.openWorld3D?.overheadUi?.getEntry('player')?.badgeEl?.style;
         const localX = localBadge?.display === 'flex' ? parseFloat(localBadge.left) : NaN;
         const localY = parseFloat(localBadge?.top);
+        this.plateLayout.begin(localX, localY);
 
         for (const [id, rp] of this.remotePlayers.entries()) {
             // Recover if the master's load notification preceded client setup.
@@ -1654,18 +1711,16 @@ class MultiplayerClient {
                         rp.nameplate.style.display = 'none';
                     } else {
                         const x = (screenCoords.x * 0.5 + 0.5) * window.innerWidth;
-                        let y = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
-                        const aligned = Math.abs(localX - x) < 80 && Math.abs(localY - y) < 44;
-                        if (aligned) y = localY - 48;
-                        // Keep the name attached to the avatar, without drawing a
-                        // clipped level badge at the edge of chat or the viewport.
-                        const chat = window.mmoChat?.chatBounds;
-                        const left = chat && y < chat.bottom + 42 ? chat.right : 0;
-                        const room = Math.min(x - left, window.innerWidth - x);
-                        rp.nameplate.style.display = room >= 18 && y >= 74 ? 'flex' : 'none';
-                        rp.nameplate.classList.toggle('name-only', aligned || room < 88);
-                        rp.nameplate.style.left = `${Math.min(window.innerWidth - 32, Math.max(left + 32, x))}px`;
-                        rp.nameplate.style.top = `${y}px`;
+                        const y = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
+                        const box = this.plateLayout.place(x, y, window.innerWidth, window.mmoChat?.chatBounds);
+                        if (!box) {
+                            rp.nameplate.style.display = 'none';
+                            continue;
+                        }
+                        rp.nameplate.style.display = 'flex';
+                        rp.nameplate.classList.toggle('name-only', box.nameOnly);
+                        rp.nameplate.style.left = `${box.x}px`;
+                        rp.nameplate.style.top = `${box.y}px`;
 
                         // Compact styling when medium distance
                         if (distToCam > 22) {

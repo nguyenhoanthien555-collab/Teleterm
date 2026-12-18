@@ -322,7 +322,7 @@ export class MountainSystem {
         // 16 Major Alpine Massifs along the northern ridgeline z in [-78, -44]
         ALPINE_CRAGS.forEach(c => {
             const gy = this.terrain ? this.terrain.getTerrainHeight(c.x, c.z) : 6.0;
-            const granite = new THREE.DodecahedronGeometry(1, 4);
+            const granite = new THREE.DodecahedronGeometry(1, 3);
             const vertices = granite.attributes.position;
             const colors = [];
             const foot = new THREE.Color(0x53624d);

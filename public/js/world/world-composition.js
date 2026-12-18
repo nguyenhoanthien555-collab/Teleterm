@@ -27,6 +27,7 @@ import { BambooOnsenSystem } from './bamboo-onsen-system.js?v=47';
 import { CampfireSocialSystem } from './campfire-social-system.js?v=42';
 import { ModularDeskDecorSystem } from './modular-desk-decor-system.js?v=42';
 import { worldContext } from './world-context.js?v=36';
+import { ValleyLightPool } from './valley-light-pool.js';
 
 /**
  * WORLD COMPOSITION ORCHESTRATOR (MASTER SPEC V3 ENGINE)
@@ -202,6 +203,7 @@ export class WorldComposition {
 
         // Pass 13: GPU Offload & Static Matrix Freeze (Zero CPU matrix recomputation bottleneck)
         this.terrain.landscapeTint = bakeLandscapeTint(this);
+        this.localLights = new ValleyLightPool(this.scene);
         this.optimizeStaticMeshesForGpu();
     }
 

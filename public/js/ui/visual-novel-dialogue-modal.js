@@ -100,7 +100,7 @@ export class VisualNovelDialogueModal {
                     </div>
                     <div class="vn-choices-container hidden" id="vn-choices"></div>
                     <div class="vn-footer">
-                        <span class="vn-hint-text" id="vn-hint-text">Nhấp chuột hoặc [Space] để tiếp tục</span>
+                        <span class="vn-hint-text" id="vn-hint-text"></span>
                     </div>
                 </div>
             </div>
@@ -118,6 +118,7 @@ export class VisualNovelDialogueModal {
         this.portraitIcon = overlay.querySelector('#vn-portrait-icon');
         this.emotionTag = overlay.querySelector('#vn-emotion-tag');
         this.btnClose = overlay.querySelector('#vn-btn-close');
+        this.hintEl = overlay.querySelector('#vn-hint-text');
     }
 
     initAudio() {
@@ -163,9 +164,9 @@ export class VisualNovelDialogueModal {
         if (!this.container) return;
 
         // Click on content panel skips current typing line or advances
-        this.bodyEl.addEventListener('click', (e) => {
+        this.container.querySelector('.vn-content-panel').addEventListener('click', (e) => {
             e.stopPropagation();
-            this.handleAdvance();
+            if (this.choicesEl.classList.contains('hidden')) this.handleAdvance();
         });
 
         this.btnClose.addEventListener('click', (e) => {
@@ -175,17 +176,17 @@ export class VisualNovelDialogueModal {
 
         // Keyboard navigation
         window.addEventListener('keydown', (e) => {
-            if (!this.isOpen) return;
+            if (!this.isOpen || e.repeat) return;
+            const choosing = !this.choicesEl.classList.contains('hidden');
 
             if (e.key === 'Escape') {
                 this.close();
             } else if (e.key === ' ' || e.key === 'Enter') {
-                // If not choosing a numbered option
-                if (this.currentChoices.length === 0 || this.isTyping) {
+                if (!choosing && e.target !== this.btnClose) {
                     e.preventDefault();
                     this.handleAdvance();
                 }
-            } else if (['1', '2', '3', '4'].includes(e.key) && this.currentChoices.length > 0 && !this.isTyping) {
+            } else if (choosing && /^[1-9]$/.test(e.key)) {
                 const choiceIdx = parseInt(e.key, 10) - 1;
                 if (this.currentChoices[choiceIdx]) {
                     this.selectChoice(this.currentChoices[choiceIdx]);
@@ -207,7 +208,7 @@ export class VisualNovelDialogueModal {
         if (!this.currentChoices.some(c => c && (c.actionName === 'open_shop' || c.icon === 'shopping-bag'))) {
             this.currentChoices.push({
                 actionName: 'open_shop',
-                text: { en: '🛒 Open Cyber-Shop', vi: '🛒 Mở Cyber-Shop' },
+                text: { en: 'Open Cyber-Shop', vi: 'Mở Cyber-Shop' },
                 icon: 'shopping-bag',
                 action: () => {
                     if (window.cyberShopSystem) window.cyberShopSystem.open();
@@ -218,7 +219,12 @@ export class VisualNovelDialogueModal {
         this.currentStepIdx = 0;
         this.isOpen = true;
 
-        const lang = (window.TeleTermI18n && window.TeleTermI18n.currentLang) || 'en';
+        window.openWorld3D?.clearPlayerInput?.();
+        document.body.classList.add('vn-active');
+        const lang = window.TeleTermI18n?.currentLang || 'en';
+        this.roleEl.textContent = char.role[lang] || char.role.en;
+        this.btnClose.title = window.TeleTermI18n?.t('gfx_close') || 'Close';
+        this.btnClose.setAttribute('aria-label', this.btnClose.title);
         this.nameEl.textContent = char.name;
         if (window.TeleTermIcons) {
             this.portraitIcon.innerHTML = window.TeleTermIcons.render(char.icon, { size: 28 });
@@ -264,7 +270,14 @@ export class VisualNovelDialogueModal {
             emotion = stepData.emotion || 'Friendly';
         }
 
-        this.emotionTag.textContent = emotion;
+        this.emotionTag.textContent = lang === 'vi' ? ({
+            Friendly: 'Thân thiện', Serene: 'Thanh thản', Kind: 'Dịu dàng',
+            Stoic: 'Điềm tĩnh', Focus: 'Tập trung', Cheer: 'Hân hoan',
+            Excited: 'Hào hứng', Joy: 'Vui vẻ', Proud: 'Tự hào'
+        }[emotion] ?? emotion) : emotion;
+        const touch = window.matchMedia?.('(pointer: coarse)').matches;
+        this.hintEl.textContent = window.TeleTermI18n?.t(touch ? 'vn_touch' : 'vn_keyboard')
+            || (touch ? 'Tap the dialogue to continue' : 'Click or press Space to continue');
         this.choicesEl.classList.add('hidden');
         this.startTypewriter(text);
     }
@@ -317,6 +330,7 @@ export class VisualNovelDialogueModal {
     }
 
     showChoices() {
+        this.hintEl.textContent = window.TeleTermI18n?.t('vn_choose') || 'Choose a reply';
         this.choicesEl.innerHTML = '';
         this.choicesEl.classList.remove('hidden');
 
@@ -363,6 +377,8 @@ export class VisualNovelDialogueModal {
 
     close() {
         if (this.typewriterTimer) clearInterval(this.typewriterTimer);
+        this.isTyping = false;
+        document.body.classList.remove('vn-active');
         this.isOpen = false;
         this.container.classList.add('hidden');
 

@@ -1,5 +1,23 @@
 # Kế hoạch thiết kế lại thế giới TeleTerm 3D
 
+## Đối chiếu nghiệm thu ngày 19/12/2026
+
+Phạm vi hiện tại giữ nguyên Kumorin và Sakura Alice, bỏ pet theo yêu cầu mới. Các mục Shiba bên dưới là lịch sử. Bản thử dùng chế độ game, Terminal ghép máy riêng.
+
+| Mốc | Bằng chứng mới | Phần chưa xác nhận |
+| --- | --- | --- |
+| 0 | Chạy `node test/valley-benchmark.cjs` trên Chrome với Max, High và Low giả lập, mỗi cấu hình ba vòng qua Hub, Maple, Deep Forest và Coast. Ghi median, p95, heap JS, lệnh vẽ, tam giác. | Chưa có cùng bài đo GPU với 30 và 60 avatar thật tại Hub. |
+| 1 | `--warps` gọi 20 lần qua 6 cổng. Kiểm vùng, vị trí, va chạm tại đích và 42 ID tương tác sau từng lần. Từ lần 9 đến 20 bộ đếm WebGL giữ 624 geometry và 193 texture. Kiểm 120 mẫu quanh biên 10 vùng. | ID tồn tại chưa chứng minh dùng được mọi thao tác ở cả ba kiểu nhập. |
+| 2 | Kiểm hội thoại Lumina, ngồi gõ phím, thoát, chạy, nhảy, hủy cử chỉ. Kiểm giao diện Anh và Việt trên Chrome cảm ứng 320 × 568 và 568 × 320. | Duyệt hình trên thiết bị thật. |
+| 3–4 | Dời ba khối đá và collider, mở đường đèn qua rừng, trồng hai hàng thông, thử camera hai chiều ở ba góc. | Chưa chạy liên tục mọi tuyến cả ngày và đêm, cả hai hướng với ba góc. |
+| 5 | Kiểm 25 ảnh tại Hub, sông, rừng, onsen, biển qua bốn thời điểm và mưa. Mưa theo vị trí người chơi, tránh mái che, tự chạy 15:15–16:30 giờ game. | Đánh giá âm thanh theo vùng trên thiết bị thật. |
+| 6 | Kiểm sáu người từ xa sau khi kết nối lại. Sửa nhãn chồng nhau và giữ hậu tố khi tên dài. SHA-256 Sakura Alice `76a750b2e6e32a12699dbf26743592b17872c64720a8f6ea0f68fe31a2179ca5`. | Chưa có bằng chứng mọi chuyển động chân và váy ở mọi tốc độ khung hình. |
+| 7 | Máy chủ thử riêng trên loopback với 30 người trong 20 giây và 60 người trong 25 giây. Mỗi bài có 2 lần kết nối lại, không mất kết nối ngoài dự kiến, p95 khoảng cách giữa hai bản tin 95,3 và 96,7 ms. | Chưa chạy staging VPS, Android và iPhone thật 15 phút, kiểm đủ trình duyệt và tải kéo dài. |
+
+Đo `--cold` từ thao tác đăng nhập khách đến khi rig đã tải và phím W làm nhân vật đi hơn 3 cm. Ba lần Chrome mới qua loopback trước giới hạn đèn là 23,43 / 42,14 / 40,25 giây, sau giới hạn còn 14,36 / 13,49 / 13,40 giây. Trung vị giảm 66,5% trên máy này. Đây là phép đo cục bộ, chịu ảnh hưởng của tải nền và bộ nhớ đệm driver.
+
+Mẫu mới có thêm rừng, với p95 tối đa 7,3 ms trên Max, 20,9 ms trên High và 35,9 ms trên Low giả lập. Hub trên Max có lượt đạt 770.506 tam giác, cao hơn ngân sách 700.000. Không dùng số liệu cũ phía dưới làm kết luận cho bản hiện tại.
+
 Hướng đề xuất là thung lũng miền quê Nhật cách điệu, với Hub công nghệ làm điểm nhấn. Giữ độ mềm của phong cảnh và Sakura Alice, dùng màu và silhouette để phân biệt nơi chốn. Gỗ dầu, đá phong hóa, đồng sẫm và giấy đèn tạo nền chung. Cyan, cam và ánh màn hình tập trung ở Hub, kiosk và bảng thông tin. [Audit bản RC1](WORLD_AUDIT.md)
 
 ## Bản đồ trải nghiệm

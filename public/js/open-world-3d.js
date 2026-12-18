@@ -3256,6 +3256,7 @@ export class OpenWorld3D {
         if (!inForest && this.dayNightCycle) {
             const curWeather = this.dynamicWeather ? this.dynamicWeather.getCurrentWeather() : 'none';
             this.dayNightCycle.updateLighting(delta, curWeather);
+            this.worldComposition?.weather?.applyStormLight(this.dayNightCycle);
             const { sunDirection, globalAtmosphereUniforms } = this.dayNightCycle;
             this.worldComposition?.beach?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
             this.worldComposition?.water?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
@@ -3315,6 +3316,7 @@ export class OpenWorld3D {
             this.updateSunShaderFx();
         }
         this.footfallEffects?.update(delta, this.renderer.getPixelRatio());
+        if (!inForest && this.player) this.worldComposition.localLights.update(this.player.position);
         const sceneUpdateMs = performance.now() - phaseStart;
 
         phaseStart = performance.now();

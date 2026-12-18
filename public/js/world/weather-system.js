@@ -1,4 +1,25 @@
-import * as THREE from '/vendor/three/build/three.module.js';
+import * as THREE from 'three';
+import { HUB_DECK, HUB_PERGOLA } from './hub-layout.js';
+import { TEA_PAVILION, riverCenterZ } from './landmark-layout.js';
+
+const riverRoofZ = riverCenterZ(-25) + 7.9;
+const teaHalfSpan = TEA_PAVILION.roofRadius / Math.SQRT2;
+const cloudTint = new THREE.Color(0x8096aa);
+const stormTop = new THREE.Color(0x536979);
+const nightCloud = new THREE.Color(0x23304a);
+
+// Exclude entire columns so sloping drops cannot bleed through eaves.
+function underRoof(x, z) {
+    return (Math.abs(x - TEA_PAVILION.x) < teaHalfSpan && Math.abs(z - TEA_PAVILION.z) < teaHalfSpan)
+        || (x > HUB_DECK.x + HUB_PERGOLA.left - .47 && x < HUB_DECK.x + HUB_PERGOLA.right + .47
+            && z > HUB_DECK.z + HUB_PERGOLA.back - .63 && z < HUB_DECK.z + HUB_PERGOLA.front + .63)
+        || (Math.abs(x + 25) < 2.5 && Math.abs(z - riverRoofZ) < 1.82);
+}
+
+// Preserve world-space trajectories when walking, even across a teleport.
+function wrap(value, min, span) {
+    return value - span * Math.floor((value - min) / span);
+}
 
 /**
  * WEATHER & TIME-OF-DAY ATMOSPHERIC SYSTEM
@@ -17,6 +38,7 @@ export class WeatherSystem {
         this.weather = 'clear'; // 'clear', 'cloudy', 'rain', 'mist'
         this.verificationStatus = null; // 'PASSED' | 'FAILED' | null
         this.rainTargetOpacity = 0.0;
+        this.stormColor = new THREE.Color();
         this.weatherDimMultiplier = 1.0;
         this.targetWeatherDimMultiplier = 1.0;
 
@@ -104,31 +126,79 @@ export class WeatherSystem {
     }
 
     initRain() {
-        // Soft summer rain particles
-        const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (typeof window !== 'undefined' && window.innerWidth <= 768);
-        const count = isMobile ? 100 : 300;
-        const geo = new THREE.BufferGeometry();
-        const positions = new Float32Array(count * 3);
-
-        for (let i = 0; i < count; i++) {
-            positions[i * 3]     = (Math.random() - 0.5) * 70;
-            positions[i * 3 + 1] = Math.random() * 20;
-            positions[i * 3 + 2] = (Math.random() - 0.5) * 70;
+        const small = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768;
+        const count = small ? 320 : 880;
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(count * 6);
+        for (let i = 0; i < positions.length; i += 6) {
+            positions[i] = Math.random() * 26;
+            positions[i + 1] = Math.random() * 12;
+            positions[i + 2] = Math.random() * 26;
         }
-        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
-        const mat = new THREE.PointsMaterial({
-            color: 0xc7d2fe,
-            size: 0.18,
-            transparent: true,
-            opacity: 0.0 // hidden by default unless raining
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+        const material = new THREE.LineBasicMaterial({
+            color: 0xc4dbed, transparent: true, depthWrite: false, opacity: 0
         });
-
-        this.rainParticles = new THREE.Points(geo, mat);
+        this.rainParticles = new THREE.LineSegments(geometry, material);
+        this.rainParticles.visible = false;
+        this.rainParticles.frustumCulled = false;
         this.scene.add(this.rainParticles);
     }
 
+    updateRain(delta, player) {
+        const rain = this.rainParticles;
+        rain.visible = rain.material.opacity > .015;
+        if (!rain.visible) return;
+        const left = (player?.x ?? 0) - 13;
+        const floor = (player?.y ?? 0) - 2;
+        const back = (player?.z ?? 0) - 13;
+        const pos = rain.geometry.attributes.position;
+        const data = pos.array;
+        for (let i = 0; i < data.length; i += 6) {
+            const x = data[i] = wrap(data[i] + delta * 1.3, left, 26);
+            const y = data[i + 1] = wrap(data[i + 1] - delta * (13 + i % 5), floor, 12);
+            const z = data[i + 2] = wrap(data[i + 2], back, 26);
+            const length = underRoof(x, z) ? 0 : .18 + .026 * (i % 7);
+            data[i + 3] = x - .09 * length;
+            data[i + 4] = y + length;
+            data[i + 5] = z;
+        }
+        pos.needsUpdate = true;
+    }
+
+    // Called immediately after the day/night cycle writes its fresh phase values.
+    // Tint copies only, never mutate the shared palette or accumulate dimming.
+    applyStormLight(cycle) {
+        const strength = Math.min(1, this.rainParticles.material.opacity / .7);
+        if (strength < .001) return;
+        const sky = cycle.globalAtmosphereUniforms;
+        const daylight = THREE.MathUtils.smoothstep(cycle.sunDirection.y, -.12, .26);
+        const mix = .74 * strength;
+        const tint = this.stormColor.copy(nightCloud).lerp(cloudTint, daylight);
+        sky.uSkyHorizonColor.value.lerp(tint, mix);
+        sky.uSkyTopColor.value.lerp(tint.lerp(stormTop, daylight), mix);
+        sky.uWetnessIntensity.value = Math.max(sky.uWetnessIntensity.value, .85 * strength);
+        this.sunLight.intensity *= 1 - .66 * strength;
+        this.hemiLight.intensity *= 1 - .14 * strength;
+        this.scene.fog?.color.copy(sky.uSkyHorizonColor.value);
+        if (this.scene.background?.isColor) this.scene.background.copy(sky.uSkyHorizonColor.value);
+        const dome = cycle.ghibliSkyDome?.skyMaterial?.uniforms;
+        if (dome) {
+            dome.uSkyTopColor.value.copy(sky.uSkyTopColor.value);
+            dome.uSkyHorizonColor.value.copy(sky.uSkyHorizonColor.value);
+            dome.uSunGlowColor.value.multiplyScalar(1 - .95 * strength);
+        }
+    }
+
     setWeather(weatherType) {
+        this.overrideWeather = weatherType === 'auto' ? null : weatherType;
+        this.syncWeather(this.timeOfDay);
+    }
+
+    syncWeather(hour) {
+        if (this.verificationStatus === 'FAILED' || this.verificationStatus === 'PASSED') return;
+        // All guests use the same valley clock, including after a reconnect.
+        const weatherType = this.overrideWeather ?? (hour >= 15.25 && hour < 16.5 ? 'rain' : 'clear');
         this.weather = weatherType;
         if (weatherType === 'rain' || weatherType === 'drizzle') {
             this.rainTargetOpacity = 0.70;
@@ -155,8 +225,7 @@ export class WeatherSystem {
             this.rainTargetOpacity = 0.0;
             this.targetWeatherDimMultiplier = 1.15;
         } else {
-            this.rainTargetOpacity = 0.0;
-            this.targetWeatherDimMultiplier = 1.0;
+            this.syncWeather(this.timeOfDay);
         }
     }
 
@@ -168,6 +237,7 @@ export class WeatherSystem {
             this.timeOfDay = (this.timeOfDay + delta * this.timeSpeed) % 24;
         }
         const t = this.timeOfDay;
+        this.syncWeather(t);
 
         // Smoothly interpolate weather dimming & rain opacity
         const blend = Math.min(1.0, delta * 2.2);
@@ -179,9 +249,9 @@ export class WeatherSystem {
         // Animate Fireflies
         if (this.fireflies && this.fireflies.geometry) {
             const isNightOrSunset = t > 17.0 || t < 6.5;
-            this.fireflies.material.opacity = (isNightOrSunset && this.verificationStatus !== 'FAILED') ? 0.85 : 0.0;
+            this.fireflies.visible = isNightOrSunset && this.verificationStatus !== 'FAILED' && this.rainParticles.material.opacity < .25;
 
-            if (isNightOrSunset) {
+            if (this.fireflies.visible) {
                 const pos = this.fireflies.geometry.attributes.position;
                 const offsets = this.fireflies.userData.offsets;
                 const timeSec = performance.now() / 1000;
@@ -194,16 +264,7 @@ export class WeatherSystem {
             }
         }
 
-        // Animate Rain
-        if (this.rainParticles && this.rainParticles.material.opacity > 0.02) {
-            const pos = this.rainParticles.geometry.attributes.position;
-            for (let i = 0; i < pos.count; i++) {
-                let py = pos.getY(i) - delta * 26.0;
-                if (py < 0) py = 18.0 + Math.random() * 4.0;
-                pos.setY(i, py);
-            }
-            pos.needsUpdate = true;
-        }
+        this.updateRain(delta, playerPos);
 
         // Adjust Lighting based on Time of Day & Verification Weather
         if (this.sunLight && this.hemiLight) {

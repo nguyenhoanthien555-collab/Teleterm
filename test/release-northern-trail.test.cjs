@@ -11,6 +11,13 @@ test('alpine and cedar destinations keep the lane open between solid lamps', asy
     const scene = new Scene();
     buildNorthernTrail(scene, terrain);
     const world = new WorldCollisionSystem(terrain, { scene });
+    for (let z = -47; z >= -60; z -= .25) {
+        const x = -25 + Math.max(0, -55 - z) / 5;
+        for (const offset of [-.55, 0, .55]) {
+            const resolved = world.resolveCollision(x + offset, z + .25, x + offset, z);
+            assert.ok(Math.hypot(resolved.x - x - offset, resolved.z - z) < .001, 'cedar walk at ' + z);
+        }
+    }
     let meshes = 0;
     scene.traverse(node => {
         if (!node.isMesh) return;

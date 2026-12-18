@@ -84,7 +84,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.remote-player-nameplate.name-only .nameplate-name { max-width: 46px; }
+.remote-player-nameplate.name-only .full-name,
+.remote-player-nameplate:not(.name-only) .short-name { display: none; }
+.remote-player-nameplate.name-only .short-name { max-width: 52px; font-size: 10px; }
 
 /* Fixed dimensions during camera movement keep collision checks layout-free. */
 .anime-comic-speech-bubble {

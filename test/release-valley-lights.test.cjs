@@ -1,0 +1,33 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('valley light budget stays fixed across teleports, parent visibility and flicker', async () => {
+    const { Scene, Group, PointLight, Vector3 } = await import('three');
+    const { ValleyLightPool } = await import('../public/js/world/valley-light-pool.js');
+    const scene = new Scene(), pavilion = new Group();
+    const lamp = new PointLight(0xff4422, 2, 8, 1.7);
+    const beacon = new PointLight(0x22ccff, 1, 7, 2);
+    pavilion.position.x = 72;
+    lamp.position.set(1, 2, 0);
+    pavilion.add(lamp);
+    scene.add(pavilion, beacon);
+    const pool = new ValleyLightPool(scene, 1);
+    const player = new Vector3();
+    pool.update(player);
+    const [slot] = pool.slots;
+    assert.equal(slot.color.getHex(), 0x22ccff);
+    assert.equal(lamp.layers.isEnabled(0), false);
+    player.x = 74;
+    pool.update(player);
+    assert.equal(slot.color.getHex(), 0xff4422);
+    assert.deepEqual(slot.position.toArray(), [73,2,0]);
+    assert.equal(slot.distance, 8);
+    assert.equal(slot.decay, 1.7);
+    lamp.intensity = .37;
+    pool.update(player);
+    assert.equal(slot.intensity, .37);
+    pavilion.visible = false;
+    pool.update(player);
+    assert.equal(slot.intensity, 0);
+    assert.equal(pool.slots.length, 1);
+});

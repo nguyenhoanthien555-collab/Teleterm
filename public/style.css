@@ -8009,6 +8009,39 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
     display: none !important;
 }
 
+body.vn-active :is(#mobile-rpg-actions, #virtual-joystick-zone, #world-interact-prompt,
+    #player-inventory-hotbar, #hotbar-item-title-banner, #world-overhead-badges-container,
+    .remote-player-nameplate, #btn-floating-chat-open, .genshin-quest-tracker, .tod-quest-toast) {
+    display: none !important;
+}
+
+#vn-dialogue-overlay .vn-card-wrap {
+    max-height: calc(100dvh - 144px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+#vn-dialogue-overlay .vn-content-panel {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#vn-dialogue-overlay .vn-name-group { flex-wrap: wrap; gap: 4px 10px; }
+#vn-dialogue-overlay .vn-step-counter { white-space: nowrap; }
+
+@media (pointer: coarse), (max-height: 520px), (max-width: 640px) {
+    #vn-dialogue-overlay { bottom: max(12px, env(safe-area-inset-bottom)); }
+    #vn-dialogue-overlay .vn-card-wrap { max-height: calc(100dvh - 76px - env(safe-area-inset-bottom)); }
+    #vn-dialogue-overlay .vn-content-panel { padding: 8px 12px 12px; }
+    #vn-dialogue-overlay .vn-btn-close { min-width: 44px; min-height: 44px; }
+    #vn-dialogue-overlay .vn-choice-btn { min-height: 44px; }
+    #vn-dialogue-overlay .vn-role-pill { font-family: inherit; }
+}
+
+@media (max-width: 540px) {
+    #vn-dialogue-overlay .vn-portrait-panel { display: none; }
+}
+
 @keyframes vnFadeUp {
     from {
         opacity: 0;

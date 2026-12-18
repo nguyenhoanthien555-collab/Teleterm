@@ -923,6 +923,9 @@ class RealtimeGateway {
         // Compare one serialized state per player across all viewers. Each
         // viewer keeps its own baseline because visibility and backpressure differ.
         const states = new Map(snapshots.map(p => [p.id, JSON.stringify(p)]));
+        // Assemble only from JSON.stringify output. Each avatar is encoded once
+        // per tick, even when every viewer is within range of every other.
+        const prefix = `{"type":"world_snapshot","timestamp":${timestamp},"players":[`;
         for (const [userId, player] of roomManager.players) {
             const ws = player.ws;
             if (!ws || ws.readyState !== WebSocket.OPEN) continue;
@@ -932,7 +935,8 @@ class RealtimeGateway {
             }
             const nearby = roomManager.getNearbyPlayers(userId, snapshots);
             if (!ws.deltaSnapshots) {
-                this.sendToClient(ws, { type: 'world_snapshot', timestamp, players: nearby });
+                const encoded = nearby.map(p => states.get(p.id));
+                this.sendEncoded(ws, prefix + encoded.join(',') + ']}');
                 continue;
             }
             const full = timestamp >= ws.fullSnapshotAt;
@@ -941,12 +945,12 @@ class RealtimeGateway {
             for (const p of nearby) {
                 const state = states.get(p.id);
                 visible.set(p.id, state);
-                if (full || ws.visibleStates.get(p.id) !== state) players.push(p);
+                if (full || ws.visibleStates.get(p.id) !== state) players.push(state);
             }
             const removed = [];
             for (const id of ws.visibleStates.keys()) if (!visible.has(id)) removed.push(id);
             if (!full && !players.length && !removed.length) continue;
-            this.sendToClient(ws, { type: 'world_snapshot', timestamp, full, players, removed });
+            this.sendEncoded(ws, prefix + players.join(',') + `],"full":${full},"removed":${JSON.stringify(removed)}}`);
             ws.visibleStates = visible;
             if (full) ws.fullSnapshotAt = timestamp + 1000;
         }
@@ -1063,7 +1067,14 @@ class RealtimeGateway {
     sendToClient(ws, data) {
         if (ws && ws.readyState === WebSocket.OPEN) {
             try {
-                const str = JSON.stringify(data);
+                this.sendEncoded(ws, JSON.stringify(data));
+            } catch (e) {}
+        }
+    }
+
+    sendEncoded(ws, str) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            try {
                 this.telemetry.packetsOut += 1;
                 this.telemetry.bytesOut += str.length;
                 ws.send(str);

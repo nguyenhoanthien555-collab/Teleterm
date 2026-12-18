@@ -210,6 +210,24 @@ test('clink pairs two nearby drink holders once, including onsen tea', t => {
     assert.equal(b.take('clink_drinks_event').length, 0);
 });
 
+test('shared snapshot encoding preserves escaped names, viewers and telemetry', t => {
+    const legacy = joinViewer(t, 'wire_a', { x: 1, z: 2 }, false);
+    const delta = joinViewer(t, 'wire_b', { x: 1, z: 3 });
+    const name = '月 "quoted" ]},\n\\';
+    roomManager.getPlayer('wire_a').displayName = name;
+    roomManager.getPlayer('wire_b').displayName = name;
+    const before = { ...gateway.telemetry };
+    gateway.broadcastWorldSnapshots();
+    const [a] = legacy.take('world_snapshot');
+    const [b] = delta.take('world_snapshot');
+    assert.equal(a.full, undefined);
+    assert.equal(b.full, true);
+    assert.deepEqual(a.players.map(p => [p.id, p.username]), [['wire_b', name]]);
+    assert.deepEqual(b.players.map(p => [p.id, p.username]), [['wire_a', name]]);
+    assert.equal(gateway.telemetry.packetsOut - before.packetsOut, 2);
+    assert.equal(gateway.telemetry.bytesOut - before.bytesOut, JSON.stringify(a).length + JSON.stringify(b).length);
+});
+
 test('limits avatar updates by range, ignores retired pets and respects slow readers', t => {
     const a = joinViewer(t, 'range_a', { x: 83, y: 0, z: 111 });
     assert.deepEqual(roomManager.getPlayer('range_a').position, { x: 65, y: 0, z: 101 });
