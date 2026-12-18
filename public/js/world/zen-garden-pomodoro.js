@@ -57,11 +57,11 @@ export class ZenGardenPomodoroSystem {
         const group = new THREE.Group();
         group.position.set(MAPLE_PONDSIDE.bowl.x, this.center.y, MAPLE_PONDSIDE.bowl.z);
 
-        // 1. Dark Cedar Meditation Table / Altar
-        const tableGeo = new THREE.BoxGeometry(1.6, 0.72, 0.9);
-        const tableMat = new THREE.MeshStandardMaterial({ color: 0x271911, roughness: 0.82 });
+        // Weathered granite altar, with the bowl plane fixed at 0.55 m.
+        const tableGeo = new THREE.BoxGeometry(1.6, 0.14, 0.9);
+        const tableMat = new THREE.MeshStandardMaterial({ color: 0x888b7c, roughness: 0.92 });
         const table = new THREE.Mesh(tableGeo, tableMat);
-        table.position.y = 0.19;
+        table.position.y = 0.48;
         table.castShadow = true;
         table.receiveShadow = true;
         group.add(table);
@@ -93,10 +93,10 @@ export class ZenGardenPomodoroSystem {
 
         // Wooden Mallet resting beside bowl
         const malletGeo = new THREE.CylinderGeometry(0.016, 0.02, 0.26, 8);
-        malletGeo.rotateZ(Math.PI / 3);
+        malletGeo.rotateZ(Math.PI / 2);
         const malletMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 });
         const mallet = new THREE.Mesh(malletGeo, malletMat);
-        mallet.position.set(0.35, 0.57, 0.15);
+        mallet.position.set(0.46, 0.57, 0.15);
         group.add(mallet);
 
         // Subtle incense smoke / particle glow anchor

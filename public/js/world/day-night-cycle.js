@@ -90,10 +90,10 @@ export class DayNightCycleSystem {
                 skyTop: new THREE.Color(0x050814),
                 skyHorizon: new THREE.Color(0x0d1b2a),
                 sunColor: new THREE.Color(0x80d8ff), // Soft moon cyan
-                ambientColor: new THREE.Color(0x1e1b4b), // Argon spec: Deep indigo
-                groundColor: new THREE.Color(0x0f172a),  // Argon spec: Muted navy
-                lightIntensity: 0.45,
-                ambientIntensity: 0.35,
+                ambientColor: new THREE.Color(0xa9bcf4),
+                groundColor: new THREE.Color(0x806e89),
+                lightIntensity: 0.52,
+                ambientIntensity: 0.58,
                 glow: 1.0
             }
         };

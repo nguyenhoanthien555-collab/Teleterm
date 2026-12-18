@@ -23,7 +23,7 @@ import * as THREE from '/vendor/three/build/three.module.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { WorldComposition } from './world/world-composition.js?v=46';
-import { isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
+import { HUB_DECK, HUB_PERGOLA, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
 import { WorldCollisionSystem } from './world/world-collision-system.js?v=39';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
 import { OverheadUiSystem } from './ui/overhead-ui-system.js?v=36';
@@ -245,7 +245,7 @@ export class OpenWorld3D {
 
         this.camera = new THREE.PerspectiveCamera(this.cameraFov, width / height, 0.1, 850);
 
-        const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768;
+        const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768 || window.matchMedia('(pointer: coarse)').matches;
         this.isMobileDevice = isMobileDevice;
 
         // Load Initial Graphics Quality Settings from LocalStorage or Defaults
@@ -319,6 +319,18 @@ export class OpenWorld3D {
         this.worldComposition.toriiWarp.group.traverse(obj => {
             if (obj.isMesh && !obj.material.transparent) this.cameraObstacles.push(obj);
         });
+        this.cameraPosts = [];
+        for (const { destination: { pos, rotY = 0 }, groundY } of this.worldComposition.toriiWarp.shrines) {
+            for (const side of [-1.8, 1.8]) {
+                this.cameraPosts.push({ x: pos.x + side * Math.cos(rotY), z: pos.z - side * Math.sin(rotY),
+                    top: groundY + 4.2, radius: .72 });
+            }
+        }
+        for (const x of [HUB_PERGOLA.left, HUB_PERGOLA.right]) {
+            for (const z of [HUB_PERGOLA.front, HUB_PERGOLA.back]) {
+                this.cameraPosts.push({ x: HUB_DECK.x + x, z: HUB_DECK.z + z, top: HUB_DECK.surfaceY + 2.95, radius: .52 });
+            }
+        }
         const maple = this.worldComposition.mapleForest;
         this.mapleCameraObstacles = [maple.trunkMesh, maple.tier1Mesh, maple.tier2Mesh, maple.tier3Mesh, maple.tier4Mesh].filter(Boolean);
         const pine = this.worldComposition.pineForest;
@@ -1018,6 +1030,13 @@ export class OpenWorld3D {
             } catch (e) {
                 console.warn('[OpenWorld3D] NPC clone fallback:', e);
             }
+
+            // A soft contact patch keeps distant NPCs grounded between shadow updates.
+            const contact = this.playerContactShadow.clone();
+            contact.material = contact.material.clone();
+            contact.material.opacity = .68;
+            contact.position.set(0, .032, 0);
+            npcGroup.add(contact);
 
             // Register with Autonomous NPC Life System
             if (npcRetargeter && this.npcLifeSystem) {
@@ -2040,7 +2059,7 @@ export class OpenWorld3D {
                     sl.castShadow = true;
                     sl.shadow.mapSize.width = size;
                     sl.shadow.mapSize.height = size;
-                    const d = size <= 512 ? 22 : 30;
+                    const d = size <= 512 ? 18 : 23;
                     sl.shadow.camera.near = 1.0;
                     sl.shadow.camera.far = 95;
                     sl.shadow.camera.left = -d;
@@ -3536,6 +3555,17 @@ export class OpenWorld3D {
         } else if (focus.x < -8 && focus.x > -45 && focus.z < -9 && focus.z > -51) {
             clearance = this.worldComposition.bambooForest.cameraClearance(focus, direction, clearance);
         }
+        // A centre ray misses posts beside the lens. Leave a margin for the near plane.
+        const horizontal = direction.x ** 2 + direction.z ** 2;
+        if (!this.kumorin?.active && horizontal > .01) {
+            for (const post of this.cameraPosts) {
+                const dx = post.x - focus.x, dz = post.z - focus.z;
+                const t = (dx * direction.x + dz * direction.z) / horizontal;
+                if (t < 1.5 || t > clearance + post.radius || focus.y + direction.y * t > post.top + .25) continue;
+                const gap = post.radius ** 2 - (dx - direction.x * t) ** 2 - (dz - direction.z * t) ** 2;
+                if (gap > 0) clearance = Math.min(clearance, t - Math.sqrt(gap / horizontal));
+            }
+        }
         for (let distance = 0.5; distance < clearance; distance += 0.5) {
             const ground = this.getTerrainHeight(focus.x + direction.x * distance, focus.z + direction.z * distance);
             if (focus.y + direction.y * distance < ground + 0.22) {
@@ -3890,7 +3920,7 @@ export class OpenWorld3D {
         if (this.postProcessing) {
             this.postProcessing.onResize(width, height);
         }
-        const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768;
+        const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768 || window.matchMedia('(pointer: coarse)').matches;
         this.isMobileDevice = isMobileDevice;
     }
 

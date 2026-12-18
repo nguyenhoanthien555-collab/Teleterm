@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { RICE_CANAL, riverCenterZ, ZEN_POND, ONSEN_POOL } from './landmark-layout.js';
+import { buildTrailGardens } from './trail-gardens.js';
+import { RICE_CANAL, riverCenterZ, ZEN_POND, ONSEN_POOL, MAPLE_PONDSIDE } from './landmark-layout.js';
 
 const cedar = 0x53362e, oak = 0x98613c, straw = 0xd9ac61, ink = 0x273541;
 const paper = 0xffdda1, vermilion = 0xc24a30, indigo = 0x285976, stone = 0x616761;
@@ -78,6 +79,17 @@ function harbourHouse({box, drum, solid, ground}, x, z, width, dye, height) {
             for (let i=-1; i<=1; i++) box(cedar,panel,y+1.2+i*.49,front+sign*.07,width*.26,.055,.06);
         }
     }
+    // Road-facing fish market awning, with a split dyed curtain and a white crest.
+    const north = z - 2.15;
+    box(ink,x,y+2.28,north-.28,width+.25,.11,1.08,-.19);
+    const panels = dye === indigo ? 7 : 5;
+    for (let i = 0; i < panels; i++) {
+        const dx = (i - (panels - 1) / 2) * .4;
+        box(dye,x+dx,y+1.89,north-.65,.38,.58,.045);
+        box(paper,x+dx,y+1.68,north-.68,.38,.032,.016);
+    }
+    drum(paper,x,y+1.93,north-.68,.133,.02,.133,Math.PI/2);
+    drum(dye,x,y+1.93,north-.695,.08,.02,.08,Math.PI/2);
     box(0x596674,x,y+height+1.11,z,width+1.28,.21,.25);
     box(ink,x,y+2.27,z+2.43,width+.25,.1,1.08,.19);
     box(0x302524,x,y+1,z+2.12,1.64,2,.1);
@@ -129,13 +141,28 @@ function offshore({box,drum,cone,rock,finish}) {
     cone(vermilion,x,23.77,z,2.36,1.75,2.36);
     drum(ink,x,24.9,z,.08,1.6,.08);
     for(const [px,pz,tint] of [[-5,103,indigo],[23,113,vermilion],[-15,89,0x286759]]) {
-        box(tint,px,-.11,pz,5.6,.78,1.8);
-        for (const d of sides) box(tint,px+d*2.99,.01,pz,1.56,.76,1.77,0,0,d*.29);
-        box(paper,px,.35,pz,5.79,.16,1.93);
+        // Fishing cutters with a raised, tapered bow and a contrasting rub rail.
+        box(tint,px,-.22,pz,5.6,1.12,1.8);
+        box(paper,px,.35,pz,5.62,.12,1.93);
+        for (let i=0;i<5;i++) {
+            const r=1-i*.18;
+            box(tint,px-2.95-i*.29,-.2+i*.065,pz,.32,1.14,1.8*r);
+            box(paper,px-2.95-i*.29,.41+i*.065,pz,.32,.09,1.93*r);
+        }
+        for (const side of sides) {
+            box(ink,px,.17,pz+side*.91,5.6,.085,.07);
+            for (let j=0;j<4;j++) box(paper,px-.22+j*.62,1.09,pz+side*.83,.06,.57,.05);
+            box(ink,px+.71,1.09,pz+side*.78,1.9,.48,.08);
+            box(oak,px-1.95,.62,pz+side*.63,.045,.46,.045);
+        }
+        box(oak,px-1.95,.85,pz,.045,.045,1.31);
         box(0xe2e0cf,px+.71,.94,pz,2.21,1.11,1.55);
-        box(ink,px+.71,1.09,pz-.78,1.9,.48,.08);
         box(tint,px+.71,1.6,pz,2.5,.19,1.87);
+        drum(ink,px+1.48,1.91,pz,.12,.61,.12);
+        drum(straw,px+1.48,2.22,pz,.145,.095,.145);
         drum(oak,px-.85,2,pz,.054,3.56,.054);
+        box(ink,px-.85,2.9,pz,1.17,.064,.072);
+        box(cedar,px-2.31,2,pz,.035,3.98,.035,0,0,-.82);
         box(vermilion,px-.46,3.44,pz,.77,.38,.04);
         for(const side of sides) rock(ink,px+side*1.88,.19,pz-.98,.23,.31,.18);
     }
@@ -201,7 +228,7 @@ function bank({ground,rock,drum,cone,box,solid,finish}) {
     finish();
 }
 
-function bath({ground,box,solid,finish}) {
+function bath({ground,box,drum,rock,cone,solid,finish}) {
     const {x,z}=ONSEN_POOL;
     // Screen the north and west sides only, leaving both exits clear.
     for(const axis of [0,1]) {
@@ -212,17 +239,74 @@ function bath({ground,box,solid,finish}) {
         for(let i=0;i<64;i++) {
             const offset=width*((i+.5)/64-.5);
             const dx=px+(axis?0:offset), dz=pz+(axis?offset:0);
-            const foot=ground(dx,dz)-.2;
+            const foot=Math.min(y,ground(dx,dz))-.35;
             const h=Math.max(.2,y+2.02-foot);
             box(i%3?0xa07848:0xc39a64,dx,foot+h/2,dz,axis?.08:width/65,h,axis?width/65:.08);
         }
         for(const h of [.26,1.36,2.04]) box(cedar,px,y+h,pz,axis?.16:width+.16,.11,axis?width+.16:.16);
+        for(let i=0;i<=4;i++) {
+            const off=width*(i/4-.5);
+            const u=px+(axis?0:off), v=pz+(axis?off:0);
+            const foot=Math.min(y,ground(u,v))-.36;
+            box(cedar,u,(foot+y+2.19)/2,v,.19,y+2.19-foot,.19);
+            box(ink,u,y+2.2,v,.23,.09,.23);
+        }
+        // Offset rows of cryptomeria shelter the bath without closing either approach.
+        for(let i=0;i<9;i++) {
+            const off=width*(i/8-.5), back=1.18+(i%2)*1.62;
+            const u=px+(axis?-back:off), v=pz+(axis?off:-back);
+            const base=ground(u,v), h=4.75+1.39*Math.cos(i*4+axis);
+            solid(u,v,.31,.31);
+            drum(cedar,u,base+h*.31-.2,v,.17,h*.62+.5,.17);
+            for(let tier=0;tier<3;tier++) {
+                const radius=1.46-tier*.34;
+                cone([0x1d4137,0x295543,0x3b6950][tier],u,base+h*(.51+tier*.156),v,radius,h*.49,radius,0,i);
+            }
+        }
+        for(let i=0;i<29;i++) {
+            const off=width*((i+.5)/29-.5), inset=.38+.18*Math.cos(i*2);
+            const u=px+(axis?inset:off), v=pz+(axis?off:inset), base=ground(u,v);
+            rock(i%2?0x57654d:0x394a40,u,base,v,.38,.31,.39,0,i);
+            for(let j=0;j<4;j++) {
+                const a=j*1.57+i;
+                cone(j%2?0x7c994e:0x4f763e,u+.11*Math.cos(a),base+.33,v-.11*Math.sin(a),.11,.57,.036,0,a,-.74);
+            }
+        }
     }
     finish();
 }
 
 function koiGarden({ground,rock,cone,box,drum,solid,finish}) {
     const {x,z}=ZEN_POND;
+    const altar=MAPLE_PONDSIDE.bowl;
+    const base=ground(altar.x,altar.z);
+    box(0x60685f,altar.x,base+.06,altar.z,1.37,.70,.71);
+    box(0x747969,altar.x,base+.06,altar.z,1.54,.19,.85);
+    box(0x455045,altar.x,base+.375,altar.z,1.48,.085,.8);
+    for(const s of sides) {
+        for(let i=0;i<7;i++) {
+            const u=altar.x+s*(.74+.12*Math.sin(i*2)), v=altar.z+(i-3)*.14;
+            const y=ground(u,v);
+            rock(stone,u,y-.035,v,.22,.22,.17,0,i);
+            rock(i%2?0x657f39:0x486544,u,y+.112,v,.21,.11,.153,0,i);
+        }
+        box(0x475046,altar.x,base+.41,altar.z+s*.45,1.5,.06,.04);
+    }
+    // The existing kyusu and cup sit on the .76m timber table at the picnic stop.
+    const tx=42, tz=-32, top=ground(tx,tz)+.76;
+    box(0x9f2f20,tx,top+.01,tz,.84,.02,.52);
+    for(const s of sides) {
+        box(0x54211c,tx,top+.028,tz+s*.26,.87,.045,.027);
+        box(0x54211c,tx+s*.42,top+.028,tz,.027,.045,.52);
+        drum(0xece0b8,tx+s*.292,top+.065,tz-.08,.055,.09,.055);
+        drum(0x65814b,tx+s*.292,top+.111,tz-.08,.046,.004,.046);
+        drum(0x385453,tx+s*.286,top+.017,tz+.435,.158,.035,.158);
+        for(let j=-1;j<=1;j++) rock([0xd0a6a1,0xffe1b3,0x9ab26a][j+1],tx+s*.286+j*.08,top+.069,tz+.435,.046,.046,.046);
+        box(straw,tx+s*.286,top+.06,tz+.342,.295,.009,.009);
+    }
+    drum(ink,tx+.08,top+.129,tz-.05,.085,.029,.085);
+    drum(straw,tx+.08,top+.154,tz-.05,.025,.028,.025);
+    drum(ink,tx+.16,top+.091,tz-.05,.027,.119,.027,0,0,-.84);
     // Low stone lanterns on the east bank preserve the overlook sight line.
     for (const dz of [-2,2]) {
         const px=x+5.76, pz=z+dz, y=ground(px,pz);
@@ -279,6 +363,7 @@ export function buildValleyRenewal(scene, terrain) {
     bank(region('ReedBanks'));
     bath(region('OnsenScreens'));
     koiGarden(region('KoiGarden'));
+    buildTrailGardens(region);
     understory(region('CedarFerns'),-22,-49);
     understory(region('BambooFerns'),-24,-18);
     for (const shape of Object.values(palette)) shape.dispose();

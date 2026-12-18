@@ -358,6 +358,11 @@ export const NPC_SCHEDULES = {
 export class NpcLifeAgent {
     constructor(npcGroup, retargeter, scheduleDef, terrainSystem, interactionManager, overheadUi = null) {
         this.group = npcGroup;
+        this.shadowParts = [];
+        npcGroup.traverse?.(part => {
+            if (part.isMesh && part.castShadow) this.shadowParts.push(part);
+        });
+        this.nearShadow = true;
         this.retargeter = retargeter;
         this.animationTravel = 0;
         this.sampleFloor = (x, z) => this.terrain.getTerrainHeight(x, z);
@@ -517,6 +522,18 @@ export class NpcLifeAgent {
             dist = Math.hypot(this.group.position.x - pPos.x, this.group.position.z - pPos.z);
         }
 
+        const nearShadow = dist < (this.nearShadow ? 9 : 7);
+        if (nearShadow !== this.nearShadow) {
+            for (const part of this.shadowParts) part.castShadow = nearShadow;
+            this.nearShadow = nearShadow;
+        }
+        // Keep the schedule and seat reservations live beyond nameplate range.
+        // Use the camera so the telescope and free photo camera retain distant subjects.
+        const camera = window.openWorld3D?.camera;
+        if (camera?.position && this.group.position.distanceToSquared) {
+            const radius = (this.group.visible ? 49 : 44) * Math.max(1, 60 / (camera.fov || 60));
+            this.group.visible = this.group.position.distanceToSquared(camera.position) < radius * radius;
+        }
         if (this.currentLod === undefined) this.currentLod = 0;
 
         // Dual-threshold Hysteresis state machine to prevent boundary chatter/thrashing

@@ -19,10 +19,14 @@ test('village foundations reach the low corner of each hill and share the lighti
     assert.equal(cottages.length, COTTAGES.length);
     assert.equal(scene.children.length, cottages.length + 1);
     const walk = scene.getObjectByName('HanamiLanternWalk');
-    assert.equal(walk.children.length, 2);
+    assert.equal(walk.children.length, 3);
     assert.ok(walk.children.every(mesh => mesh.isInstancedMesh));
-    assert.equal(walk.children[1].material, paper);
-    assert.equal(walk.children[1].count, 21);
+    const [, red, ivory] = walk.children;
+    assert.equal(ivory.material, paper);
+    assert.equal(red.count + ivory.count, 21);
+    assert.notEqual(red.material.emissive.getHex(), ivory.material.emissive.getHex());
+    paper.emissiveIntensity = 0.38;
+    assert.equal(red.material.emissiveIntensity, paper.emissiveIntensity);
     scene.updateMatrixWorld(true);
     for (const [i, group] of cottages.entries()) {
         const [frame, lights] = group.children;

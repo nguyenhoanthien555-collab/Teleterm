@@ -49,7 +49,7 @@ export function riceBermHeight(x, z) {
     return top;
 }
 
-export const PIER = { x: 10.5, start: 76, length: 24, width: 3.4, headWidth: 5.9, headLength: 4, top: 0.20, benchOffsetX: -1.55 };
+export const PIER = { x: 10.5, rampStart: 74.5, start: 76, length: 24, width: 3.4, headWidth: 5.9, headLength: 4, top: 0.20, benchOffsetX: -1.55 };
 export const VILLAGE_BOARD = { x: 1.2, z: -23.5 };
 export const SUMMIT = { x: 0, z: -66.8 };
 export const CEDAR_WOODS = { x: -25, z: -47 };
@@ -78,13 +78,20 @@ export const ALPINE_CRAGS = [
 
 export function pierHalfWidth(z) {
     const end = PIER.start + PIER.length;
-    if (z < PIER.start || z > end) return 0;
+    if (z < PIER.rampStart || z > end) return 0;
     return (z >= end - PIER.headLength ? PIER.headWidth : PIER.width) / 2;
 }
 
 export function isOnPier(x, z) {
     const halfWidth = pierHalfWidth(z);
     return halfWidth > 0 && Math.abs(x - PIER.x) <= halfWidth;
+}
+
+export function pierFloor(terrain, z) {
+    if (z >= PIER.start) return PIER.top;
+    const toe = (terrain?.getTerrainHeight(PIER.x, PIER.rampStart) ?? 0) + 0.022;
+    const progress = Math.max(0, (z - PIER.rampStart) / (PIER.start - PIER.rampStart));
+    return toe + (PIER.top - toe) * progress;
 }
 
 export function isOnFootbridge(x, z, bridge) {

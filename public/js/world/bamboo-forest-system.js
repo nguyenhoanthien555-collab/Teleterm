@@ -220,6 +220,8 @@ export class BambooForestSystem {
         const isProtected = (x, z, clearance) => {
             // Keep the stone gate in view from both the Onsen and tea house paths.
             if (Math.abs(x + 31.5) < 2.8 + clearance && Math.abs(z + 24) < 5 + clearance) return true;
+            if (x > ONSEN_POOL.x - clearance && x < -28.15 + clearance &&
+                Math.abs(z + 33.5) < 1.45 + clearance) return true;
             if (Math.abs(x - TEA_PAVILION.x) < roofHalfWidth + clearance &&
                 Math.abs(z - TEA_PAVILION.z) < roofHalfWidth + clearance) return true;
             if (Math.hypot((x - ONSEN_POOL.x) / (ONSEN_POOL.radiusX + clearance),

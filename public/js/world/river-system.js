@@ -192,14 +192,22 @@ export class RiverSystem {
         });
 
         // Carved Stone Bridge Abutments (Foundations on North and South road approaches)
-        [-spanLength / 2, spanLength / 2].forEach(az => {
-            const abutmentH = 1.6;
-            const abutment = new THREE.Mesh(new THREE.BoxGeometry(bridgeWidth + 0.5, abutmentH, 1.2), stoneMat);
-            abutment.position.set(0, RIVER_BRIDGE.baseY - 0.01 - abutmentH / 2, az);
-            abutment.castShadow = true;
-            abutment.receiveShadow = true;
-            bridge.add(abutment);
-        });
+        const sillWidth = (bridgeWidth + .5) / 7;
+        const masonry = new THREE.InstancedMesh(new THREE.BoxGeometry(sillWidth - .009, .392, 1.2), stoneMat, 56);
+        const block = new THREE.Matrix4();
+        let index = 0;
+        for (const az of [-spanLength / 2, spanLength / 2]) {
+            for (let row = 0; row < 4; row++) {
+                for (let col = -3; col <= 3; col++) {
+                    block.makeTranslation(col * sillWidth, RIVER_BRIDGE.baseY - .206 - row * .4, az);
+                    masonry.setMatrixAt(index, block);
+                    masonry.setColorAt(index, tint.setScalar(.83 + .2 * Math.cos(col * 4 + row)));
+                    index++;
+                }
+            }
+        }
+        masonry.castShadow = masonry.receiveShadow = true;
+        bridge.add(masonry);
 
         batchFurniture(bridge);
         group.add(bridge);

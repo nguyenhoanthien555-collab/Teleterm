@@ -1,3 +1,4 @@
+import { isOnHubDeck } from './hub-layout.js';
 import { dressBank } from './shoreline.js';
 import * as THREE from 'three';
 import { MAPLE_BRIDGE, getMapleBridgeFloor, isInKoiClearing, mapleStreamX, obstructsOverlook } from './landmark-layout.js';
@@ -135,40 +136,45 @@ export class MapleForestSystem {
         const flare = new THREE.CylinderGeometry(0.24, 0.44, 0.48, 8);
         flare.translate(0, 0.24, 0);
 
-        const b1 = new THREE.CylinderGeometry(0.08, 0.13, 1.8, 6);
-        b1.rotateZ(0.65);
-        b1.rotateY(0.4);
-        b1.translate(-0.55, 2.0, 0.15);
-
-        const b2 = new THREE.CylinderGeometry(0.08, 0.13, 1.9, 6);
-        b2.rotateZ(-0.62);
-        b2.rotateY(-0.5);
-        b2.translate(0.60, 2.2, -0.20);
-
-        const b3 = new THREE.CylinderGeometry(0.07, 0.12, 1.7, 6);
-        b3.rotateX(-0.35);
-        b3.rotateZ(0.2);
-        b3.translate(0.08, 2.9, 0.28);
+        // Model each branch between the trunk and its crown centre.
+        const bough = (y, x, top, z) => {
+            const axis = new THREE.Vector3(x, top - y, z);
+            const branch = new THREE.CylinderGeometry(.075, .13, axis.length(), 6);
+            branch.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, 1, 0), axis.normalize()));
+            return branch.translate(x / 2, (y + top) / 2, z / 2);
+        };
+        const b1 = bough(1.32, -1.1, 2.75, .30);
+        const b2 = bough(1.46, 1.2, 2.95, -.35);
+        const b3 = bough(2.06, .15, 3.65, .45);
 
         const trunkGeo = mergeGeos([baseTrunk, flare, b1, b2, b3]);
 
         // Helper: Organic Momiji ruffled fan foliage pad with serrated leaf perimeter
         const createMomijiFanGeo = (rx, ry, rz) => {
             const geo = new THREE.DodecahedronGeometry(1.0, 1);
-            geo.scale(rx, ry * 1.38, rz);
+            geo.scale(rx, ry * 1.56, rz);
             const pos = geo.attributes.position;
+            const tint = new Float32Array(pos.count * 3);
             for (let i = 0; i < pos.count; i++) {
                 const vx = pos.getX(i);
                 const vy = pos.getY(i);
                 const vz = pos.getZ(i);
                 const angle = Math.atan2(vz, vx);
                 const noise = 1.0 + Math.sin(angle * 7.0) * 0.12 + Math.cos(vy * 6.0) * 0.08;
-                pos.setXYZ(i, vx * noise, vy * (0.92 + Math.sin(vx * 4.0) * 0.08), vz * noise);
+                const lobe = Math.sin(vx * 3.6 + rz) * Math.cos(vz * 4.1);
+                const height = vy * (0.94 + lobe * 0.19) + ry * lobe * 0.34;
+                pos.setXYZ(i, vx * noise, height, vz * noise);
+                // Bake warm sunlit tips and wine-red shadow into the shared canopy.
+                const light = THREE.MathUtils.clamp(.81 + .31 * height / ry + .11 * lobe, .43, 1.3);
+                tint.set([light * 1.09, light * light, light * .88], i * 3);
             }
+            geo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
             geo.computeVertexNormals();
             return geo;
         };
 
+        for (const mat of [redMat, amberMat, goldMat, wineMat]) mat.vertexColors = true;
         const tier1Geo = createMomijiFanGeo(2.5, 0.55, 2.2);
         const tier2Geo = createMomijiFanGeo(2.2, 0.50, 1.9);
         const tier3Geo = createMomijiFanGeo(1.9, 0.46, 1.7);
@@ -235,6 +241,7 @@ export class MapleForestSystem {
             const scale = 0.85 + rnd() * 0.35;
             const rotY = rnd() * Math.PI * 2;
             const tilt = (rnd() - 0.5) * 0.16;
+            if (isOnHubDeck(mx, mz, scale * 3.45)) continue;
             const my = this.terrain.getTerrainHeight(mx, mz);
 
             // Sculpted Multi-Branch Trunk

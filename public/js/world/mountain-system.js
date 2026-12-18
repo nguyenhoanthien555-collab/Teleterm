@@ -1,4 +1,5 @@
 import { ALPINE_CRAGS } from './landmark-layout.js';
+import { buildNorthernTrail } from './northern-trail.js';
 import * as THREE from 'three';
 
 /**
@@ -292,6 +293,7 @@ export class MountainSystem {
         // 2. Physical 3D Midground Alpine Crags & Rock Massifs (Argon Phase 3 Spec)
         if (this.terrain) {
             this.buildMidgroundAlpineCrags();
+            buildNorthernTrail(this.scene, this.terrain);
         }
     }
 

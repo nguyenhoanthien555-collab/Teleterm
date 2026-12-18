@@ -49,7 +49,7 @@ export class PathSystem {
             new THREE.Vector3(4.1, 0, 35.01),// River Bridge South Abutment
             new THREE.Vector3(5.5, 0, 45),   // Approaching coastal dunes
             new THREE.Vector3(7.5, 0, 60),   // Dry sand path
-            new THREE.Vector3(10.5, 0, 76)   // Pier dock entrance
+            new THREE.Vector3(10.5, 0, 74.5)   // Pier dock entrance
         ];
 
         const mainCurvePoints = mainWaypoints.map(pt => {
@@ -75,8 +75,9 @@ export class PathSystem {
             new THREE.Vector3(14.5, 0, -21.5), // Curves north of Hub deck into hillside Cherry Grove
             new THREE.Vector3(22.0, 0, -23.5),
             new THREE.Vector3(27.5, 0, -26.0),
+            new THREE.Vector3(MAPLE_TRAIL[1].x, 0, MAPLE_TRAIL[1].z),
             new THREE.Vector3(31.5, 0, -35.0), // High ridge
-            new THREE.Vector3(32.6, 0, -43.8)  // Smooth approach ending at viewing pad perimeter
+            new THREE.Vector3(32.8, 0, ALPINE_OVERLOOK.gravelPad.z + 1.76)  // Smooth approach ending at viewing pad perimeter
         ];
 
         const hillCurvePoints = hillWaypoints.map(pt => {
@@ -111,7 +112,7 @@ export class PathSystem {
         this.branchCurves.push(bambooCurve);
 
         // 4. Maple Valley Branch follows the dry approach to the footbridge and picnic glade.
-        const mapleCurvePoints = MAPLE_TRAIL.map(({ x, z }) => {
+        const mapleCurvePoints = MAPLE_TRAIL.slice(1).map(({ x, z }) => {
             const y = this.terrainSystem.getTerrainHeight(x, z) + 0.045;
             return new THREE.Vector3(x, y, z);
         });
@@ -192,11 +193,11 @@ export class PathSystem {
         pathGroup.add(bambooMesh);
 
         // Generate Ribbon Mesh for Maple Valley Branch
-        const mapleMesh = this.generateRibbonMesh(mapleCurve, 35, 1.8, pathMat);
+        const mapleMesh = this.generateRibbonMesh(mapleCurve, 35, 1.8, pathMat, true, 4.2);
         pathGroup.add(mapleMesh);
 
         // Generate Ribbon Mesh for Alpine Ascent Branch
-        const alpineMesh = this.generateRibbonMesh(alpineCurve, 50, 2.0, pathMat);
+        const alpineMesh = this.generateRibbonMesh(alpineCurve, 50, 2.0, pathMat, true);
         pathGroup.add(alpineMesh);
 
         const links = [
@@ -286,21 +287,25 @@ export class PathSystem {
         return padMesh;
     }
 
-    generateRibbonMesh(curve, segments, width, mat, roundEnd = false) {
+    generateRibbonMesh(curve, segments, width, mat, roundEnd = false, overlap = 1.35) {
         const length = curve.getLength();
-        const steps = Math.max(segments, Math.ceil(length / 0.4));
-        const slices = 6;
-        const positions = [], uvs = [], indices = [];
+        const slope = Math.abs(curve.getPoint(1).y - curve.getPoint(0).y) > 1;
+        const steps = Math.max(segments, Math.ceil(length / (slope ? 0.21 : 0.4)));
+        const slices = slope ? 10 : 6;
+        const positions = [], uvs = [], indices = [], colors = [];
         let prev;
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
+            // Fade out the green shoulder where another dirt road runs underneath.
+            const junction = curve === this.pathCurve ? 0 : 1 - THREE.MathUtils.smoothstep(t * length, overlap, overlap + 1.55);
             const pt = curve.getPointAt(t);
             const tangent = curve.getTangentAt(t);
             const lateral = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
             // Feather unpaved approaches into grass, retaining square joints at steps and bridges.
             const end = roundEnd ? Math.max(0, 1 - (1 - t) * length / width) : 0;
             const half = (width / 2 + 0.045 * Math.sin(pt.x * 3 + pt.z * 2.8))
-                * Math.sqrt(1 - .99 * end * end);
+                * Math.sqrt(1 - .99 * end * end)
+                * (overlap > 2 ? .04 + .96 * THREE.MathUtils.smoothstep(t * length, 0, 1.25) : 1);
             if (prev) {
                 const dx = pt.x - prev.x, dz = pt.z - prev.z;
                 const pad = half + 2;
@@ -316,8 +321,13 @@ export class PathSystem {
                 const offset = (1 - 2 * u) * half;
                 const x = pt.x + lateral.x * offset, z = pt.z + lateral.z * offset;
                 const b = positions.length / 3;
-                positions.push(x, this.terrainSystem.getTerrainHeight(x, z) + .022 - .035 * end ** 4, z);
-                uvs.push(u, length * t / 3.25);
+                positions.push(x, this.terrainSystem.getTerrainHeight(x, z) + .022 + .012 * junction - .035 * end ** 4, z);
+                if (curve === this.pathCurve) {
+                    const sand = THREE.MathUtils.smoothstep(z, 45, 70);
+                    const edge = Math.abs(2 * u - 1) ** 5;
+                    colors.push(1 + sand * (.32 + edge * 1.04), 1 + sand * (.39 + edge * .28), 1 + sand * (.52 + edge * .62));
+                }
+                uvs.push(.5 + (u - .5) * (1 - .5 * junction), length * t / 3.25);
                 if (!i || !j) continue;
                 const a = b - slices - 2;
                 const cx = (x + positions[a * 3]) / 2, cz = (z + positions[a * 3 + 2]) / 2;
@@ -330,6 +340,11 @@ export class PathSystem {
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         geo.computeVertexNormals();
+        if (colors.length) {
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            mat = mat.clone();
+            mat.vertexColors = true;
+        }
         const mesh = new THREE.Mesh(geo, mat);
         mesh.receiveShadow = true;
         mesh.renderOrder = 2;

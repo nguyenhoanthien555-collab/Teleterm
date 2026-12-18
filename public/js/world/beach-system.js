@@ -1,6 +1,6 @@
 import { instances, dressBank } from './shoreline.js';
 import { buildParkBench } from './hub-furniture.js?v=5';
-import { PIER } from './landmark-layout.js';
+import { PIER, pierFloor } from './landmark-layout.js';
 import * as THREE from 'three';
 import { WaterTextureGenerator } from './water-texture-generator.js?v=37';
 import { createStylizedOceanMaterial } from './ocean-shader.js?v=40';
@@ -145,22 +145,35 @@ export class BeachSystem {
         });
 
         const pierWidth = PIER.width;
-        const plankCount = 36;
-        const segLen = (pierLength - PIER.headLength) / plankCount;
+        const plankCount = 56, headCount = 12, rampCount = 5;
         const placement = new THREE.Matrix4();
         const deck = new THREE.InstancedMesh(
-            new THREE.BoxGeometry(pierWidth, 0.08, segLen * 0.92), woodMat, plankCount
+            new THREE.BoxGeometry(1, 0.08, 1), woodMat, plankCount + headCount + rampCount
         );
+        deck.name = 'HarbourDeck';
         deck.receiveShadow = true;
+        deck.castShadow = true;
         const plankTint = new THREE.Color();
 
-        // Deck planks (top surface elevated to exactly y = 0.20m)
-        for (let i = 0; i < plankCount; i++) {
-            const z = (i - plankCount / 2 + 0.5) * segLen;
-            deck.setMatrixAt(i, placement.makeTranslation(0, PIER.top - 0.04, z - PIER.headLength / 2));
-            plankTint.setScalar(0.91 + 0.09 * Math.sin(i * 2.23));
-            deck.setColorAt(i, plankTint);
-        }
+        // Shear the ramp planks in Y so their edges meet the same surface as the feet.
+        let index = 0;
+        const layBoards = (from, to, width, count) => {
+            const span = (to - from) / count;
+            const floor = z => pierFloor(this.terrainSystem, z);
+            const slope = (floor(to) - floor(from)) / (to - from);
+            for (let i = 0; i < count; i++, index++) {
+                const z = from + (i + 0.5) * span;
+                placement.makeScale(width, 1, span - 0.008);
+                placement.elements[9] = slope * (span - 0.008);
+                placement.setPosition(0, floor(z) - 0.04, z - pier.position.z);
+                deck.setMatrixAt(index, placement);
+                deck.setColorAt(index, plankTint.setScalar(0.91 + 0.09 * Math.sin(index * 2.23)));
+            }
+        };
+        const head = startZ + pierLength - PIER.headLength;
+        layBoards(PIER.rampStart, startZ, pierWidth, rampCount);
+        layBoards(startZ, head, pierWidth, plankCount);
+        layBoards(head, startZ + pierLength, PIER.headWidth, headCount);
         deck.computeBoundingSphere();
         pier.add(deck);
 
@@ -179,18 +192,11 @@ export class BeachSystem {
         pilings.computeBoundingSphere();
         pier.add(pilings);
 
-        // Pier end terminal platform (wider tee at sea end, top surface y = 0.20m)
-        const teeMat = woodMat;
-        const tee = new THREE.Mesh(new THREE.BoxGeometry(PIER.headWidth, 0.08, PIER.headLength), teeMat);
-        tee.position.set(0, PIER.top - 0.04, (pierLength - PIER.headLength) / 2);
-        tee.castShadow = true;
-        pier.add(tee);
-
         // Seaside Resting Bench at tip of dock (Full wooden bench with backrest)
         const dockBenchMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.90 });
         const dockIronMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.7 });
         const benchGroup = new THREE.Group();
-        benchGroup.position.set(PIER.benchOffsetX, PIER.top, tee.position.z);
+        benchGroup.position.set(PIER.benchOffsetX, PIER.top, (pierLength - PIER.headLength) / 2);
 
         buildParkBench(benchGroup, { oak: dockBenchMat, frame: dockIronMat });
         pier.add(benchGroup);
@@ -214,6 +220,18 @@ export class BeachSystem {
                     for (const dz of [-0.14, 0.14]) shades.push([x + dx, 1.25, z + dz, 0.028, 0.37, 0.028, 0x563727]);
                 }
             }
+        }
+        // Edge joists under the boards and painted net floats tied to the outside posts.
+        for (const side of [-1, 1]) {
+            shades.push([side * (pierWidth / 2 - 0.11), 0.02, -PIER.headLength / 2, 0.19, 0.2, pierLength - PIER.headLength, 0x563626]);
+            shades.push([side * (PIER.headWidth / 2 - 0.11), 0.02, (pierLength - PIER.headLength) / 2, 0.19, 0.2, PIER.headLength, 0x563626]);
+            const x = side * pilingOffset(pilingPairs - 1);
+            const z = pierLength / 2 - 1;
+            wraps.push([x, 0.48, z, 0.152, 0.08, 0.152, 0x503324]);
+            for (let j = 0; j < 3; j++) {
+                wraps.push([x + side * 0.29, 0.12 + j * 0.12, z, 0.115, 0.12, 0.115, j === 1 ? 0xfff6cf : 0xc64b29]);
+            }
+            shades.push([x + side * 0.14, 0.43, z, 0.32, 0.036, 0.036, 0xcdab72]);
         }
         instances(pier, 'MooringRope', new THREE.CylinderGeometry(1, 1, 1, 10), wraps);
         instances(pier, 'PierLampTimber', new THREE.BoxGeometry(), shades);

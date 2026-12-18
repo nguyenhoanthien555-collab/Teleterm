@@ -119,6 +119,13 @@ export function buildVillageRenewal(scene, terrain, paper) {
         const t = i / 16;
         profile.push(new THREE.Vector2(.091 + .073 * Math.sin(t * Math.PI) ** .52 - (i % 2) * .006, (t - .5) * .4));
     }
-    batch(new THREE.LatheGeometry(profile, 10), paper, shades);
+    // Preserve vermilion dye under backlighting. A shared intensity keeps the
+    // two paper colours in sync with the village windows at dawn and dusk.
+    const dyed = paper.clone();
+    dyed.emissive.setHex(0xff3615);
+    Object.defineProperty(dyed, 'emissiveIntensity', { get: () => paper.emissiveIntensity });
+    const shadeGeometry = new THREE.LatheGeometry(profile, 10);
+    batch(shadeGeometry, dyed, shades.filter(([, tint]) => tint === 0xe44938));
+    batch(shadeGeometry, paper, shades.filter(([, tint]) => tint !== 0xe44938));
     scene.add(group);
 }

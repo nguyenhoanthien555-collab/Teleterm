@@ -140,11 +140,11 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 float camDist = length(vViewDir);
 
                 // 1. Dual-Harmonic Tangent Normal Perturbation (Counter-scrolling)
-                vec2 uvScroll1 = vWorldPosition.xz * vec2(0.025, 0.043) + vec2(0.007, 0.018) * uTime;
+                vec2 uvScroll1 = vWorldPosition.xz * vec2(0.073, 0.195) + vec2(0.012, 0.027) * uTime;
                 vec2 uvScroll2 = vWorldPosition.zx * vec2(0.053, 0.037) - vec2(0.019, 0.009) * uTime;
                 vec2 n1 = texture2D(uNormalMap, uvScroll1).rg * 2.0 - 1.0;
                 vec2 n2 = texture2D(uNormalMap, uvScroll2).rg * 2.0 - 1.0;
-                vec2 ripple = (n1 + n2.yx) * 0.27;
+                vec2 ripple = n1 * 0.105 + n2.yx * 0.14;
                 vec3 perturbedNormal = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y));
 
                 // 2. Optical Depth Evaluation (Beer-Lambert Law & Synthesized Sandbed)
@@ -205,7 +205,10 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 // Final Surface Composition
                 vec3 surfaceColor = (waterColor + sssColor * uDaylight) * mix(0.21, 1.0, uDaylight);
                 vec3 reflectedColor = mix(uSkyColor, uSunColor, totalSpecular * 0.35);
-                vec3 finalSurface = mix(surfaceColor, reflectedColor, fresnel * 0.63);
+                // Narrow bands of skylight on the windward faces, fading before the horizon.
+                float glints = smoothstep(0.52, 0.93, n1.y + n2.x * 0.32)
+                    * smoothstep(0.28, 0.68, depthFactor) * (1.0 - smoothstep(22.0, 64.0, camDist));
+                vec3 finalSurface = mix(surfaceColor, reflectedColor, fresnel * 0.44 + glints * 0.15);
                 finalSurface += uSunColor * totalSpecular;
                 vec3 foamTint = mix(vec3(0.041, 0.074, 0.09), uFoamColor, uDaylight);
                 finalSurface = mix(finalSurface, foamTint, foam * 0.84);

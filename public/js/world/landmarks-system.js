@@ -1406,10 +1406,11 @@ export class LandmarksSystem {
                 joinery.box(0x975834,.065,1.08,.068,side*(.17+i*.219),.76,-2.11);
             }
             joinery.box(0x5a382b,2.05,.09,.13,side*1.015,1.28,-2.11);
-            for (let i = 0; i < 3; i++) {
-                const dx = side*(.31+i*.55);
-                joinery.box(0x2a5b59,.515,.48,.028,dx,2.25,2.19);
-                joinery.box(0xecd5ad,.13,.13,.034,dx,2.23,2.19,0,.785);
+            // Short side panels leave the central camera lane open above the steps.
+            for (let i = 0; i < 2; i++) {
+                const dx = side*(1.13+i*.47);
+                joinery.box(0x2a5b59,.445,.24,.028,dx,2.37,2.19);
+                joinery.box(0xecd5ad,.095,.095,.034,dx,2.36,2.19,0,.785);
             }
         }
         // 5. Tatami Meditation Mats on deck
@@ -1632,7 +1633,7 @@ export class LandmarksSystem {
             }
 
             if (this.lanternMaterials && this.lanternMaterials.length > 0) {
-                const emissiveFactor = Math.min(2.0, Math.max(0.05, lanternIntensity * 0.65));
+                const emissiveFactor = Math.min(0.86, Math.max(0.05, lanternIntensity * 0.36));
                 for (let i = 0; i < this.lanternMaterials.length; i++) {
                     const m = this.lanternMaterials[i];
                     if (m) {

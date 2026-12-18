@@ -82,6 +82,20 @@ test('tea house steps and stones use the visible floor and correct sounds', asyn
     }
 });
 
+test('pier ramp joins sand to planks without a step or a phantom floor outside the boardwalk', async () => {
+    const { layout: { PIER }, detector, collision } = await loadWorld();
+    const { x, rampStart, start, top, width } = PIER;
+    collision.terrain = { getTerrainHeight: () => -0.15 };
+    const toe = collision.getWalkableHeight(x, rampStart);
+    assert.ok(Math.abs(toe + 0.15) < 0.03);
+    for (let i = 0; i <= 10; i++) {
+        const z = rampStart + (start - rampStart) * i / 10;
+        assert.equal(detector.detect(x, z), 'wood_pier');
+        assert.ok(Math.abs(collision.getWalkableHeight(x, z) - (toe + (top - toe) * i / 10)) < 1e-6);
+        assert.equal(collision.getWalkableHeight(x + width / 2 + 0.01, z), -0.15);
+    }
+});
+
 test('pier widens only at the head and keeps the player clear of its sides', async () => {
     const { layout: { PIER }, detector, collision } = await loadWorld();
     const end = PIER.start + PIER.length;
@@ -104,4 +118,49 @@ test('guide destinations stay outside water, solid props and alpine cliffs', asy
         const p = collision.resolveCollision(x, z, x, z);
         assert.ok(Math.hypot(x - p.x, z - p.z) < 0.001, name);
     }
+});
+
+test('terrain patches preserve each face once and share grid normals at uneven boundaries', async () => {
+    const { PlaneGeometry, MeshStandardMaterial, Vector3 } = await import('three');
+    const { terrainPatches } = await import('../public/js/world/terrain-system.js');
+    const grid = new PlaneGeometry(14, 10, 7, 5);
+    grid.rotateX(-Math.PI / 2);
+    const patches = terrainPatches(grid, new MeshStandardMaterial(), 7, 5, 3);
+    assert.equal(patches.children.length, 6);
+    const faces = index => {
+        const keys = [];
+        for (let i = 0; i < index.count; i += 3) keys.push(index.array.slice(i, i + 3).join(','));
+        return keys;
+    };
+    const rendered = [];
+    for (const { geometry } of patches.children) {
+        assert.equal(geometry.attributes.normal, grid.attributes.normal);
+        assert.equal(geometry.attributes.position, grid.attributes.position);
+        for (const i of geometry.index.array) {
+            assert.ok(geometry.boundingBox.containsPoint(new Vector3().fromBufferAttribute(grid.attributes.position, i)));
+        }
+        rendered.push(...faces(geometry.index));
+    }
+    assert.deepEqual(rendered.sort(), faces(grid.index).sort());
+});
+
+test('meadow buffers restore the same flowers after a teleport and skip small moves', async () => {
+    const THREE = await import('three');
+    const { VegetationSystem } = await import('../public/js/world/vegetation-system.js');
+    const path = { pathCurve: new THREE.LineCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(102, 0, 0)),
+        branchCurves: [], distanceToEdge: () => 1 };
+    const meadow = new VegetationSystem(new THREE.Scene(), { getTerrainHeight: () => 0 }, path);
+    meadow.build();
+    const view = new THREE.Vector3();
+    meadow.updateView(view);
+    const mesh = meadow.yellowFlowerMesh;
+    const snapshot = () => mesh.instanceMatrix.array.slice(0, mesh.count * 16);
+    const here = snapshot(), version = mesh.instanceMatrix.version;
+    assert.ok(here.length > 0 && here.length < meadow.patches[0].source.length);
+    meadow.updateView(new THREE.Vector3(1, 0, 0));
+    assert.equal(mesh.instanceMatrix.version, version);
+    meadow.updateView(new THREE.Vector3(100, 0, 0));
+    assert.notDeepEqual(snapshot(), here);
+    meadow.updateView(view);
+    assert.deepEqual(snapshot(), here);
 });

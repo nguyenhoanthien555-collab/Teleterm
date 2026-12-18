@@ -1,4 +1,4 @@
-import * as THREE from '/vendor/three/build/three.module.js';
+import * as THREE from 'three';
 import { COTTAGES } from './landmark-layout.js';
 import { isOnHubDeck, isOnHubStairs } from './hub-layout.js';
 import { isInVillageCourt, isOnRiverBridge, riverCenterZ, RIVER_HALF_WIDTH, TEA_PAVILION, ZEN_POND, ONSEN_POOL, mapleStreamX } from './landmark-layout.js';
@@ -15,15 +15,43 @@ export class VegetationSystem {
         this.grassMesh = null;
         this.yellowFlowerMesh = null;
         this.whiteFlowerMesh = null;
-        this.time = 0;
+        this.seed = 0x4235;
+        this.patches = [];
+        this.lastView = new THREE.Vector3(Infinity, 0, Infinity);
+    }
+
+    random() {
+        this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0;
+        return this.seed / 4294967296;
+    }
+
+    // Retain the full bounds so a teleport can immediately restore any patch.
+    // Compact the visible prefix only after traversing 3 m, never per blade per frame.
+    updateView(view) {
+        if (!view || this.lastView.distanceToSquared(view) < 9) return;
+        this.lastView.copy(view);
+        for (const { mesh, source } of this.patches) {
+            const buffer = mesh.instanceMatrix;
+            let end = 0;
+            for (let i = 0; i < source.length; i += 16) {
+                const dx = source[i + 12] - view.x, dz = source[i + 14] - view.z;
+                if (dx * dx + dz * dz > 35 * 35) continue;
+                for (let j = 0; j < 16; j++) buffer.array[end++] = source[i + j];
+            }
+            mesh.count = end / 16;
+            if (!end) continue;
+            buffer.clearUpdateRanges();
+            buffer.addUpdateRange(0, end);
+            buffer.needsUpdate = true;
+        }
     }
 
     verge() {
-        const curve = this.routes[Math.floor(Math.random() * this.routes.length)];
-        const t = Math.random();
+        const curve = this.routes[Math.floor(this.random() * this.routes.length)];
+        const t = this.random();
         const p = curve.getPointAt(t);
         const normal = curve.getTangentAt(t);
-        const offset = (Math.random() > 0.5 ? 1 : -1) * (1.15 + Math.random() ** 2 * 1.95);
+        const offset = (this.random() > 0.5 ? 1 : -1) * (1.15 + this.random() ** 2 * 1.95);
         return { x: p.x - normal.z * offset, z: p.z + normal.x * offset };
     }
 
@@ -71,8 +99,8 @@ export class VegetationSystem {
             const { x: fx, z: fz } = this.verge();
             if (!this.clear(fx, fz)) continue;
             const ty = this.terrainSystem.getTerrainHeight(fx, fz);
-            const fy = ty + 0.03 + Math.random() * 0.05;
-            const scale = 0.65 + Math.random() * 0.5;
+            const fy = ty + 0.03 + this.random() * 0.05;
+            const scale = 0.65 + this.random() * 0.5;
 
             dummy.position.set(fx, fy, fz);
             dummy.scale.set(scale, scale * 1.2, scale);
@@ -81,7 +109,7 @@ export class VegetationSystem {
             this.yellowFlowerMesh.setMatrixAt(yIdx++, dummy.matrix);
 
             if (i % 2 === 0 && wIdx < Math.floor(fCount * 0.45)) {
-                dummy.position.set(fx + 0.08, ty + 0.025 + Math.random() * 0.04, fz + 0.08);
+                dummy.position.set(fx + 0.08, ty + 0.025 + this.random() * 0.04, fz + 0.08);
                 dummy.scale.set(scale * 0.8, scale * 0.9, scale * 0.8);
                 dummy.updateMatrix();
                 this.whiteFlowerMesh.setMatrixAt(wIdx++, dummy.matrix);
@@ -99,6 +127,11 @@ export class VegetationSystem {
 
         // 2. ORGANIC GRASS BLADE CLUSTERS (Slender, delicate foliage tufts)
         this.buildOrganicGrassTufts();
+        for (const mesh of [this.yellowFlowerMesh, this.whiteFlowerMesh, this.grassMesh]) {
+            mesh.computeBoundingSphere();
+            mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            this.patches.push({ mesh, source: mesh.instanceMatrix.array.slice(0, mesh.count * 16) });
+        }
     }
 
     buildOrganicGrassTufts() {
@@ -140,15 +173,15 @@ export class VegetationSystem {
             } else {
                 // Wind-swept patches rather than a uniform scatter or empty hills.
                 const clump = Math.floor(i / 28);
-                gx = 43 * Math.sin(clump * 4.27) + (Math.random() - .5) * 4.8;
-                gz = -6 + 47 * Math.cos(clump * 7.73) + (Math.random() - .5) * 2.35;
+                gx = 43 * Math.sin(clump * 4.27) + (this.random() - .5) * 4.8;
+                gz = -6 + 47 * Math.cos(clump * 7.73) + (this.random() - .5) * 2.35;
             }
             if (!this.clear(gx, gz)) continue;
             const gy = this.terrainSystem.getTerrainHeight(gx, gz);
-            const scale = .58 + Math.random() * .62 + (i >= 5750 ? .53 : 0);
+            const scale = .58 + this.random() * .62 + (i >= 5750 ? .53 : 0);
 
             dummy.position.set(gx, gy, gz);
-            dummy.rotation.y = Math.random() * Math.PI * 2;
+            dummy.rotation.y = this.random() * Math.PI * 2;
             dummy.scale.set(scale, scale, scale);
             dummy.updateMatrix();
 

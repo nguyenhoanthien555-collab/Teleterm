@@ -98,3 +98,31 @@ Nhấn **B** hoặc dùng **E** tại biển chỉ đường. Trên màn hình c
 Các mảng màu theo vùng và bóng tiếp đất được tính một lần khi dựng cảnh. Vật thể tĩnh nhỏ được ẩn theo khoảng cách đến camera. Khi kiểm tra hiệu năng, so cùng vị trí, hướng máy và thời gian trong game. Đo riêng thời gian mỗi khung hình vì số lệnh vẽ chỉ phản ánh một phần chi phí dựng hình.
 
 Lượt kiểm tra trên Chrome cục bộ gồm 15 góc nhìn, sáu cổng dịch chuyển, camera, bảng làng, bản đồ, ngồi, nhảy, mua đồ uống, suối nóng, máy nghe nhạc và Pomodoro. Kiểm tra cảm ứng dùng mô phỏng thiết bị của Chrome. Vẫn cần kiểm tra trực tiếp trên điện thoại và đo khi có đông người cùng chơi.
+
+## Kiểm tra thung lũng ngày 18/12/2026
+
+Giữ Sakura Alice và khu Kumorin. Theo yêu cầu mới, Shiba đã rời gameplay. Tại quảng trường, đến gần xe đạp và nhấn E hoặc chạm để mượn xe. Nhấn Space để rung chuông. Nhấn E hoặc Escape để xuống xe. Máy bán nước và xe đạp ưu tiên điểm gần người chơi hơn.
+
+| Tuyến | Thay đổi đã kiểm tra trên Chrome |
+| --- | --- |
+| Làng và Hub | Đèn giấy hai màu, chân cầu thang trồng đỗ quyên, ánh sáng đêm, lối sang cổng và khoảng tránh cột cho camera. |
+| Trà đình và onsen | Rèm ngắn, lối vào thông thoáng, hàng rào bám dốc, vườn cây và viền đá. Đã thử ngồi và ngâm mình. |
+| Maple và hồ koi | Nối lại ngã rẽ, gắn nhánh phong vào thân, bổ sung khay trà, dango và bệ đá. Ghế nghỉ và góc ngắm từ kính vẫn dùng được. |
+| Đường núi và rừng tuyết tùng | Sân sỏi, miếu nhỏ, đèn đá và va chạm tại chân đèn. Đã nối lối lên đài quan sát. |
+| Ruộng, sông và biển | Thử qua cầu, kiểm tra nhà kho củi, phố ven biển, thuyền và sóng. Dốc cầu tàu và va chạm dùng chung hàm cao độ. Đã ngồi và thử thả cần, hủy câu. |
+
+### Đo lại hiệu năng
+
+Chạy game thử riêng trên loopback, cổng mặc định 4200. Đặt `TELETERM_QA_PORT` và `TELETERM_QA_BROWSER` nếu đổi cổng hoặc đường dẫn Chrome. Chạy `node test/valley-benchmark.cjs` cho Max, thêm `--high` cho High hoặc `--mobile` cho Low mô phỏng cảm ứng. Mỗi lần tạo một khách, cố định 14 giờ trong game và chạy ba vòng bằng phím W. Biến `TELETERM_QA_SHOTS` trỏ đến thư mục có sẵn nếu muốn giữ ảnh. Thử cảm ứng bằng tay hoặc sự kiện touch riêng để kiểm tra joystick.
+
+Ba vòng Max trên Chrome 1440 × 900, RTX 4060 Laptop, DPR 1, bóng 1024, giới hạn 60 FPS. Mỗi đoạn di chuyển kéo dài 2,3 giây.
+
+| Điểm | FPS trung bình mỗi lượt | p95 khung hình | Lệnh vẽ trung bình mỗi lượt | Đỉnh tam giác cao nhất |
+| --- | --- | --- | --- | --- |
+| Hub | 59,9–60,1 | 20,9 ms | 329–357 | 704.266 |
+| Maple | 59,8–60,1 | 20,9–21,0 ms | 233–234 | 389.981 |
+| Coast | 59,9–60,1 | 20,9–21,0 ms | 99 | 209.855 |
+
+Hub đạt ngân sách lệnh vẽ. p95 còn cao hơn mục tiêu 19 ms và một lượt vượt 700.000 tam giác. Hai cảnh báo shader trên Max, không có lỗi biên dịch hay mất WebGL context. Kiểm tra máy chủ cục bộ với 24 client mô phỏng trong 20 giây ghi nhận hai lần tái kết nối, không mất kết nối ngoài dự kiến. Cần đo dài hạn trên điện thoại thật, đo lạnh có đối chứng và xác nhận staging VPS trước khi kết luận đủ điều kiện phát hành.
+
+Ở High, cùng tuyến và độ phân giải, 9 đoạn đạt 59,6–60,1 FPS, p95 20,9–21,0 ms. Chrome mô phỏng màn hình 430 × 884 ở Low đạt trung bình 59,97 FPS qua 9 đoạn, p95 20,9–21,8 ms. Kiểm tra giao nhau của nút nhảy và lời nhắc tương tác đạt cả 9 đoạn. Đây là số liệu mô phỏng trên máy tính.

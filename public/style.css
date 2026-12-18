@@ -10046,7 +10046,7 @@ button.g-tracker-bookmark-tab {
     }
     body.mode-explore:not(.force-landscape):has(.mmo-chat-container:not(.chat-closed)) .tod-quest-toast { display: none; }
 }
-@media (max-height: 680px) and (orientation: portrait) {
+@media (orientation: portrait) {
     body.mode-explore:not(.force-landscape) .world-interact-prompt.touch-prompt.docked-bottom {
         left: 8px !important;
         transform: none !important;
@@ -10056,6 +10056,8 @@ button.g-tracker-bookmark-tab {
         line-height: 1.24;
         font-size: 12px;
     }
+}
+@media (max-height: 680px) and (orientation: portrait) {
     body.mode-explore:not(.force-landscape) .tod-quest-toast {
         max-width: calc(50vw - 18px);
         left: 8px;

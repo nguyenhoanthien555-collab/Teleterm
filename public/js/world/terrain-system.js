@@ -2,6 +2,44 @@ import * as THREE from 'three';
 import { HUB_DECK } from './hub-layout.js';
 import { ONSEN_POOL, RICE_CANAL, RICE_PADDIES, ZEN_POND, mapleStreamX, riverCenterZ } from './landmark-layout.js';
 
+// Each patch references the same positions, UVs and normals as its neighbours.
+// Index ranges are split by grid cell so the frustum can reject distant hills
+// without changing a triangle or any height sampled by gameplay.
+export function terrainPatches(grid, material, cols, rows, stride = 60) {
+    const group = new THREE.Group();
+    group.name = 'WorldTerrain';
+    const point = new THREE.Vector3();
+    const indices = grid.index.array;
+    for (let z = 0; z < rows; z += stride) {
+        for (let x = 0; x < cols; x += stride) {
+            const width = Math.min(stride, cols - x);
+            const depth = Math.min(stride, rows - z);
+            const patch = new THREE.BufferGeometry();
+            for (const [key, attribute] of Object.entries(grid.attributes)) patch.setAttribute(key, attribute);
+            const cells = new indices.constructor(width * depth * 6);
+            const bounds = new THREE.Box3();
+            for (let j = 0; j <= depth; j++) {
+                const row = z + j;
+                if (j < depth) {
+                    const start = (row * cols + x) * 6;
+                    cells.set(indices.subarray(start, start + width * 6), j * width * 6);
+                }
+                for (let i = 0; i <= width; i++) {
+                    bounds.expandByPoint(point.fromBufferAttribute(grid.attributes.position, row * (cols + 1) + x + i));
+                }
+            }
+            patch.setIndex(new THREE.BufferAttribute(cells, 1));
+            patch.boundingBox = bounds;
+            patch.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+            const mesh = new THREE.Mesh(patch, material);
+            mesh.name = 'TerrainPatch';
+            mesh.receiveShadow = true;
+            group.add(mesh);
+        }
+    }
+    return group;
+}
+
 function terrainAxis(ranges) {
     const coords = new Set(Array.from({ length: 181 }, (_, i) => -225 + i * 2.5));
     for (const [from, to, step] of ranges) {
@@ -483,9 +521,7 @@ export class TerrainSystem {
             );
         };
 
-        this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
-        this.groundMesh.name = 'WorldTerrain';
-        this.groundMesh.receiveShadow = true;
+        this.groundMesh = terrainPatches(groundGeo, groundMat, xs.length - 1, zs.length - 1);
         this.scene.add(this.groundMesh);
     }
 }

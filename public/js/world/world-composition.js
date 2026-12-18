@@ -8,6 +8,7 @@ import { WaterSystem } from './water-system.js?v=47';
 import { RiceFieldSystem } from './rice-field-system.js?v=47';
 import { RiverSystem } from './river-system.js?v=47';
 import { BeachSystem } from './beach-system.js?v=47';
+import { HUB_DECK } from './hub-layout.js';
 import { PathSystem } from './path-system.js?v=38';
 import { TreeSystem } from './tree-system.js?v=47';
 import { BambooForestSystem } from './bamboo-forest-system.js?v=47';
@@ -260,7 +261,8 @@ export class WorldComposition {
                 if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
                 const sphere = obj.geometry.boundingSphere.clone().applyMatrix4(obj.matrixWorld);
                 if (sphere.radius < 1.25) {
-                    this.details.push({ mesh: obj, center: sphere.center, limitSq: (25 + sphere.radius * 36) ** 2 });
+                    const range = 18 + sphere.radius * 31;
+                    this.details.push({ mesh: obj, center: sphere.center, nearSq: range ** 2, farSq: (range + 3) ** 2 });
                 }
             }
             for (const child of obj.children) optimize(child);
@@ -333,10 +335,11 @@ export class WorldComposition {
     }
 
     update(delta, playerPos = null, viewPos = playerPos) {
+        this.vegetation?.updateView(viewPos);
         if (viewPos && this.details && this.lastDetailView.distanceToSquared(viewPos) > 2.25) {
             this.lastDetailView.copy(viewPos);
-            for (const { mesh, center, limitSq } of this.details) {
-                mesh.visible = center.distanceToSquared(viewPos) < limitSq;
+            for (const { mesh, center, nearSq, farSq } of this.details) {
+                mesh.visible = center.distanceToSquared(viewPos) < (mesh.visible ? farSq : nearSq);
             }
         }
         // Dynamic 24-minute Day/Night environmental cycle
@@ -410,6 +413,11 @@ export class WorldComposition {
 
         // Modular Desk Decor & Pomodoro Focus Timer update
         if (this.deskDecor && this.deskDecor.update) {
+            if (viewPos && this.deskDecor.group) {
+                const dx = viewPos.x - HUB_DECK.x, dz = viewPos.z - HUB_DECK.z;
+                const range = this.deskDecor.group.visible ? 32 : 28;
+                this.deskDecor.group.visible = dx * dx + dz * dz < range * range;
+            }
             this.deskDecor.update(
                 delta,
                 playerPos,

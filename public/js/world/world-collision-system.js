@@ -1,4 +1,5 @@
-import { COTTAGES, GALLERY } from './landmark-layout.js';
+import { COTTAGES, GALLERY, pierFloor } from './landmark-layout.js';
+import { SUMMIT_SHRINE, SUMMIT_LAMPS, CEDAR_LAMPS } from './northern-layout.js';
 import {
     HUB_DECK, HUB_DESKS, HUB_DESK, HUB_BAR, HUB_KIOSK, HUB_LOUNGE, HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS,
     hubPosition, hubStepHeight, isOnHubDeck, isOnHubStairs
@@ -68,6 +69,8 @@ export class WorldCollisionSystem {
             if (!rows.has(row)) rows.set(row, []);
             rows.get(row).push({ x, z, radius });
         };
+        solid(SUMMIT_SHRINE.x, SUMMIT_SHRINE.z, SUMMIT_SHRINE.radius);
+        for (const lamp of [...SUMMIT_LAMPS, ...CEDAR_LAMPS]) solid(lamp.x, lamp.z, .29);
         for (const dx of [-2.1, 2.1]) {
             for (const dz of [-2.1, 2.1]) solid(TEA_PAVILION.x + dx, TEA_PAVILION.z + dz, 0.1);
         }
@@ -133,7 +136,7 @@ export class WorldCollisionSystem {
         if (x < -12 && z > -8 && z < 18) return Math.max(rawY, riceBermHeight(x, z));
         const stone = riverStoneAt(x, z);
         if (stone) return Math.max(rawY, stone.topY);
-        if (isOnPier(x, z)) return Math.max(rawY, PIER.top);
+        if (isOnPier(x, z)) return Math.max(rawY, pierFloor(this.terrain, z));
 
         // 5. ZEN TEA PAVILION TIMBER DECK (Bamboo Forest: x in [-24.4, -19.6], z in [-27.4, -22.6])
         if (Math.abs(x - TEA_PAVILION.x) <= TEA_PAVILION.deckSize / 2 &&
