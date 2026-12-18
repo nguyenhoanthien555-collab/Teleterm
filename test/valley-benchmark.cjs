@@ -30,16 +30,35 @@ async function run() {
             ? { width: 430, height: 884, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
             : { width: 1440, height: 900 });
         await page.goto(`http://127.0.0.1:${port}/launcher.html?login=1`);
+        // The WebGL context reads anti-aliasing at creation, before the settings UI opens.
+        const platform = mobile ? 'mobile' : 'pc';
+        const expected = await page.evaluate(async ({ platform, preset }) => {
+            const { GRAPHICS_PRESETS } = await import('/js/ui/graphics-settings-manager.js?v=2');
+            const config = { ...GRAPHICS_PRESETS[platform][preset], preset };
+            localStorage.setItem('teleterm_graphics_settings', JSON.stringify(config));
+            return config;
+        }, { platform, preset });
         await page.type('#input-guest-username', 'Trail' + Date.now().toString().slice(-6));
         await page.click('#btn-login-guest');
         await page.waitForFunction(() => window.openWorld3D?.retargeter && window.multiplayerClient?.myUserId, { timeout: 90000 });
-        await page.evaluate(({ mobile, preset }) => {
+        await page.waitForFunction(() => window.graphicsManager);
+        const applied = await page.evaluate(({ platform, preset }) => {
             const w = window.openWorld3D;
+            window.graphicsManager.setPlatform(platform);
+            window.graphicsManager.applyPreset(preset);
             w.dayNightCycle.lockTime(14);
             w.worldComposition.timeOfDay.lockTime(14);
-            w.applyGraphicsSettings({ platform: mobile ? 'mobile' : 'pc', preset, dpr: mobile ? .9 : 1,
-                shaderMode: mobile ? 'vanilla' : 'enhanced', shadowQuality: mobile ? 'off' : '1024' });
-        }, { mobile, preset });
+            const light = (w.worldComposition.weatherSystem || w.worldComposition.weather).sunLight;
+            return {
+                platform: w.graphicsSettings.platform, preset: w.graphicsSettings.preset,
+                fpsCap: w.fpsCap, dpr: w.graphicsSettings.dpr,
+                shadowQuality: w.renderer.shadowMap.enabled ? String(light.shadow.mapSize.width) : 'off',
+                shaderMode: w.graphicsSettings.shaderMode, modelSmoothing: w.graphicsSettings.modelSmoothing,
+                antiAliasing: w.graphicsSettings.antiAliasing
+            };
+        }, { platform, preset });
+        for (const [key, value] of Object.entries(applied)) assert.equal(value, expected[key], key);
+        console.log(JSON.stringify({ applied }));
         await wait(5000);
         for (let pass = 1; pass <= 3; pass++) {
             for (const [name, x, z, yaw] of route) {
@@ -64,9 +83,9 @@ async function run() {
                     const jump = document.querySelector('#btn-mobile-jump').getBoundingClientRect();
                     const overlap = prompt.width && jump.width && prompt.bottom > jump.top &&
                         prompt.top < jump.bottom && prompt.right > jump.left && prompt.left < jump.right;
-                    return { stats, overlap: Boolean(overlap) };
+                    return { stats, overlap: Boolean(overlap), effectiveDpr: window.openWorld3D.renderer.getPixelRatio() };
                 });
-                console.log(JSON.stringify({ preset, pass, ...result.stats }));
+                console.log(JSON.stringify({ preset, pass, effectiveDpr: result.effectiveDpr, ...result.stats }));
                 assert.ok(result.stats.samples > 5 && Number.isFinite(result.stats.p95FrameTimeMs));
                 if (mobile) assert.equal(result.overlap, false, name + ' prompt covers jump');
                 if (pass === 3 && process.env.TELETERM_QA_SHOTS) {

@@ -1,3 +1,5 @@
+import { STICK_DEAD_ZONE } from '../interaction/player-locomotion.js?v=5';
+
 /**
  * TeleTerm Thermal & Battery Performance Governor (v2.0)
  * Architected in collaboration with Lead Architect Gemini 4 Argon (/ask-argon).
@@ -138,8 +140,8 @@ export class ThermalGovernor {
         // Check idle
         const keys = this.ow.keys;
         const stick = this.ow.joystickVector;
-        const isMoving = keys?.forward || keys?.backward || keys?.left || keys?.right ||
-            Math.abs(stick?.x || 0) > 0.15 || Math.abs(stick?.y || 0) > 0.15;
+        const isMoving = keys?.autoRun || keys?.forward || keys?.backward || keys?.left || keys?.right ||
+            Math.hypot(stick?.x ?? 0, stick?.y ?? 0) > STICK_DEAD_ZONE;
         const isIdle = !isMoving && !window.isPhotoModeActive && (performance.now() - this.lastInputTime) > this.idleThresholdMs;
 
         if (isIdle) {

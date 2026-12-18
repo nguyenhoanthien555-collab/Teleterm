@@ -72,7 +72,7 @@ export class VegetationSystem {
 
         // 1. DELICATE WILDFLOWERS (Nanohana & Daisies)
         // Scaled realistically: tiny, subtle floral accents (Radius 0.018m)
-        const flowerGeo = new THREE.IcosahedronGeometry(.042, 0);
+        const flowerGeo = new THREE.OctahedronGeometry(.042, 0);
         flowerGeo.scale(1, .63, 1);
 
         // Standard materials so flowers receive soft sunlight & ambient bounce (No neon LED glow!)

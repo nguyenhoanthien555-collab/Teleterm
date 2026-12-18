@@ -328,7 +328,7 @@ export class OpenWorld3D {
         }
         for (const x of [HUB_PERGOLA.left, HUB_PERGOLA.right]) {
             for (const z of [HUB_PERGOLA.front, HUB_PERGOLA.back]) {
-                this.cameraPosts.push({ x: HUB_DECK.x + x, z: HUB_DECK.z + z, top: HUB_DECK.surfaceY + 2.95, radius: .52 });
+                this.cameraPosts.push({ x: HUB_DECK.x + x, z: HUB_DECK.z + z, top: HUB_DECK.surfaceY + 2.95, radius: .85 });
             }
         }
         const maple = this.worldComposition.mapleForest;

@@ -330,6 +330,9 @@ export class GraphicsSettingsManager {
 
         this.settings = {
             ...this.settings,
+            id: pDef.id,
+            name: pDef.name,
+            badge: pDef.badge,
             preset: presetId,
             dpr: pDef.dpr,
             antiAliasing: pDef.antiAliasing,
@@ -393,8 +396,7 @@ export class GraphicsSettingsManager {
     dispatchSettingsChange() {
         if (this.onApply) {
             this.onApply(this.settings);
-        }
-        if (window.openWorld3D && typeof window.openWorld3D.applyGraphicsSettings === 'function') {
+        } else if (window.openWorld3D && typeof window.openWorld3D.applyGraphicsSettings === 'function') {
             window.openWorld3D.applyGraphicsSettings(this.settings);
         }
         this.applyTimeOfDayMode(this.settings.timeOfDayMode);

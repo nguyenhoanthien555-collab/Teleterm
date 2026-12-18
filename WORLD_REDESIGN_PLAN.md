@@ -115,14 +115,22 @@ Giữ Sakura Alice và khu Kumorin. Theo yêu cầu mới, Shiba đã rời game
 
 Chạy game thử riêng trên loopback, cổng mặc định 4200. Đặt `TELETERM_QA_PORT` và `TELETERM_QA_BROWSER` nếu đổi cổng hoặc đường dẫn Chrome. Chạy `node test/valley-benchmark.cjs` cho Max, thêm `--high` cho High hoặc `--mobile` cho Low mô phỏng cảm ứng. Mỗi lần tạo một khách, cố định 14 giờ trong game và chạy ba vòng bằng phím W. Biến `TELETERM_QA_SHOTS` trỏ đến thư mục có sẵn nếu muốn giữ ảnh. Thử cảm ứng bằng tay hoặc sự kiện touch riêng để kiểm tra joystick.
 
-Ba vòng Max trên Chrome 1440 × 900, RTX 4060 Laptop, DPR 1, bóng 1024, giới hạn 60 FPS. Mỗi đoạn di chuyển kéo dài 2,3 giây.
+Lần đo cũ ghi nhầm Max cho cấu hình tùy chỉnh DPR 1, bóng 1024 và giới hạn 60 FPS. Bài đo mới chọn cấu hình trước khi khởi tạo renderer, kiểm tra lại trong game và ghi DPR thực tế. Không dùng chênh lệch FPS giữa hai lần đo để suy ra mức tăng hiệu năng.
 
-| Điểm | FPS trung bình mỗi lượt | p95 khung hình | Lệnh vẽ trung bình mỗi lượt | Đỉnh tam giác cao nhất |
-| --- | --- | --- | --- | --- |
-| Hub | 59,9–60,1 | 20,9 ms | 329–357 | 704.266 |
-| Maple | 59,8–60,1 | 20,9–21,0 ms | 233–234 | 389.981 |
-| Coast | 59,9–60,1 | 20,9–21,0 ms | 99 | 209.855 |
+Chrome trên RTX 4060 Laptop, ba vòng, 2,3 giây mỗi điểm mỗi vòng. PC 1440 × 900 dùng Max (DPR 1,5, bóng 2048, không giới hạn FPS) và High (DPR 1,25, bóng 1024, 60 FPS). Low giả lập cảm ứng 430 × 884 (DPR 0,8, tắt bóng, 30 FPS).
 
-Hub đạt ngân sách lệnh vẽ. p95 còn cao hơn mục tiêu 19 ms và một lượt vượt 700.000 tam giác. Hai cảnh báo shader trên Max, không có lỗi biên dịch hay mất WebGL context. Kiểm tra máy chủ cục bộ với 24 client mô phỏng trong 20 giây ghi nhận hai lần tái kết nối, không mất kết nối ngoài dự kiến. Cần đo dài hạn trên điện thoại thật, đo lạnh có đối chứng và xác nhận staging VPS trước khi kết luận đủ điều kiện phát hành.
+| Cấu hình | Điểm | FPS trung bình mỗi lượt | p95 khung hình (ms) | Lệnh vẽ trung bình mỗi lượt | Đỉnh tam giác |
+| --- | --- | --- | --- | --- | --- |
+| Max | Hub | 141–143,6 | 7,3–7,8 | 319–335 | 693.118 |
+| Max | Maple | 143,1–143,6 | 7,1 | 231 | 380.825 |
+| Max | Coast | 143,1–144 | 7,1 | 96 | 209.855 |
+| High | Hub | 55,8–59,9 | 20,9–23,5 | 324–348 | 738.179 |
+| High | Maple | 59,5–60 | 20,9–22,3 | 232–239 | 387.991 |
+| High | Coast | 59,3–60,1 | 21–21,3 | 97–101 | 217.021 |
+| Low | Hub | 29,9–30 | 35,2–38,4 | 216–228 | 403.634 |
+| Low | Maple | 30 | 35–35,7 | 186–187 | 263.031 |
+| Low | Coast | 29,9–30 | 34,9–35,6 | 78 | 148.085 |
 
-Ở High, cùng tuyến và độ phân giải, 9 đoạn đạt 59,6–60,1 FPS, p95 20,9–21,0 ms. Chrome mô phỏng màn hình 430 × 884 ở Low đạt trung bình 59,97 FPS qua 9 đoạn, p95 20,9–21,8 ms. Kiểm tra giao nhau của nút nhảy và lời nhắc tương tác đạt cả 9 đoạn. Đây là số liệu mô phỏng trên máy tính.
+Hub trên Max đạt các ngưỡng 360 lệnh vẽ, 700.000 tam giác và p95 19 ms trong bài đo ngắn. High vượt ngưỡng tam giác ở vòng cuối và p95 cao hơn 19 ms. Cần đo thêm thời gian chờ do giới hạn FPS.
+
+Đã kiểm tra lại camera sát vách giấy, ngồi gõ phím và rời bàn trên PC và Chrome giả lập cảm ứng. Tự chạy bộ và đạp xe vẫn giữ trạng thái hoạt động sau 4,3 giây. Lần thử máy chủ cục bộ trước với 24 client mô phỏng trong 20 giây ghi nhận hai lần tái kết nối, không mất kết nối ngoài dự kiến. Còn cần đo 15 phút trên điện thoại thật, đo khởi động lạnh có đối chứng và xác nhận bản thử trên VPS.

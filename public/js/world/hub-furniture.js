@@ -251,7 +251,8 @@ function buildPergola(group, m) {
     for (const side of [-1,1]) {
         shop.box(0x7b4933,.14,.94,.14,side*4.08,-.6,1.5,0,side*-.72);
     }
-    shop.finish();
+    // The shoji paper fills the open spaces between the timber lattice.
+    shop.finish({ solidPaper: true });
     for (const lanternX of [-4.60, 0.50, 2.42]) paperLantern(group, m, lanternX, 2.56, front, 0.84);
     box(group, m.walnut, [2.05, 0.48, 0.08], [-1.22, 2.65, front + 0.015], 0.018);
     addSign(group, 'Sakura Terrace', 'C O - W O R K I N G', 1.99, 0.42, -1.22, 2.65, front + 0.059);

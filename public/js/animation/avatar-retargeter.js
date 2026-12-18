@@ -9,6 +9,7 @@ import { SkirtCloth } from './skirt-cloth.js';
 import { aimBone, FootContact, placeLimbEnd } from './foot-contact.js';
 import { solveCyclePose } from '../world/cycle-rig.js';
 import { getGaitSpeed, WALK_SPEED, SPRINT_SPEED } from '../interaction/player-locomotion.js?v=5';
+import { HUB_DESK } from '../world/hub-layout.js';
 import { HOLOGRAM_KEYBOARD } from '../ui/hologram-layout.js';
 
 const STEP_CYCLE = Math.PI * 2;
@@ -97,6 +98,7 @@ export class AvatarRetargeter {
         this.hasPose = false;
         this.lapWeight = 0;
         this.hologramTypingWeight = 0;
+        this.deskTypingWeight = 0;
         this.typingArms = ['Left', 'Right'].map((side, i) => {
             const wrist = this.mappedBones[`${side}Hand`];
             return { wrist, shoulder: this.mappedBones[`${side}UpperArm`], elbow: this.mappedBones[`${side}LowerArm`],
@@ -771,6 +773,11 @@ export class AvatarRetargeter {
             targets.RightHand = { x: 0.16, y: 0.10, z: -0.12 };
         }
 
+        const atKeyboard = isSeated && this.seatConfig?.category === 'coding_desk' &&
+            this.currentAnim === 'SitTyping' && !drinkTargets && !this.holdingUmbrella &&
+            (!this.currentHandPose || this.currentHandPose === 'empty_hand');
+        this.deskTypingWeight = isSeated
+            ? THREE.MathUtils.damp(this.deskTypingWeight, Number(atKeyboard), 14, delta) : 0;
         const typing = lodOptions.hologramTyping && !isMoving && !isSeated && !this.holdingUmbrella && !drinkTargets &&
             this.jumpState === 'GROUNDED' && (!this.currentAnim || this.currentAnim === 'Idle') &&
             (!this.currentHandPose || this.currentHandPose === 'empty_hand');
@@ -925,6 +932,8 @@ export class AvatarRetargeter {
         }
         if (this.hologramTypingWeight > 0.01 && !drinkTargets && !this.holdingUmbrella) {
             this.alignHologramHands(rootObj);
+        } else if (this.deskTypingWeight > .01 && !drinkTargets && !this.holdingUmbrella && !lodOptions.skipSecondaryMotion) {
+            this.alignHologramHands(rootObj, true);
         }
 
         if (this.heldMesh && this.currentHandPose === 'fishing_rod') {
@@ -942,13 +951,19 @@ export class AvatarRetargeter {
         this.solveDynamicKatanaClearance();
     }
 
-    alignHologramHands(root) {
+    alignHologramHands(root, desk = false) {
         const { y, z } = HOLOGRAM_KEYBOARD;
-        const weight = this.hologramTypingWeight;
+        const weight = desk ? this.deskTypingWeight : this.hologramTypingWeight;
         root.getWorldQuaternion(typingYaw);
         for (const { wrist, shoulder, elbow, finger, side } of this.typingArms) {
             const tap = 0.007 * (1 + Math.sin(this.time * (side > 0 ? 9 : 11) + side));
-            typingTarget.set(side * 0.126, y + 0.031 + tap, z - 0.092);
+            if (desk) {
+                // Seat-local coordinates, looking down the laptop along +Z.
+                const reach = HUB_DESK.chairZ - .24 + .014 * Math.sin(this.time * 2 + side);
+                typingTarget.set(side * (.105 + .012 * Math.sin(this.time * 3 + side)), HUB_DESK.topY + .08 + tap, reach);
+            } else {
+                typingTarget.set(side * 0.126, y + 0.031 + tap, z - 0.092);
+            }
             root.localToWorld(typingTarget).lerp(wrist.getWorldPosition(typingWrist), 1 - weight);
             typingPole.set(side * 0.32, -1, -0.16).applyQuaternion(typingYaw);
             placeLimbEnd(shoulder, elbow, wrist, typingTarget, false, typingPole);

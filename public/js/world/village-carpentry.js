@@ -44,7 +44,7 @@ export function carpentry(group, paper) {
             }
         }
     }
-    function finish() {
+    function finish({ solidPaper = false } = {}) {
         const cube = new THREE.BoxGeometry();
         for (const list of [parts, lights]) {
             if (!list.length) continue;
@@ -55,10 +55,10 @@ export function carpentry(group, paper) {
                 if (list === parts) mesh.setColorAt(index, c.setHex(color));
             });
             mesh.receiveShadow = list === parts;
+            if (list === parts || solidPaper) mesh.userData.cameraSolid = true;
             if (list === parts) {
                 mesh.castShadow = true;
                 mesh.userData.mustCastShadow = true;
-                mesh.userData.cameraSolid = true;
             }
             mesh.computeBoundingSphere();
             group.add(mesh);
