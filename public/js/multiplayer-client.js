@@ -97,6 +97,74 @@ class PeerPlateLayout {
     }
 }
 
+// SkeletonUtils creates a separate palette per primitive even for one GLTF skin.
+// Reuse it only inside this avatar, when both inverse binds and bone order match.
+function shareRemoteSkinPalettes(avatar) {
+    const skins = [];
+    avatar.traverse(mesh => {
+        if (!mesh.isSkinnedMesh) return;
+        const skin = mesh.skeleton;
+        const previous = skins.find(other => other.bones.length === skin.bones.length &&
+            other.bones.every((bone,i) => bone === skin.bones[i]) &&
+            (other.boneInverses === skin.boneInverses ||
+             other.boneInverses.every((matrix,i) => matrix.equals(skin.boneInverses[i]))));
+        if (previous) mesh.skeleton = previous;
+        else skins.push(skin);
+    });
+}
+
+// Remote clones share the master geometry. Only swap the per-mesh reference.
+const reducedMeshes = new WeakMap();
+let simplifier;
+function requestCrowdMesh(source) {
+    if (reducedMeshes.has(source)) return;
+    reducedMeshes.set(source, source);
+    simplifier ??= import('/vendor/three/examples/jsm/libs/meshopt_simplifier.module.js')
+        .then(async ({ MeshoptSimplifier: api }) => {
+            await api.ready;
+            return api.supported ? api : null;
+        }).catch(() => null);
+    simplifier.then(api => {
+        if (!api) return;
+        const build = () => {
+            try {
+                const index = source.index;
+                const [indices] = api.simplify(index.array, source.attributes.position.array, 3,
+                    Math.floor(index.count / 12) * 3, .01);
+                if (!indices.length || indices.length >= index.count) return;
+                const low = new window.THREE.BufferGeometry();
+                low.attributes = { ...source.attributes };
+                low.setIndex(new window.THREE.BufferAttribute(indices, 1));
+                low.boundingBox = source.boundingBox;
+                low.boundingSphere = source.boundingSphere;
+                reducedMeshes.set(source, low);
+            } catch (error) {
+                console.warn('Keeping full remote mesh', error);
+            }
+        };
+        if (window.requestIdleCallback) window.requestIdleCallback(build, {timeout: 1500});
+        else setTimeout(build, 0);
+    });
+}
+
+function updateCrowdDetail(peer, crowded, distance) {
+    const reduce = crowded && distance > (peer.reduced ? 6 : 7);
+    if (!reduce && !peer.reduced) return;
+    if (!peer.detailParts) {
+        peer.detailParts = [];
+        peer.avatarMesh.traverse(mesh => {
+            const geo = mesh.geometry;
+            if (!mesh.isSkinnedMesh || !(geo?.index?.count > 24000) ||
+                geo.groups.length || geo.morphAttributes.position || geo.attributes.position.isInterleavedBufferAttribute) return;
+            if (!/^Hair001/.test(mesh.name) && !mesh.material.name?.includes('Body_00_SKIN')) return;
+            peer.detailParts.push({ mesh, geo });
+            requestCrowdMesh(geo);
+        });
+    }
+    peer.reduced = reduce;
+    for (const {mesh, geo} of peer.detailParts) mesh.geometry = reduce ? reducedMeshes.get(geo) : geo;
+}
+
 class MultiplayerClient {
     plateLayout = new PeerPlateLayout();
     constructor() {
@@ -1018,6 +1086,7 @@ class MultiplayerClient {
         const master = window.openWorld3D?.characterMeshMaster || (window.openWorld3D?.playerMesh?.userData?.isAvatar ? window.openWorld3D.playerMesh : null);
         if (master) {
             avatarMesh = window.openWorld3D.cloneAnimeModelSafely(master);
+            shareRemoteSkinPalettes(avatarMesh);
             window.openWorld3D.applyAvatarAppearance(avatarMesh, playerData.presetId);
             isClonedMaster = true;
         } else {
@@ -1053,6 +1122,7 @@ class MultiplayerClient {
         ringGeo.rotateX(-Math.PI / 2);
         const ringMat = new THREE.MeshBasicMaterial({
             color: 0x00f0ff,
+            forceSinglePass: true,
             side: THREE.DoubleSide,
             transparent: true,
             opacity: 0.6
@@ -1176,6 +1246,7 @@ class MultiplayerClient {
         for (const rp of this.remotePlayers.values()) {
             if (rp.fallbackAvatar && rp.group) {
                 const newAvatarMesh = window.openWorld3D.cloneAnimeModelSafely(masterMesh);
+                shareRemoteSkinPalettes(newAvatarMesh);
                 window.openWorld3D.applyAvatarAppearance(newAvatarMesh, rp.presetId);
                 this.disposeRemoteAvatar(rp);
                 rp.group.add(newAvatarMesh);
@@ -1347,6 +1418,8 @@ class MultiplayerClient {
     }
 
     disposeRemoteAvatar(rp) {
+        rp.detailParts = null;
+        rp.reduced = false;
         if (rp.retargeter) window.openWorld3D?.updateCycleRig?.(rp, rp.group, rp.retargeter, false, 0, 0);
         if (rp.handheldItemMesh) this.updateRemotePlayerItem(rp, null);
         rp.group.remove(rp.avatarMesh);
@@ -1584,6 +1657,13 @@ class MultiplayerClient {
                 this.onMasterMeshLoaded(window.openWorld3D.characterMeshMaster);
             }
             const distToCam = camPos ? rp.group.position.distanceTo(camPos) : 0;
+            const crowded = this.remotePlayers.size >= 12;
+            if (rp.crowdRing !== crowded) {
+                rp.crowdRing = crowded;
+                rp.ring.material.opacity = crowded ? .18 : .6;
+                rp.ring.scale.setScalar(crowded ? .74 : 1);
+            }
+            if (!rp.fallbackAvatar) updateCrowdDetail(rp, crowded, distToCam);
 
             // Distance LOD determinations
             // LOD 0 (<22m): full retargeter & physics
@@ -1599,6 +1679,8 @@ class MultiplayerClient {
             const span = Math.max(1, to.time - from.time);
             const t = Math.max(0, Math.min(1, (renderTime - from.time) / span));
             const pose = t < 0.5 ? from : to;
+            // A floor marker must not float up with a jump or onto a seat.
+            rp.ring.visible = !rp.seatAnchorId && pose.jumpState !== 'AIRBORNE';
             const position = rp.group.position;
             const oldX = position.x, oldZ = position.z;
             if (!rp.seatAnchorId) {

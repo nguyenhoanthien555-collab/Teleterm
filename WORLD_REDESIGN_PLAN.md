@@ -33,7 +33,14 @@ Hướng đề xuất là thung lũng miền quê Nhật cách điệu, với Hu
 
 ### Kiểm tra đường đi và tương tác
 
-Lần đo Max sau khi chỉnh đường đi đạt 71–76,7 FPS tại Hub, p95 tối đa 17,2 ms. Bài đo riêng `--crowd` dùng cùng cấu hình, camera cố định hướng vào Hub và 5 giây lấy mẫu mỗi mức. Với 30 / 60 nhân vật, kết quả ban đầu là 20 / 11,6 FPS, p95 60 / 106,2 ms và đỉnh 3.149.892 / 5.643.192 tam giác. Tải dựng hình khi đông người còn cao.
+Lần đo Max sau khi chỉnh đường đi đạt 71–76,7 FPS tại Hub, p95 tối đa 17,2 ms. Bài đo riêng `--crowd` dùng cùng cấu hình, camera cố định hướng vào Hub và 5 giây lấy mẫu mỗi mức. Ba lượt sau tối ưu đều kiểm tra từng bản sao có bộ xương riêng và đã giảm chi tiết ở xa. Lượt đầu dùng vòng chân lớn hơn hai lượt cuối.
+
+| Bản sao | FPS ban đầu | FPS sau sửa | p95 trước → sau (ms) | Đỉnh tam giác trước → sau |
+| --- | --- | --- | --- | --- |
+| 30 | 20 | 27,1 / 26,8 / 26,7 | 60 → 43,6–44 | 3.149.892 → 1.696.032 |
+| 60 | 11,6 | 16,4 / 16,2 / 15,7 | 106,2 → 73,2–74,3 | 5.643.192 → 2.735.472 |
+
+Từ 12 người từ xa, tóc và da thân dùng ít tam giác hơn khi cách camera trên 7 m, trở về chi tiết gốc trong 6 m. Các phần có cùng xương và ma trận liên kết trong một nhân vật dùng chung dữ liệu biến đổi xương. Khuôn mặt và vật liệu gốc được giữ. Đã thử 14 bản sao, đi, nhảy, tiếp đất, giảm còn 10 người và vào lại. Cảnh 60 nhân vật vẫn dưới 30 FPS.
 
 Mỗi lượt bắt đầu bằng một lần dịch chuyển. Sau đó bộ điều khiển thật đi và chạy theo các điểm dẫn đường với bước thời gian 1/30 giây, bốn bước mỗi khung hình. Kiểm tra lúc 14h và 22h với góc camera 0,06 / 0,31 / 0,75 radian. Qua 21.266 bước, mức tăng độ cao lớn nhất giảm từ 58 xuống 14,3 cm sau khi thay mặt phẳng vô hình ở đài quan sát bằng cao độ nền sỏi. Số bước mất tiếp đất giảm từ 48 về 0. Khoảng cách camera tối thiểu 0,379 m. Đã kiểm tra riêng góc bị biển Hub che đầu và đường qua cổng biển.
 

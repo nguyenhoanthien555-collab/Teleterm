@@ -37,10 +37,21 @@ module.exports = async function measureCrowd(page) {
             const peers = [...window.multiplayerClient.remotePlayers.values()];
             const rigs = peers.filter(p => String(p.id).startsWith('qa-crowd-') &&
                 p.group.visible && p.retargeter && !p.fallbackAvatar).length;
-            return {rigs,...stats};
+            const palettes = new Set();
+            let reduced = 0;
+            for (const p of peers) {
+                if (!String(p.id).startsWith('qa-crowd-')) continue;
+                p.avatarMesh.traverse(part => {
+                    if (part.isSkinnedMesh) palettes.add(part.skeleton);
+                });
+                if (p.detailParts?.some(({mesh,geo}) => mesh.geometry !== geo)) reduced++;
+            }
+            return {rigs, palettes:palettes.size, reduced, ...stats};
         });
         console.log(JSON.stringify(sample));
         assert.equal(sample.rigs,count);
+        assert.equal(sample.palettes,count);
+        assert.ok(sample.reduced > 0);
         assert.ok(sample.samples>5 && Number.isFinite(sample.p95FrameTimeMs));
         const dir = process.env.TELETERM_QA_SHOTS;
         if (dir) {
