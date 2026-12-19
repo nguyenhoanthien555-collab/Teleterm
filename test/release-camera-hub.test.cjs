@@ -1,6 +1,54 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('overlook gravel follows the hillside across the old invisible platform edge', async () => {
+    const { ALPINE_OVERLOOK, getOverlookFloor } = await import('../public/js/world/landmark-layout.js');
+    const terrain = { getTerrainHeight: (x,z) => 6.65 - .24*(z+48) };
+    const pad = ALPINE_OVERLOOK.gravelPad;
+    for (const {x,z} of [ALPINE_OVERLOOK, ALPINE_OVERLOOK.telescope,
+        {x:32.85,z:-45.49}, {x:32.85,z:-45.66}]) {
+        assert.equal(getOverlookFloor(terrain,x,z),terrain.getTerrainHeight(x,z)+pad.lift);
+    }
+    assert.equal(getOverlookFloor(terrain,36,-46),terrain.getTerrainHeight(36,-46));
+});
+
+test('Sakura Hub entrance clears the crown and permits a low unobstructed view', async () => {
+    const { HUB_DECK, HUB_ENTRANCE_SIGN, hubEntranceClearance } = await import('../public/js/world/hub-layout.js');
+    const eye = {x:17.79, y:HUB_DECK.surfaceY+1.22, z:-12};
+    const pitch = .31;
+    const rise = Math.sin(pitch) + .43 / 5.4;
+    const length = Math.hypot(Math.cos(pitch),rise);
+    const ray = {x:-Math.cos(pitch)/length, y:rise/length, z:0};
+    const stop = hubEntranceClearance(eye,ray,5.4);
+    assert.ok(stop > 1 && eye.x + ray.x * stop > HUB_ENTRANCE_SIGN.x + .2);
+    assert.equal(hubEntranceClearance(eye,{x:-1,y:0,z:0},5.4),5.4);
+    assert.equal(hubEntranceClearance(eye,{...ray,x:-ray.x},5.4),5.4);
+});
+
+test('the coastal road runs through the beach gate and its landing in both directions', async () => {
+    const { PathSystem } = await import('../public/js/world/path-system.js');
+    const { TORII_DESTINATIONS } = await import('../public/js/world/torii-warp-system.js');
+    const { WorldCollisionSystem } = await import('../public/js/world/world-collision-system.js');
+    const gate = TORII_DESTINATIONS.find(d => d.id === 'south_pier');
+    const terrain = { getTerrainHeight: () => 0 };
+    const world = new WorldCollisionSystem(terrain, {toriiWarp: { group: {
+        children: [{position:gate.pos, rotation:{y:gate.rotY}}]
+    } }});
+    const curve = new PathSystem(null, terrain).createMainCurve();
+    const points = curve.getSpacedPoints(Math.ceil(curve.getLength()*10)).filter(p => p.z > 59);
+    for (const dz of [0,gate.spawnOffset.z]) {
+        assert.ok(points.some(p => Math.hypot(p.x-gate.pos.x,p.z-gate.pos.z-dz)<.1));
+    }
+    for (const direction of [points,points.slice().reverse()]) {
+        let last = direction[0];
+        for (const p of direction) {
+            const q = world.resolveCollision(last.x,last.z,p.x,p.z);
+            assert.ok(Math.hypot(q.x-p.x,q.z-p.z) < .001);
+            last = q;
+        }
+    }
+});
+
 test('portrait camera sweep hits the Hub shoji between wooden slats', async t => {
     const THREE = await import('three');
     const { HUB_DECK } = await import('../public/js/world/hub-layout.js');

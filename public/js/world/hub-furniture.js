@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
     HUB_DECK, HUB_DESKS, HUB_DESK, HUB_BAR, HUB_STOOLS, HUB_LOUNGE,
-    HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS, HUB_ENTRANCE_POSTS, hubStepHeight
+    HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS, HUB_ENTRANCE_POSTS, HUB_ENTRANCE_SIGN, hubStepHeight
 } from './hub-layout.js';
 
 function makeWoodGrain() {
@@ -198,9 +198,11 @@ function buildDeck(group, terrain, m) {
         box(group, m.walnut, [0.13, height, 0.13], [entrance, height / 2, railZ], 0.012, true);
         box(group, m.frame, [0.22, 0.12, 0.22], [entrance, 0.06, railZ], 0.015);
     }
-    box(group, m.walnut, [0.23, 0.18, stairWidth + 0.44], [entrance, 2.55, stairZ], 0.022, true);
-    box(group, m.indigo, [0.105, 0.39, 1.87], [entrance, 2.29, stairZ], 0.024);
-    addSign(group, 'Sakura Hub', 'V I L L A G E   &   C A F É', 1.83, 0.36, entrance - 0.056, 2.29, stairZ, -Math.PI / 2);
+    const sign = HUB_ENTRANCE_SIGN;
+    box(group, m.walnut, [0.23, 0.18, stairWidth + 0.44], [entrance, HUB_ENTRANCE_POSTS[0].top - surfaceY, stairZ], 0.022, true);
+    box(group, m.indigo, [sign.depth, sign.height, sign.width], [entrance, sign.y - surfaceY, stairZ], 0.024);
+    addSign(group, 'Sakura Hub', 'V I L L A G E   &   C A F É', sign.width - .04, sign.height - .03,
+        entrance - sign.depth / 2 - .0035, sign.y - surfaceY, stairZ, -Math.PI / 2);
     batchFurniture(group);
 }
 

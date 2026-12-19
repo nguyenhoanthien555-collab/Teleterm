@@ -167,9 +167,9 @@ export const RIVER_STONES = Array.from({ length: 9 }, (_, i) => ({
     topY: -0.035 + 0.024 * Math.sin(i * 1.9)
 }));
 export const ALPINE_OVERLOOK = {
-    x: 34, z: -48, halfSize: 2.5, platformLift: 0.06,
+    x: 34, z: -48,
     telescope: { x: 34.85, z: -46.45, target: { x: 38.4, y: 2.55, z: -26.2 } },
-    gravelPad: { x: 33.2, z: -46.5, radius: 2.6 }
+    gravelPad: { x: 33.2, z: -46.5, radius: 2.6, lift: .035 }
 };
 ALPINE_OVERLOOK.telescope.rotationY = Math.atan2(
     ALPINE_OVERLOOK.telescope.x - ALPINE_OVERLOOK.telescope.target.x,
@@ -219,7 +219,6 @@ export function isOnRiverBridge(x, z) {
 }
 
 export function getOverlookFloor(terrain, x, z, ground = terrain.getTerrainHeight(x, z)) {
-    const { x: centerX, z: centerZ, halfSize, platformLift } = ALPINE_OVERLOOK;
-    if (Math.abs(x - centerX) > halfSize || Math.abs(z - centerZ) > halfSize) return ground;
-    return Math.max(ground, terrain.getTerrainHeight(centerX, centerZ) + platformLift);
+    const pad = ALPINE_OVERLOOK.gravelPad;
+    return (x-pad.x)**2 + (z-pad.z)**2 <= pad.radius**2 ? ground + pad.lift : ground;
 }

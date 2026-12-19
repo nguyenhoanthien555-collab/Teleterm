@@ -32,9 +32,7 @@ export class PathSystem {
         return nearest;
     }
 
-    build() {
-        const pathGroup = new THREE.Group();
-
+    createMainCurve() {
         // 1. Primary Arterial Road: Connects North Village through Hub down to South Beach
         // z: -32 (Village) -> 4.2 (Hub) -> 27 (River Bridge) -> 76 (Beach Pier)
         const mainWaypoints = [
@@ -48,7 +46,10 @@ export class PathSystem {
             new THREE.Vector3(4.0, 0, 27.91),// River Bridge Deck Arch Center
             new THREE.Vector3(4.1, 0, 35.01),// River Bridge South Abutment
             new THREE.Vector3(5.5, 0, 45),   // Approaching coastal dunes
-            new THREE.Vector3(7.5, 0, 60),   // Dry sand path
+            new THREE.Vector3(8.3, 0, 59),   // Dry sand path
+            new THREE.Vector3(10.5, 0, 64),  // Finish the bend before the beach gate
+            new THREE.Vector3(10.5, 0, 65),  // Warp landing
+            new THREE.Vector3(10.5, 0, 68),  // Between the gate posts
             new THREE.Vector3(10.5, 0, 74.5)   // Pier dock entrance
         ];
 
@@ -64,7 +65,12 @@ export class PathSystem {
             return new THREE.Vector3(pt.x, y, pt.z);
         });
 
-        this.pathCurve = new THREE.CatmullRomCurve3(mainCurvePoints);
+        return new THREE.CatmullRomCurve3(mainCurvePoints);
+    }
+
+    build() {
+        const pathGroup = new THREE.Group();
+        this.pathCurve = this.createMainCurve();
 
         // 2. Hilltop Overlook & Cherry Grove Branch: Curves gracefully along the western entrance of Developer Hub
         const hillWaypoints = [
@@ -236,7 +242,8 @@ export class PathSystem {
         const indices = [];
 
         // Center vertex
-        const centerY = this.terrainSystem.getTerrainHeight(padX, padZ) + 0.035;
+        const lift = ALPINE_OVERLOOK.gravelPad.lift;
+        const centerY = this.terrainSystem.getTerrainHeight(padX, padZ) + lift;
         positions.push(padX, centerY, padZ);
         uvs.push(0.5, 0.5);
         normals.push(0, 1, 0);
@@ -247,7 +254,7 @@ export class PathSystem {
                 const theta = (s / segments) * Math.PI * 2;
                 const px = padX + Math.cos(theta) * rad;
                 const pz = padZ + Math.sin(theta) * rad;
-                const py = this.terrainSystem.getTerrainHeight(px, pz) + 0.035;
+                const py = this.terrainSystem.getTerrainHeight(px, pz) + lift;
                 positions.push(px, py, pz);
                 uvs.push(0.5 + Math.cos(theta) * (r / rings) * 0.5, 0.5 + Math.sin(theta) * (r / rings) * 0.5);
                 normals.push(0, 1, 0);

@@ -127,6 +127,14 @@ async function run() {
         for (const [key, value] of Object.entries(applied)) assert.equal(value, expected[key], key);
         console.log(JSON.stringify({ applied }));
         await wait(5000);
+        if (process.argv.includes('--crowd')) {
+            await require('./valley-crowd.cjs')(page);
+            return assert.deepEqual(errors, []);
+        }
+        if (process.argv.includes('--routes')) {
+            await require('./valley-routes.cjs')(page);
+            return assert.deepEqual(errors, []);
+        }
         if (endurance) {
             await checkWarps(page);
             return assert.deepEqual(errors, []);

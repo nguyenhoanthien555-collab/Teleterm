@@ -6,10 +6,10 @@ Phạm vi hiện tại giữ nguyên Kumorin và Sakura Alice, bỏ pet theo yê
 
 | Mốc | Bằng chứng mới | Phần chưa xác nhận |
 | --- | --- | --- |
-| 0 | Chạy `node test/valley-benchmark.cjs` trên Chrome với Max, High và Low giả lập, mỗi cấu hình ba vòng qua Hub, Maple, Deep Forest và Coast. Ghi median, p95, heap JS, lệnh vẽ, tam giác. | Chưa có cùng bài đo GPU với 30 và 60 avatar thật tại Hub. |
+| 0 | Chạy `node test/valley-benchmark.cjs` trên Chrome với Max, High và Low giả lập, mỗi cấu hình ba vòng qua Hub, Maple, Deep Forest và Coast. Thêm `--crowd` đo tại đường vào Hub với 30 và 60 bản sao Sakura Alice dựng bằng hệ thống multiplayer. | Bản sao đứng yên, không đo tải mạng hay nhiều người cùng di chuyển. |
 | 1 | `--warps` gọi 20 lần qua 6 cổng. Kiểm vùng, vị trí, va chạm tại đích và 42 ID tương tác sau từng lần. Từ lần 9 đến 20 bộ đếm WebGL giữ 624 geometry và 193 texture. Kiểm 120 mẫu quanh biên 10 vùng. | ID tồn tại chưa chứng minh dùng được mọi thao tác ở cả ba kiểu nhập. |
 | 2 | Kiểm hội thoại Lumina, ngồi gõ phím, thoát, chạy, nhảy, hủy cử chỉ. Kiểm giao diện Anh và Việt trên Chrome cảm ứng 320 × 568 và 568 × 320. | Duyệt hình trên thiết bị thật. |
-| 3–4 | Dời ba khối đá và collider, mở đường đèn qua rừng, trồng hai hàng thông, thử camera hai chiều ở ba góc. | Chưa chạy liên tục mọi tuyến cả ngày và đêm, cả hai hướng với ba góc. |
+| 3–4 | Dời ba khối đá và collider, mở đường đèn qua rừng, trồng hai hàng thông. Chạy `node test/valley-benchmark.cjs --routes` trên Chrome Max, 6 tuyến × 2 hướng × 3 góc × 2 thời điểm. Cả 72 lượt đều đến đích. | Đã đo vị trí gốc nhân vật, cần kiểm tra thêm tiếp xúc từng bàn chân khi đổi tốc độ. |
 | 5 | Kiểm 25 ảnh tại Hub, sông, rừng, onsen, biển qua bốn thời điểm và mưa. Mưa theo vị trí người chơi, tránh mái che, tự chạy 15:15–16:30 giờ game. | Đánh giá âm thanh theo vùng trên thiết bị thật. |
 | 6 | Kiểm sáu người từ xa sau khi kết nối lại. Sửa nhãn chồng nhau và giữ hậu tố khi tên dài. SHA-256 Sakura Alice `76a750b2e6e32a12699dbf26743592b17872c64720a8f6ea0f68fe31a2179ca5`. | Chưa có bằng chứng mọi chuyển động chân và váy ở mọi tốc độ khung hình. |
 | 7 | Máy chủ thử riêng trên loopback với 30 người trong 20 giây và 60 người trong 25 giây. Mỗi bài có 2 lần kết nối lại, không mất kết nối ngoài dự kiến, p95 khoảng cách giữa hai bản tin 95,3 và 96,7 ms. | Chưa chạy staging VPS, Android và iPhone thật 15 phút, kiểm đủ trình duyệt và tải kéo dài. |
@@ -30,6 +30,14 @@ Trước khi đổi bóng NPC, High đạt 59,6–60,1 FPS và p95 tối đa 21 
 Đặt `TELETERM_QA_URL=http://127.0.0.1:4200` rồi chạy `node test/verify-valley-browser.cjs`. Đã thử vào và rời 25 ghế qua API, camera 5 hướng tại bàn đầu tiên, phím E và Escape ở kính, boombox, bảng làng, bản đồ, Pomodoro và khôi phục giờ sau chụp ảnh. Trên Chrome cảm ứng 568 × 320 và 667 × 375 đã xác nhận cột vào Hub không che người ngồi, thông báo nhiệm vụ không đè tên và nút nhảy.
 
 Hướng đề xuất là thung lũng miền quê Nhật cách điệu, với Hub công nghệ làm điểm nhấn. Giữ độ mềm của phong cảnh và Sakura Alice, dùng màu và silhouette để phân biệt nơi chốn. Gỗ dầu, đá phong hóa, đồng sẫm và giấy đèn tạo nền chung. Cyan, cam và ánh màn hình tập trung ở Hub, kiosk và bảng thông tin. [Audit bản RC1](WORLD_AUDIT.md)
+
+### Kiểm tra đường đi và tương tác
+
+Lần đo Max sau khi chỉnh đường đi đạt 71–76,7 FPS tại Hub, p95 tối đa 17,2 ms. Bài đo riêng `--crowd` dùng cùng cấu hình, camera cố định hướng vào Hub và 5 giây lấy mẫu mỗi mức. Với 30 / 60 nhân vật, kết quả ban đầu là 20 / 11,6 FPS, p95 60 / 106,2 ms và đỉnh 3.149.892 / 5.643.192 tam giác. Tải dựng hình khi đông người còn cao.
+
+Mỗi lượt bắt đầu bằng một lần dịch chuyển. Sau đó bộ điều khiển thật đi và chạy theo các điểm dẫn đường với bước thời gian 1/30 giây, bốn bước mỗi khung hình. Kiểm tra lúc 14h và 22h với góc camera 0,06 / 0,31 / 0,75 radian. Qua 21.266 bước, mức tăng độ cao lớn nhất giảm từ 58 xuống 14,3 cm sau khi thay mặt phẳng vô hình ở đài quan sát bằng cao độ nền sỏi. Số bước mất tiếp đất giảm từ 48 về 0. Khoảng cách camera tối thiểu 0,379 m. Đã kiểm tra riêng góc bị biển Hub che đầu và đường qua cổng biển.
+
+Trên Chrome 1440 × 900 tiếng Anh và cảm ứng giả lập 430 × 884 tiếng Việt, thử bốn kiểu bàn, ba chế độ hẹn giờ, tạm dừng, tiếp tục, đặt lại, lưu qua tải lại và các nút kiosk khách. Trên desktop kiểm tra thêm Alt+D, Tab và Escape. Trên Opera GX đã thử mua và uống trà, câu cá, nướng cá và qua cổng 20 lần.
 
 ## Bản đồ trải nghiệm
 

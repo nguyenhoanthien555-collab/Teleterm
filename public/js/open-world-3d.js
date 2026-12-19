@@ -23,7 +23,7 @@ import * as THREE from '/vendor/three/build/three.module.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { WorldComposition } from './world/world-composition.js?v=46';
-import { HUB_DECK, HUB_PERGOLA, HUB_ENTRANCE_POSTS, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
+import { HUB_DECK, HUB_PERGOLA, HUB_ENTRANCE_POSTS, hubEntranceClearance, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
 import { WorldCollisionSystem } from './world/world-collision-system.js?v=39';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
 import { OverheadUiSystem } from './ui/overhead-ui-system.js?v=36';
@@ -2944,6 +2944,11 @@ export class OpenWorld3D {
                 this.setAutoRun(false);
                 let close;
                 switch (overlay?.id) {
+                    case 'desk-decor-modal':
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!e.repeat) this.worldComposition?.deskDecor?.closeModal();
+                        return;
                     case 'modal-player-inventory':
                         close = () => window.playerInventory?.closeInventory();
                         break;
@@ -3560,6 +3565,7 @@ export class OpenWorld3D {
         // A centre ray misses posts beside the lens. Leave a margin for the near plane.
         const horizontal = direction.x ** 2 + direction.z ** 2;
         if (!this.kumorin?.active && horizontal > .01) {
+            clearance = hubEntranceClearance(focus, direction, clearance);
             for (const post of this.cameraPosts) {
                 const dx = post.x - focus.x, dz = post.z - focus.z;
                 const t = (dx * direction.x + dz * direction.z) / horizontal;

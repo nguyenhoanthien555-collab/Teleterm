@@ -27,6 +27,28 @@ export const HUB_PERGOLA = { left: -5.55, right: 3.25, front: -1.66, back: -4.67
 export const HUB_ENTRANCE_POSTS = [HUB_DECK.stairs.minZ, HUB_DECK.stairs.maxZ].map(z => ({
     x: HUB_DECK.stairs.maxX + .18, z, top: HUB_DECK.surfaceY + 2.55, radius: .4
 }));
+export const HUB_ENTRANCE_SIGN = {
+    x: HUB_ENTRANCE_POSTS[0].x, z: (HUB_DECK.stairs.minZ + HUB_DECK.stairs.maxZ) / 2,
+    y: HUB_DECK.surfaceY + 2.29, width: 1.87, height: .39, depth: .105
+};
+
+// Sweep the sight line to the crown as well as the camera's chest-height focus.
+// A centre ray alone can pass just under the board while it hides the head.
+export function hubEntranceClearance(focus, direction, clearance) {
+    const sign = HUB_ENTRANCE_SIGN;
+    const dx = sign.x - focus.x;
+    if (Math.abs(dx) > clearance || Math.abs(direction.x) < .001) return clearance;
+    const t = dx / direction.x;
+    if (t < 0 || t > clearance + .24) return clearance;
+    const gap = Math.abs(focus.z + t * direction.z - sign.z);
+    if (gap > (HUB_DECK.stairs.maxZ - HUB_DECK.stairs.minZ) / 2 + .35) return clearance;
+    const top = HUB_ENTRANCE_POSTS[0].top;
+    const bottom = gap < sign.width / 2 + .14 ? sign.y - sign.height / 2 : top - .09;
+    const y = focus.y + t * direction.y;
+    const span = Math.max(0, 1 - t / clearance);
+    if (y + .54 * span + .14 < bottom || y - 1.22 * span - .14 > top + .09) return clearance;
+    return Math.max(.22, Math.min(clearance, t - .29));
+}
 export const HUB_PLANTERS = [
     { x: -5.55, z: 3.96 }, { x: -5.57, z: -3.78 }, { x: 4.99, z: -4.18 }, { x: 4.98, z: 4.52 }
 ];

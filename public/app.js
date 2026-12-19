@@ -969,6 +969,9 @@ class TeleTermApp {
             closeDrawer();
 
             switch (action) {
+                case 'open-desk-decor':
+                    window.modularDeskDecor?.toggleModal(btnTrigger);
+                    break;
                 case 'open-private-host':
                     this.openPrivateHostLink();
                     break;

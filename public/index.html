@@ -178,6 +178,9 @@
             <button id="btn-open-customizer" class="cyber-btn-nav" title="Customize 3D Avatar & Skin" aria-label="Avatar Skin Customizer">
                 <span class="tt-icon" data-icon="shirt" data-size="15"></span> <span data-i18n="nav_skin">Skin</span>
             </button>
+            <button id="btn-open-desk-decor" class="cyber-btn-nav" type="button" aria-haspopup="dialog" aria-controls="desk-decor-modal" aria-keyshortcuts="Alt+D" title="Desk decor (Alt+D)" data-i18n-title="desk_shortcut">
+                <span class="tt-icon" data-icon="coffee" data-size="16"></span><span data-i18n="desk_title">Desk decor</span>
+            </button>
             <!-- Fish Dex Encyclopedia Trigger (Alt + F) -->
             <button id="btn-open-fish-dex" class="cyber-btn-nav" title="Zen Fish Dex Encyclopedia (Alt + F)" aria-label="Fish Dex Encyclopedia (Alt + F)">
                 <span class="tt-icon" data-icon="fish" data-size="15"></span> <span>Fish Dex</span>
@@ -868,6 +871,13 @@
                                 <span class="mob-tool-name" data-i18n="tile_gfx_name">Graphics Settings</span>
                                 <span class="mob-tool-sub" data-i18n="tile_gfx_sub">Shaders, FPS & Anti-aliasing</span>
                             </div>
+                        </button>
+                        <button type="button" class="mob-tool-tile" data-mob-action="open-desk-decor" aria-haspopup="dialog" aria-controls="desk-decor-modal">
+                            <span class="mob-tool-icon tt-icon" data-icon="coffee" data-size="16"></span>
+                            <span class="mob-tool-info">
+                                <span class="mob-tool-name" data-i18n="desk_title">Desk decor</span>
+                                <span class="mob-tool-sub" data-i18n="desk_sub">Desk styles and focus timer</span>
+                            </span>
                         </button>
                         <button type="button" class="mob-tool-tile" data-mob-action="toggle-lofi">
                             <span class="mob-tool-icon tt-icon" data-icon="headphones" data-size="16"></span>

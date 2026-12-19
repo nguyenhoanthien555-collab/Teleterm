@@ -21,6 +21,8 @@ import { HUB_DESKS, hubPosition } from './hub-layout.js';
  * - Persistence across sessions via localStorage (`teleterm_desk_prefs_v1`)
  * - Quick Access UI Popover (`Alt + D`) and compact HUD trigger
  */
+const deskText = (key, params) => window.TeleTermI18n.t(key, params);
+
 export class ModularDeskDecorSystem {
     constructor(scene, options = {}) {
         this.scene = scene;
@@ -537,22 +539,14 @@ export class ModularDeskDecorSystem {
             });
         });
 
-        // Update UI selection
-        if (this.modalEl) {
-            this.modalEl.querySelectorAll('.preset-card').forEach(card => {
-                card.classList.toggle('active', card.getAttribute('data-preset') === presetName);
-            });
-        }
+        this.updateDeskSelection();
+        if (this.onToast) this.onToast(deskText('desk_saved', { preset: deskText('desk_' + presetName) }), 'info');
+    }
 
-        if (this.onToast) {
-            const titles = {
-                minimalist: 'Minimalist (Espresso & Stylus)',
-                zen_nature: 'Zen Nature (Mini Bonsai & Matcha)',
-                cyber_hacker: 'Cyber Hacker (Rubber Duck & Energy)',
-                cozy_cafe: 'Cozy Cafe (Latte & Maneki-neko)'
-            };
-            this.onToast(`Desk Decor: ${titles[presetName] || presetName}`, 'info');
-        }
+    updateDeskSelection() {
+        this.modalEl?.querySelectorAll('.preset-card').forEach(card => {
+            card.setAttribute('aria-pressed', String(card.dataset.preset === this.preferences.activePreset));
+        });
     }
 
     // ==================== POMODORO FOCUS ENGINE ====================
@@ -572,7 +566,7 @@ export class ModularDeskDecorSystem {
 
         this.updatePomodoroUI();
         if (this.onToast) {
-            this.onToast(`🔥 Pomodoro Focus started (${Math.round(sec / 60)} min)`, 'success');
+            this.onToast(deskText('desk_started', { minutes: sec / 60 }), 'success');
         }
     }
 
@@ -581,7 +575,7 @@ export class ModularDeskDecorSystem {
             this.pomodoro.state = 'PAUSED';
             this.pomodoro.remainingSec = Math.max(0, (this.pomodoro.endTimeMs - performance.now()) / 1000);
             this.updatePomodoroUI();
-            if (this.onToast) this.onToast('Pomodoro Focus paused', 'info');
+            if (this.onToast) this.onToast(deskText('desk_paused'), 'info');
         }
     }
 
@@ -590,7 +584,7 @@ export class ModularDeskDecorSystem {
             this.pomodoro.state = 'RUNNING';
             this.pomodoro.endTimeMs = performance.now() + this.pomodoro.remainingSec * 1000;
             this.updatePomodoroUI();
-            if (this.onToast) this.onToast('Pomodoro Focus resumed', 'success');
+            if (this.onToast) this.onToast(deskText('desk_resumed'), 'success');
         }
     }
 
@@ -612,7 +606,7 @@ export class ModularDeskDecorSystem {
             this.onReward({ xp: 30, coins: 50, reason: 'Pomodoro Deep Work Completion' });
         }
         if (this.onToast) {
-            this.onToast('🏆 Pomodoro Session Complete! +50 Dev Coins • +30 Zen XP', 'success');
+            this.onToast(deskText('desk_done'), 'success');
         }
 
         this.updatePomodoroUI();
@@ -625,240 +619,126 @@ export class ModularDeskDecorSystem {
     }
 
     updatePomodoroUI() {
-        if (!this.modalEl) return;
-        const timeEl = this.modalEl.querySelector('#pomodoro-display');
-        const startBtn = this.modalEl.querySelector('#btn-pomodoro-start');
-        const statsEl = this.modalEl.querySelector('#pomodoro-stats');
-
-        if (timeEl) {
-            timeEl.textContent = this.formatTime(this.pomodoro.remainingSec);
-            timeEl.style.color = this.pomodoro.state === 'RUNNING' ? '#38bdf8' : '#f8fafc';
-        }
-        if (startBtn) {
-            if (this.pomodoro.state === 'RUNNING') {
-                startBtn.textContent = 'Pause';
-                startBtn.classList.add('running');
-            } else if (this.pomodoro.state === 'PAUSED') {
-                startBtn.textContent = 'Resume';
-                startBtn.classList.remove('running');
-            } else {
-                startBtn.textContent = 'Start Focus';
-                startBtn.classList.remove('running');
-            }
-        }
-        if (statsEl) {
-            statsEl.textContent = `Completed: ${this.preferences.completedSessions} | 🪙 ${this.preferences.focusCoins} Focus Coins`;
-        }
-    }
-
-    // ==================== UI POPOVER & SHORTCUT ====================
-
-    initKeyboardShortcut() {
-        if (typeof window === 'undefined') return;
-        window.addEventListener('keydown', (e) => {
-            if (e.altKey && (e.key === 'd' || e.key === 'D')) {
-                e.preventDefault();
-                this.toggleModal();
-            }
+        const dialog = this.modalEl;
+        if (!dialog?.open) return;
+        const { remainingSec, state, mode } = this.pomodoro;
+        dialog.querySelector('#pomodoro-display').textContent = this.formatTime(Math.ceil(remainingSec));
+        const action = state === 'RUNNING' ? 'desk_pause' : state === 'PAUSED' ? 'desk_resume' : 'desk_start';
+        dialog.querySelector('#btn-pomodoro-start').textContent = deskText(action);
+        dialog.querySelector('#pomodoro-stats').textContent = deskText('desk_stats', {
+            count: this.preferences.completedSessions, coins: this.preferences.focusCoins
+        });
+        dialog.querySelectorAll('[data-mode]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
         });
     }
 
-    toggleModal() {
-        this.isOpen = !this.isOpen;
-        if (this.modalEl) {
-            this.modalEl.style.display = this.isOpen ? 'flex' : 'none';
-            if (this.isOpen) {
-                this.updatePomodoroUI();
-            }
-        }
+    initKeyboardShortcut() {
+        if (typeof window === 'undefined') return;
+        window.addEventListener('keydown', e => {
+            if (!e.altKey || e.code !== 'KeyD' || e.ctrlKey || e.metaKey || e.repeat) return;
+            if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+            if (!this.isOpen && document.querySelector('dialog[open]')) return;
+            e.preventDefault();
+            this.toggleModal();
+        });
+    }
+
+    closeModal() {
+        if (!this.modalEl?.open) return;
+        this.isOpen = false;
+        this.modalEl.close();
+        this.modalEl.hidden = true;
+        this.returnFocus?.focus({ preventScroll: true });
+        this.returnFocus = null;
+    }
+
+    toggleModal(trigger = document.activeElement) {
+        if (this.modalEl.open) return this.closeModal();
+        this.returnFocus = trigger;
+        window.openWorld3D?.clearPlayerInput?.();
+        this.localizeDesk();
+        this.updateDeskSelection();
+        this.modalEl.hidden = false;
+        this.modalEl.showModal();
+        this.isOpen = true;
+        this.updatePomodoroUI();
+    }
+
+    localizeDesk() {
+        this.modalEl.querySelectorAll('[data-i18n]').forEach(el => {
+            el.textContent = deskText(el.dataset.i18n);
+        });
+        this.modalEl.querySelector('#btn-close-desk-decor').setAttribute('aria-label', deskText('gfx_close'));
     }
 
     initUI() {
         if (typeof document === 'undefined') return;
-
-        // 1. Add compact Header HUD Button if not present
-        const headerIcons = document.querySelector('.header-icon-group, .header-actions, .top-bar-right, #teleterm-header-controls');
-        if (headerIcons && !document.getElementById('btn-open-desk-decor')) {
-            const btn = document.createElement('button');
-            btn.id = 'btn-open-desk-decor';
-            btn.className = 'btn-compact-hud';
-            btn.setAttribute('title', 'Desk Decor & Focus [Alt + D]');
-            btn.style.cssText = `
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 24px;
-                height: 24px;
-                padding: 0;
-                background: rgba(15, 23, 42, 0.7);
-                border: 1px solid rgba(56, 189, 248, 0.35);
-                border-radius: 6px;
-                color: #38bdf8;
-                cursor: pointer;
-                transition: all 0.2s ease;
-                margin-left: 4px;
-            `;
-            const iconSvg = window.TeleTermIcons ? window.TeleTermIcons.renderSVGOnly('coffee', { size: 13 }) : '☕';
-            btn.innerHTML = iconSvg;
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.toggleModal();
-            });
-            headerIcons.appendChild(btn);
-        }
-
-        // 2. Build Floating Glassmorphism Modal Popover
-        let modal = document.getElementById('desk-decor-modal');
-        if (!modal) {
-            modal = document.createElement('div');
-            modal.id = 'desk-decor-modal';
-            modal.style.cssText = `
-                position: fixed;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%);
-                width: 440px;
-                max-width: 92vw;
-                background: rgba(15, 23, 42, 0.94);
-                backdrop-filter: blur(16px);
-                border: 1px solid rgba(56, 189, 248, 0.35);
-                border-radius: 12px;
-                box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7), 0 0 24px rgba(56, 189, 248, 0.2);
-                color: #f8fafc;
-                font-family: 'JetBrains Mono', -apple-system, sans-serif;
-                padding: 20px;
-                z-index: 10000;
-                display: none;
-                flex-direction: column;
-                gap: 16px;
-            `;
-
-            modal.innerHTML = `
-                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 12px;">
-                    <div>
-                        <div style="font-size: 10px; font-weight: 700; color: #38bdf8; letter-spacing: 1px; text-transform: uppercase;">Developer Hub Co-working</div>
-                        <div style="font-size: 15px; font-weight: 700; color: #ffffff;">Desk Decor & Focus [Alt+D]</div>
-                    </div>
-                    <button id="btn-close-desk-decor" style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 16px; padding: 4px;">✕</button>
-                </div>
-
-                <!-- 4 Preset Cards -->
-                <div>
-                    <div style="font-size: 11px; color: #94a3b8; margin-bottom: 8px;">CHOOSE DESK STYLE:</div>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                        <div class="preset-card ${this.preferences.activePreset === 'minimalist' ? 'active' : ''}" data-preset="minimalist" style="
-                            padding: 10px; background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; cursor: pointer; transition: all 0.2s;
-                        ">
-                            <div style="font-size: 12px; font-weight: 600; color: #f8fafc;">☕ Minimalist</div>
-                            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Espresso cup & stylus</div>
-                        </div>
-                        <div class="preset-card ${this.preferences.activePreset === 'zen_nature' ? 'active' : ''}" data-preset="zen_nature" style="
-                            padding: 10px; background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; cursor: pointer; transition: all 0.2s;
-                        ">
-                            <div style="font-size: 12px; font-weight: 600; color: #4ade80;">🌱 Zen Nature</div>
-                            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Mini Bonsai & Matcha</div>
-                        </div>
-                        <div class="preset-card ${this.preferences.activePreset === 'cyber_hacker' ? 'active' : ''}" data-preset="cyber_hacker" style="
-                            padding: 10px; background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; cursor: pointer; transition: all 0.2s;
-                        ">
-                            <div style="font-size: 12px; font-weight: 600; color: #facc15;">🦆 Cyber Hacker</div>
-                            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Rubber Duck & Energy</div>
-                        </div>
-                        <div class="preset-card ${this.preferences.activePreset === 'cozy_cafe' ? 'active' : ''}" data-preset="cozy_cafe" style="
-                            padding: 10px; background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; cursor: pointer; transition: all 0.2s;
-                        ">
-                            <div style="font-size: 12px; font-weight: 600; color: #f472b6;">🌸 Cozy Cafe</div>
-                            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Latte & Maneki-neko</div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Pomodoro Section -->
-                <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 8px; padding: 12px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <span style="font-size: 11px; font-weight: 600; color: #38bdf8;">POMODORO FOCUS TIMER</span>
-                        <div style="display: flex; gap: 4px;">
-                            <button class="btn-pomo-mode" data-mode="work_25" style="background: rgba(56, 189, 248, 0.2); border: 1px solid rgba(56, 189, 248, 0.4); color: #38bdf8; font-size: 10px; padding: 2px 6px; border-radius: 4px; cursor: pointer;">25m</button>
-                            <button class="btn-pomo-mode" data-mode="break_5" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); color: #94a3b8; font-size: 10px; padding: 2px 6px; border-radius: 4px; cursor: pointer;">5m Break</button>
-                            <button class="btn-pomo-mode" data-mode="demo_1" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); color: #94a3b8; font-size: 10px; padding: 2px 6px; border-radius: 4px; cursor: pointer;">1m Demo</button>
-                        </div>
-                    </div>
-
-                    <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 10px;">
-                        <div id="pomodoro-display" style="font-size: 28px; font-weight: 800; color: #38bdf8; letter-spacing: 2px;">25:00</div>
-                        <div style="display: flex; gap: 6px;">
-                            <button id="btn-pomodoro-start" style="
-                                background: #0284c7; border: none; border-radius: 6px; color: white; padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s;
-                            ">Start Focus</button>
-                            <button id="btn-pomodoro-reset" style="
-                                background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #94a3b8; padding: 6px 10px; font-size: 12px; cursor: pointer;
-                            ">Reset</button>
-                        </div>
-                    </div>
-
-                    <div id="pomodoro-stats" style="font-size: 10px; color: #64748b; margin-top: 8px; text-align: right;">
-                        Completed: ${this.preferences.completedSessions} | 🪙 ${this.preferences.focusCoins} Focus Coins
-                    </div>
-                </div>
-            `;
-
-            // Active Card Highlight Style
-            const style = document.createElement('style');
-            style.textContent = `
-                .preset-card.active {
-                    border-color: #38bdf8 !important;
-                    background: rgba(56, 189, 248, 0.15) !important;
-                    box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
-                }
-                .preset-card:hover {
-                    border-color: rgba(56, 189, 248, 0.5);
-                }
-            `;
-            document.head.appendChild(style);
-
-            document.body.appendChild(modal);
-
-            // Bind Events
-            modal.querySelector('#btn-close-desk-decor').addEventListener('click', () => this.toggleModal());
-
-            modal.querySelectorAll('.preset-card').forEach(card => {
-                card.addEventListener('click', () => {
-                    const preset = card.getAttribute('data-preset');
-                    this.applyPreset(preset);
-                });
-            });
-
-            modal.querySelectorAll('.btn-pomo-mode').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    modal.querySelectorAll('.btn-pomo-mode').forEach(b => {
-                        b.style.background = 'rgba(255,255,255,0.05)';
-                        b.style.borderColor = 'rgba(255,255,255,0.15)';
-                        b.style.color = '#94a3b8';
-                    });
-                    btn.style.background = 'rgba(56, 189, 248, 0.2)';
-                    btn.style.borderColor = 'rgba(56, 189, 248, 0.4)';
-                    btn.style.color = '#38bdf8';
-                    const mode = btn.getAttribute('data-mode');
-                    this.startPomodoro(mode);
-                });
-            });
-
-            const startBtn = modal.querySelector('#btn-pomodoro-start');
-            startBtn.addEventListener('click', () => {
-                if (this.pomodoro.state === 'RUNNING') {
-                    this.pausePomodoro();
-                } else if (this.pomodoro.state === 'PAUSED') {
-                    this.resumePomodoro();
-                } else {
-                    this.startPomodoro(this.pomodoro.mode);
-                }
-            });
-
-            modal.querySelector('#btn-pomodoro-reset').addEventListener('click', () => {
-                this.resetPomodoro();
-            });
-        }
-        this.modalEl = modal;
+        const dialog = document.createElement('dialog');
+        dialog.id = 'desk-decor-modal';
+        // The gameplay overlay selector ignores hidden dialogs when routing movement.
+        dialog.hidden = true;
+        dialog.setAttribute('aria-labelledby', 'desk-title');
+        const presets = ['minimalist', 'zen_nature', 'cyber_hacker', 'cozy_cafe'];
+        dialog.innerHTML = `
+            <div class="desk-heading">
+                <h2 id="desk-title" data-i18n="desk_title"></h2>
+                <button id="btn-close-desk-decor" autofocus>×</button>
+            </div>
+            <div class="desk-grid">
+                ${presets.map(key => `<button class="preset-card" data-preset="${key}">
+                    <b data-i18n="desk_${key}"></b><small data-i18n="desk_${key}_sub"></small>
+                </button>`).join('')}
+            </div>
+            <div class="desk-heading">
+                <h3 id="desk-timer-title" data-i18n="desk_timer"></h3>
+                <span role="timer" aria-labelledby="desk-timer-title" id="pomodoro-display"></span>
+            </div>
+            <div class="desk-modes">
+                <button class="btn-pomo-mode" data-mode="work_25" data-i18n="desk_work"></button>
+                <button class="btn-pomo-mode" data-mode="break_5" data-i18n="desk_break"></button>
+                <button class="btn-pomo-mode" data-mode="demo_1" data-i18n="desk_demo"></button>
+            </div>
+            <div class="desk-grid">
+                <button id="btn-pomodoro-start"></button>
+                <button id="btn-pomodoro-reset" data-i18n="desk_reset"></button>
+            </div>
+            <small id="pomodoro-stats" role="status"></small>`;
+        this.modalEl = dialog;
+        document.body.appendChild(dialog);
+        document.getElementById('btn-open-desk-decor')?.addEventListener('click', e => this.toggleModal(e.currentTarget));
+        window.addEventListener('teleterm-language-changed', () => {
+            if (dialog.open) {
+                this.localizeDesk();
+                this.updatePomodoroUI();
+            }
+        });
+        dialog.addEventListener('cancel', e => {
+            e.preventDefault();
+            this.closeModal();
+        });
+        dialog.addEventListener('keydown', e => {
+            if (e.key !== 'Tab') return;
+            const first = dialog.querySelector('#btn-close-desk-decor');
+            const last = dialog.querySelector('#btn-pomodoro-reset');
+            if (e.target === (e.shiftKey ? first : last)) {
+                e.preventDefault();
+                (e.shiftKey ? last : first).focus();
+            }
+        });
+        dialog.addEventListener('click', e => {
+            const button = e.target.closest('button');
+            if (!button) return;
+            if (button.id === 'btn-close-desk-decor') return this.closeModal();
+            if (button.dataset.preset) return this.applyPreset(button.dataset.preset);
+            if (button.dataset.mode) return this.startPomodoro(button.dataset.mode);
+            if (button.id === 'btn-pomodoro-reset') return this.resetPomodoro();
+            if (button.id === 'btn-pomodoro-start') {
+                if (this.pomodoro.state === 'RUNNING') return this.pausePomodoro();
+                if (this.pomodoro.state === 'PAUSED') return this.resumePomodoro();
+                this.startPomodoro(this.pomodoro.mode);
+            }
+        });
     }
 
     /**

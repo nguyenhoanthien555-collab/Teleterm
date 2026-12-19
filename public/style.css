@@ -8009,7 +8009,7 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
     display: none !important;
 }
 
-body.vn-active :is(#mobile-rpg-actions, #virtual-joystick-zone, #world-interact-prompt,
+body:is(.vn-active, :has(#desk-decor-modal[open], .hub-kiosk-panel[open])) :is(#mobile-rpg-actions, #virtual-joystick-zone, #world-interact-prompt,
     #player-inventory-hotbar, #hotbar-item-title-banner, #world-overhead-badges-container,
     .remote-player-nameplate, #btn-floating-chat-open, .genshin-quest-tracker, .tod-quest-toast) {
     display: none !important;
@@ -9729,6 +9729,53 @@ body.vn-active :is(#mobile-rpg-actions, #virtual-joystick-zone, #world-interact-
 .hub-kiosk-panel button:focus-visible { outline: 2px solid var(--claude-accent, #e28d6a); outline-offset: 2px; }
 .hub-kiosk-result { margin: 10px 0 0; line-height: 1.4; }
 .hub-kiosk-result:empty { display: none; }
+
+#desk-decor-modal {
+    box-sizing: border-box;
+    margin: auto;
+    width: min(460px, 94vw);
+    max-height: calc(100dvh - 28px);
+    padding: clamp(12px, 3vw, 22px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    color: #fff4e3;
+    background: #1a2825;
+    border: 1px solid #67786b;
+    border-radius: 18px;
+    box-shadow: 0 16px 56px #0006;
+}
+#desk-decor-modal::backdrop { background: #090f11aa; }
+#desk-decor-modal[open] { display: grid; gap: 12px; }
+#desk-decor-modal .desk-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#desk-decor-modal :is(h2, h3) { margin: 0; font-size: 18px; }
+#desk-decor-modal h3 { font-size: 15px; }
+#desk-decor-modal :is(.desk-grid, .desk-modes) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#desk-decor-modal .desk-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#desk-decor-modal button {
+    cursor: pointer;
+    background: #253732;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    min-height: 44px;
+    padding: 6px;
+    border: 1px solid #536963;
+    border-radius: 10px;
+}
+#desk-decor-modal button:hover { background: #345048; }
+#desk-decor-modal button:focus-visible { outline: 2px solid #ffca98; outline-offset: 2px; }
+#desk-decor-modal [aria-pressed=true] { background: #394839; border-color: #edbb82; color: #ffdaab; }
+#desk-decor-modal [aria-pressed=true]::before { content: '✓ '; }
+#desk-decor-modal .preset-card { text-align: left; padding: 10px; }
+#desk-decor-modal small { display: block; font-size: 13px; color: #c3d3ca; line-height: 1.4; }
+#desk-decor-modal #btn-close-desk-decor { min-width: 44px; font-size: 20px; }
+#desk-decor-modal #pomodoro-display { font: 600 26px monospace; color: #ffcc93; }
+#desk-decor-modal #btn-pomodoro-start { background: #edbb82; color: #1d211c; font-weight: bold; }
+#desk-decor-modal #pomodoro-stats { text-align: center; }
+@media (max-height: 480px) and (min-width: 600px) {
+    #desk-decor-modal[open] { width: min(760px, 94vw); grid-template-columns: 1.2fr 1fr; padding: 12px; gap: 8px 16px; }
+    #desk-decor-modal .desk-grid:nth-child(2) { grid-column: 1; grid-row: 2 / 5; }
+}
 
 .tod-quest-toast {
     position: fixed;

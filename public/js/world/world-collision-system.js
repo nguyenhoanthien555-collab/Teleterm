@@ -154,7 +154,7 @@ export class WorldCollisionSystem {
             return Math.max(rawY, getMapleBridgeFloor(this.terrain, x));
         }
 
-        // 7. ALPINE MOUNTAIN OVERLOOK PLATFORM (x in [31.5, 36.5], z in [-50.5, -45.5])
+        // The circular overlook follows the hillside at each gravel vertex.
         return this.terrain ? getOverlookFloor(this.terrain, x, z, rawY) : rawY;
     }
 
