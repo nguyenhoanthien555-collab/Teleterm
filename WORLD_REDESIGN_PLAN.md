@@ -8,7 +8,11 @@
 
 Chạy `node test/valley-benchmark.cjs --soles` trên Chrome Max. Bài thử đo 656 đỉnh giày so với độ cao mặt đi ở 30 và 60 Hz, hai chiều, ba tốc độ 2,15 / 3,8 / 7,2 m/s. Qua 48 lượt với 5.617 khung mô phỏng, độ xuyên sâu nhất ở Hub là 4,49 mm và Maple 0,99 mm. Không thấy xuyên mặt đi trên cầu sông và bến tàu. Khoảng hở lớn nhất của chân thấp hơn là 8,32 cm, gồm cả lúc chạy nhanh. Các phép đo dùng độ cao va chạm. Đặt `TELETERM_QA_SHOTS` để chụp thêm tám góc ngang giữa đường.
 
-Đã chạy lại 72/72 tuyến ngày đêm, 25 ghế và 5 tương tác. Cần xử lý trường hợp Kaede và người chơi cùng đứng trước Terminal lúc 22 giờ.
+Đã chạy lại 72/72 tuyến ngày đêm, 25 ghế và 5 tương tác. Ảnh tại Hub lúc 22 giờ cho thấy Kaede và người chơi đứng trùng trước Terminal.
+
+### Kaede tại Terminal
+
+Kaede xem màn hình từ bên cạnh, đổi phía qua lối giữa khi người chơi đến chỗ cô đứng. Bỏ đoạn đứng tại chỗ với trạng thái đi bộ 16 giây. Chạy `node test/valley-benchmark.cjs --kiosk` ở 22 giờ trong game. Khoảng cách nhỏ nhất tới điểm đứng trước máy là 1,03 m ở cả hai hướng. Kaede không chiếm chỗ sử dụng máy. Phím E mở và Escape đóng ở cả hai phía. Đã kiểm tra rời Terminal và thử riêng thao tác nhận ghế ở Maple.
 
 ### Bảng tên trong Hub và khi ngồi chung
 

@@ -288,8 +288,9 @@ async function runDeepVerification() {
                 sakuraAgent.jumpToRoutine(4);
             }
             if (kaedeAgent) {
-                // Routine step 4 is maple_picnic_stool_1
-                kaedeAgent.jumpToRoutine(4);
+                const tea = kaedeAgent.def.routine.findIndex(step => step.anchorId === 'maple_picnic_stool_1');
+                if (tea < 0) throw new Error('Missing Kaede tea break');
+                kaedeAgent.jumpToRoutine(tea);
             }
 
             // Position player as observer looking into the Maple Rest clearing

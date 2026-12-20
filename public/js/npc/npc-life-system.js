@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { npcNavSystem } from './npc-navigation-system.js';
-import { CHERRY_GROVE_BENCH } from '../world/hub-layout.js';
+import { CHERRY_GROVE_BENCH, HUB_KIOSK, hubPosition } from '../world/hub-layout.js';
 import { MAPLE_PONDSIDE } from '../world/landmark-layout.js';
+
+const monitor = hubPosition(HUB_KIOSK.x,HUB_KIOSK.z);
+const reviewSpots = [1.05,-1.05].map(offset =>
+    hubPosition(HUB_KIOSK.x+offset,HUB_KIOSK.z+HUB_KIOSK.approachZ));
 
 /**
  * NPC LIFE SYSTEM & SCHEDULE CONTROLLER
@@ -246,18 +250,11 @@ export const NPC_SCHEDULES = {
                 duration: 20.0
             },
             {
-                activity: 'walking',
-                anim: 'Walk',
-                statusText: '*walking to hub terminal*',
-                targetPos: { x: 17.8, z: -9.0 },
-                duration: 16.0
-            },
-            {
-                activity: 'typing',
-                anim: 'Typing',
-                statusText: '*benchmarking WebGL shaders*',
-                anchorId: 'hub_kiosk_terminal',
-                targetPos: { x: 17.8, z: -9.0 },
+                activity: 'reviewTerminal',
+                anim: 'Thinking',
+                transitText: '*walking to hub terminal*',
+                statusText: '*reviewing shader timings*',
+                targetPos: reviewSpots[0],
                 duration: 25.0
             },
             {
@@ -445,12 +442,14 @@ export class NpcLifeAgent {
 
         const curX = this.group.position.x;
         const curZ = this.group.position.z;
-        const target = this.interactionManager?.getAnchor(step.anchorId)?.position || step.targetPos;
+        const reviewing = step.activity === 'reviewTerminal';
+        const target = reviewing ? reviewSpots[this.reviewSide ?? 0] :
+            this.interactionManager?.getAnchor(step.anchorId)?.position || step.targetPos;
         const targetX = target.x;
         const targetZ = target.z;
         const dist = Math.hypot(targetX - curX, targetZ - curZ);
 
-        if (dist > 0.4) {
+        if (dist > (reviewing ? .07 : .4)) {
             this.state = 'walking';
             if (this.retargeter) {
                 this.retargeter.isSeated = false;
@@ -470,10 +469,11 @@ export class NpcLifeAgent {
             this.currentWaypointIdx = 0;
             const firstWp = this.pathWaypoints[0];
             this.targetPos.set(firstWp.x, 0, firstWp.z);
-            this.updateBadge(step.statusText || `*walking to ${step.activity}*`);
+            this.updateBadge(step.transitText || step.statusText || `*walking to ${step.activity}*`);
         } else {
             // Already at destination: begin activity
             this.state = 'working';
+            if (reviewing) this.group.rotation.y = Math.atan2(monitor.x-curX,monitor.z-curZ);
             let animToPlay = step.anim || 'Idle';
 
             // SEAT ANCHOR RESOLUTION & ZERO AIR-SITTING ENFORCEMENT
@@ -539,6 +539,16 @@ export class NpcLifeAgent {
 
         // 1. Calculate Distance to Player for Animation Distance LOD with Hysteresis & Smooth Blending
         const pPos = playerPos || window.openWorld3D?.player?.position;
+        // Keep the keyboard and its approach open. If the player takes the
+        // observation spot, walk around via the aisle and stay on the new side.
+        if (step.activity === 'reviewTerminal' && pPos) {
+            const side = this.reviewSide ?? 0;
+            const spot = reviewSpots[side];
+            if (Math.hypot(pPos.x-spot.x,pPos.z-spot.z) < .82 && Math.abs(pPos.y-spot.y)<1) {
+                this.reviewSide = 1-side;
+                this.applyCurrentRoutineStep();
+            }
+        }
         let dist = 0;
         if (pPos) {
             dist = Math.hypot(this.group.position.x - pPos.x, this.group.position.z - pPos.z);
@@ -612,7 +622,9 @@ export class NpcLifeAgent {
             const dz = this.targetPos.z - curZ;
             const dist = Math.hypot(dx, dz);
 
-            if (dist > 0.4) {
+            const terminalApproach = step.activity === 'reviewTerminal' &&
+                this.currentWaypointIdx === this.pathWaypoints.length-1;
+            if (dist > (terminalApproach ? .07 : .4)) {
                 // Move towards current waypoint
                 const stepDist = Math.min(dist, this.moveSpeed * delta);
                 const dirX = dx / dist;
@@ -680,6 +692,7 @@ export class NpcLifeAgent {
 
                 // Arrived at final destination!
                 this.state = 'working';
+                if (terminalApproach) this.group.rotation.y = Math.atan2(monitor.x-curX,monitor.z-curZ);
                 this.stepTimer = 0;
                 let animToPlay = step.anim || 'Idle';
 
