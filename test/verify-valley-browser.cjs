@@ -38,6 +38,61 @@ async function verify(page) {
     }
     console.log('Seat entry and exit passed', seats.length);
 
+    // Sample the actual skinned dress after blending, not just the seat anchor.
+    for (const id of ['beach_pier_bench','hub_cafe_lounge_chair','bamboo_tea_mat_1','river_valley_bench']) {
+        await page.evaluate(id=>{
+            const w = window.openWorld3D;
+            const a = w.interactionManager.getAnchor(id);
+            w.teleportPlayer(a.position.x,a.position.z+.78);
+            w.canvas.focus();
+        },id);
+        await page.waitForFunction(id=>window.openWorld3D.interactTargetKey==='anchor:'+id,{},id);
+        await page.keyboard.press('e');
+        await page.waitForFunction(()=>window.openWorld3D.retargeter.isSeated);
+        await new Promise(resolve=>setTimeout(resolve,1100));
+        const sample = await page.evaluate(()=>{
+            const w = window.openWorld3D;
+            const rig = w.retargeter;
+            const point = w.player.position.clone();
+            const toLocal = w.player.matrixWorld.clone().invert();
+            const mat = w.currentSeatAnchor.category==='tatami';
+            const stool = w.currentSeatAnchor.isBarStool;
+            const surface = mat ? 0 : w.currentSeatAnchor.sitHeightOffset;
+            let gap = Infinity, count = 0;
+            const feet = [Infinity,Infinity];
+            rig.model.traverse(mesh=>{
+                // Sakura Alice shares attributes between primitives. Sample only
+                // the indices referenced by its dress, apron, lining and boots.
+                if (!mesh.isSkinnedMesh || !/Body.*_[2467]$/.test(mesh.name)) return;
+                const indices = new Set(mesh.geometry.index.array);
+                for (const i of indices) {
+                    mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld).applyMatrix4(toLocal);
+                    if (mesh.name.endsWith('_7')) {
+                        if (stool && Math.abs(Math.hypot(point.x,point.z)-.178)>.012) continue;
+                        const side = point.x<0 ? 0 : 1;
+                        feet[side] = Math.min(feet[side],point.y-(stool ? .23 : 0));
+                        continue;
+                    }
+                    if (stool ? Math.hypot(point.x,point.z)>.22 :
+                        !mat && (point.z < -.18 || point.z > .06 || Math.abs(point.x) > .27)) continue;
+                    gap = Math.min(gap,point.y-surface);
+                    count++;
+                }
+            });
+            return {gap,count,feet,lap:rig.lapWeight};
+        });
+        console.log(id,sample);
+        assert.ok(sample.count>0 && sample.lap>.9);
+        assert.ok(Number.isFinite(sample.gap) && sample.gap>=-.003 && sample.gap<.02,id+' hem clearance');
+        assert.ok(sample.feet.every(d=>Number.isFinite(d) && d>=-.003 && d<.012),id+' sole clearance');
+        await page.keyboard.press('e');
+        await page.waitForFunction(()=>{
+            const rig = window.openWorld3D.retargeter;
+            return !rig.isSeated && [...rig.skirtBones.back,...rig.skirtBones.side].every(b=>
+                !b.userData.drapeOrigin || (b.position.equals(b.userData.drapeOrigin) && b.scale.y===b.userData.drapeScale));
+        });
+    }
+
     const desk = await page.evaluate(() => {
         const w = window.openWorld3D;
         const chair = w.interactionManager.getAnchor('hub_desk_chair_1');

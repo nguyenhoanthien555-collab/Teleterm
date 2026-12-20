@@ -2,6 +2,21 @@
 
 ## Cập nhật ngày 20/12/2026
 
+### Váy và tư thế ngồi trên model Sakura Alice
+
+Giữ nguyên tệp GLB. Hai lớp váy ở đường nối sau hông dùng chung hướng khi quỳ. Vạt sau thu lại trên ghế, vạt trước phủ đùi. Đã chỉnh cổ tay, gối và cổ chân theo chiếu, ghế thường và vòng đồng của ghế cao. Khi tay trống ở quầy, nhân vật đặt tay trên đùi thay vì nâng cốc vô hình.
+
+Đặt `TELETERM_QA_URL=http://127.0.0.1:4200` rồi chạy `node test/verify-valley-browser.cjs`. Lượt Chrome kiểm tra vào và rời 25 ghế. Tại bốn điểm dưới đây, bài thử dùng phím E và đo các đỉnh sau khi tạo dáng, rồi kiểm tra xương váy trở về vị trí và tỉ lệ gốc khi đứng dậy.
+
+| Điểm thử | Khoảng hở thấp nhất của váy trên vùng đỡ | Khoảng hở đế giày |
+|---|---:|---:|
+| Ghế bến tàu | 5,1 mm | 2,5 mm |
+| Ghế cao quầy cà phê | 11,9 mm | 2,4–2,7 mm trên vòng đồng |
+| Chiếu trà số 1 | 7,4 mm | 5,0 mm |
+| Ghế bờ sông | 5,9 mm | 2,5 mm |
+
+Đã xem 15 ảnh ở ba vị trí đầu, mỗi vị trí năm góc. Số đo áp dụng cho tư thế ổn định của model mặc định. Chưa kiểm chứng mọi khung hình chuyển tư thế hay trang phục tùy chỉnh.
+
 ### Thử 42 điểm tương tác bằng ba cách
 
 Chạy `node test/valley-inputs.cjs` trên game loopback cổng 4200. Mỗi lượt tạo khách riêng, đưa người chơi tới cạnh từng điểm rồi thao tác qua giao diện. Chrome 960 × 600 đạt 42/42 bằng phím và 42/42 bằng chuột. Chrome mô phỏng cảm ứng ngang 740 × 380 đạt 42/42. Đã kiểm tra vào và rời 25 chỗ ngồi, 7 biển chỉ đường, 2 bảng tin, kính viễn vọng, Pomodoro, loa, xe đạp, kiosk, máy bán nước, quầy Kaito và bếp. Lượt này kiểm tra thao tác tại chỗ. Chưa xác nhận đường đi bộ đến mọi điểm hoặc thiết bị cảm ứng thật.

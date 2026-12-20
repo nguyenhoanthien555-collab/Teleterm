@@ -175,6 +175,10 @@ export class AvatarRetargeter {
 
         model.traverse(child => {
             if (child.isBone && child.name.includes('Skirt')) {
+                if (/Skirt(Back|Side)0/.test(child.name)) {
+                    child.userData.drapeOrigin = child.position.clone();
+                    child.userData.drapeScale = child.scale.y;
+                }
                 child.userData.restRotation = { x: child.rotation.x, y: child.rotation.y, z: child.rotation.z };
                 child.userData.restQuaternion = child.quaternion.clone();
                 if (child.name.includes('SkirtFront')) {
@@ -506,7 +510,10 @@ export class AvatarRetargeter {
                 ? this.currentAnim
                 : (this.seatConfig?.defaultAnim || 'SitIdle');
 
-            switch (sitAnim) {
+            // A café stool does not give the player a cup. Keep empty hands
+            // resting on the lap until an actual item or sip takes over.
+            const emptyCafe = sitAnim === 'SitCoffee' && this.currentHandPose === 'empty_hand' && !drinkTargets;
+            switch (emptyCafe ? 'SitIdle' : sitAnim) {
                 case 'SitIdle':
                 case 'SitRelaxed':
                     AnimationLibrary.solveSitIdle(this.time, targets, sitHipsY, isHighStool);
@@ -888,22 +895,32 @@ export class AvatarRetargeter {
             this.footContact.reset();
         }
 
-        const lapPose = isSeated && ['SitIdle', 'SitRelaxed', 'SitLookingAtView'].includes(this.currentAnim) && !drinkTargets;
+        const lapPose = isSeated && !drinkTargets && (
+            this.currentAnim === 'SitIdle' || this.currentAnim === 'SitRelaxed' ||
+            this.currentAnim === 'SitLookingAtView' || (this.currentAnim === 'SitCoffee' && this.currentHandPose === 'empty_hand')
+        );
         this.lapWeight += (Number(lapPose) - this.lapWeight) * blendFactor;
         if (this.lapWeight > 0.01 && !lodOptions.skipSecondaryMotion) {
-            for (const side of ['Left', 'Right']) {
-                if (side === 'Right' && this.holdingUmbrella) continue;
-                const upperArm = this.mappedBones[`${side}UpperArm`];
-                const elbow = this.mappedBones[`${side}LowerArm`];
-                const wrist = this.mappedBones[`${side}Hand`];
-                const thigh = this.mappedBones[`${side}UpperLeg`];
-                const knee = this.mappedBones[`${side}LowerLeg`];
-                if (!upperArm || !elbow || !wrist || !thigh || !knee) continue;
+            const kneeling = this.seatConfig?.category === 'tatami';
+            rootObj.getWorldQuaternion(typingYaw);
+            for (const {side,shoulder,elbow,wrist,finger} of this.typingArms) {
+                if (side < 0 && (this.holdingUmbrella || this.currentHandPose !== 'empty_hand')) continue;
+                const thigh = side > 0 ? this.mappedBones.LeftUpperLeg : this.mappedBones.RightUpperLeg;
+                const knee = side > 0 ? this.mappedBones.LeftLowerLeg : this.mappedBones.RightLowerLeg;
+                if (!thigh || !knee) continue;
                 thigh.getWorldPosition(lapTarget);
-                lapTarget.lerp(knee.getWorldPosition(lapKnee), side === 'Left' ? 0.72 : 0.59);
-                lapTarget.y += 0.092;
+                lapTarget.lerp(knee.getWorldPosition(lapKnee), side > 0 ? .66 : .59);
+                lapTarget.y += (kneeling || this.seatConfig?.isBarStool) ? .235 : .205;
                 lapTarget.lerp(wrist.getWorldPosition(lapWrist), 1 - this.lapWeight);
-                placeLimbEnd(upperArm, elbow, wrist, lapTarget, false);
+                placeLimbEnd(shoulder, elbow, wrist, lapTarget, false);
+                // Follow the fabric toward the knee rather than pointing down
+                // through the apron as the elbow folds.
+                if (finger) {
+                    wrist.getWorldPosition(lapWrist);
+                    finger.getWorldPosition(typingFinger).sub(lapWrist).normalize();
+                    typingForward.set(-side * .24, kneeling ? -.35 : -.12, 1).applyQuaternion(typingYaw);
+                    aimBone(wrist, typingFinger, typingForward.lerp(typingFinger, 1-this.lapWeight));
+                }
             }
         }
 
@@ -924,7 +941,7 @@ export class AvatarRetargeter {
             const isHighStool = this.seatConfig?.isBarStool || false;
             const isFloorMat = this.seatConfig?.category === 'tatami' || this.seatConfig?.isFloorMat || (this.seatConfig?.sitHeightOffset !== undefined && this.seatConfig?.sitHeightOffset <= 0.1);
 
-            this.solveDynamicSkirtPhysics(isSitting, isHighStool, isFloorMat);
+            this.solveDynamicSkirtPhysics(isSitting, isHighStool, isFloorMat, isSeated && !lodOptions.cycling);
         }
 
         // Apply procedural hand pose finger curls (small_can grip / empty_hand)
@@ -1013,7 +1030,10 @@ export class AvatarRetargeter {
      * Solves procedural thigh compensation and draped resting poses across skirt segments.
      * Evaluated every frame on the current pose to ensure tight collision adherence at 30-144Hz.
      */
-    solveDynamicSkirtPhysics(isSitting, isHighStool, isFloorMat) {
+    solveDynamicSkirtPhysics(isSitting, isHighStool, isFloorMat, supported) {
+        const onChair = supported && !isFloorMat;
+        const released = this.supportedDrape && !supported;
+        this.supportedDrape = supported;
         // 1. SkirtBack: Cancel leg pitch when sitting on chair/bench.
         // On tatami/floor mats in Seiza, drape radially along calves and mat surface.
         // When walking/standing, compensate leg swing so skirt back hangs naturally straight down under gravity.
@@ -1023,26 +1043,30 @@ export class AvatarRetargeter {
                 const isLeft = b.name.includes('_L_');
                 const invLeg = isLeft ? _invLLeg : _invRLeg;
                 if (b.name.includes('SkirtBack0')) {
+                    if (released) {
+                        b.position.copy(b.userData.drapeOrigin);
+                        b.scale.y = b.userData.drapeScale;
+                    }
                     if (isSitting) {
                         if (isFloorMat) {
                             // Radial segment draping for Seiza on floor mat:
+                            b.position.copy(b.userData.drapeOrigin);
+                            b.scale.y = b.userData.drapeScale * .54;
                             b.quaternion.copy(b.userData.restQuaternion);
-                            if (b.name.includes('_01')) {
-                                b.rotateX(0.05);
-                                b.rotateZ(isLeft ? 0.10 : -0.10);
-                            } else if (b.name.includes('_02')) {
-                                b.rotateX(0.10);
-                                b.rotateZ(isLeft ? 0.05 : -0.05);
-                            } else if (b.name.includes('_03')) {
-                                b.rotateX(0.15);
-                                b.rotateZ(isLeft ? -0.12 : 0.12);
-                            } else if (b.name.includes('_04')) {
-                                b.rotateX(0.20);
-                                b.rotateZ(isLeft ? -0.22 : 0.22);
-                            }
+                            // The petticoat and dress share the same seam.
+                            b.rotateX(0.10);
+                            b.rotateZ(isLeft ? 0.05 : -0.05);
                         } else {
                             // On standard chair/bench: Cancel leg pitch so skirt rests against chair backrest
                             b.quaternion.copy(invLeg).multiply(b.userData.restQuaternion);
+                            if (onChair) {
+                                // Back roots ride on the thighs. Undo their translation
+                                // around the hip as well as their rotation, then gather
+                                // the rear folds into the space above the seat.
+                                b.position.copy(b.userData.drapeOrigin).applyQuaternion(invLeg);
+                                b.scale.y = b.userData.drapeScale * (isHighStool ? .40 : .33);
+                                b.rotateX(.35);
+                            }
                         }
                     } else {
                         // In standing/locomotion: compensate parent leg rotation so the skirt hangs straight down
@@ -1069,22 +1093,20 @@ export class AvatarRetargeter {
                         b.quaternion.copy(b.userData.restQuaternion);
                         if (b.name.includes('SkirtFront0')) {
                             b.rotateX(0.20);
-                            b.rotateZ(isLeft ? -0.12 : 0.12);
+                            b.rotateZ(isLeft ? .06 : -.06);
                         } else if (b.name.includes('SkirtFront1')) {
                             b.rotateX(0.22);
-                            b.rotateZ(isLeft ? -0.08 : 0.08);
                         } else if (b.name.includes('SkirtFront2') && !b.name.includes('end')) {
                             b.rotateX(0.18);
-                            b.rotateZ(isLeft ? -0.05 : 0.05);
                         }
                     }
                 } else {
-                    const f0 = isHighStool ? 0.12 : 0.18;
-                    const f1 = isHighStool ? 0.42 : 0.52;
-                    const f2 = isHighStool ? 0.48 : 0.62;
-                    const z0 = isHighStool ? 0.12 : 0.18;
-                    const z1 = isHighStool ? 0.22 : 0.32;
-                    const z2 = isHighStool ? 0.18 : 0.26;
+                    const f0 = onChair ? .08 : .18;
+                    const f1 = onChair ? .10 : .52;
+                    const f2 = onChair ? (isHighStool ? .24 : .40) : .62;
+                    const z0 = onChair ? 0 : .18;
+                    const z1 = onChair ? .045 : .32;
+                    const z2 = onChair ? 0 : .26;
 
                     for (let i = 0; i < this.skirtBones.front.length; i++) {
                         const b = this.skirtBones.front[i];
@@ -1131,6 +1153,10 @@ export class AvatarRetargeter {
 
                 for (let i = 0; i < this.skirtBones.side.length; i++) {
                     const b = this.skirtBones.side[i];
+                    if (b.userData.drapeOrigin) {
+                        const fold = onChair ? (isHighStool ? .42 : .35) : .60;
+                        b.scale.y = b.userData.drapeScale * (supported ? fold : 1);
+                    }
                     const isLeft = b.name.includes('_L_');
                     b.quaternion.copy(b.userData.restQuaternion);
                     if (b.name.includes('SkirtSide1')) {
@@ -1144,6 +1170,7 @@ export class AvatarRetargeter {
             } else {
                 for (let i = 0; i < this.skirtBones.side.length; i++) {
                     const b = this.skirtBones.side[i];
+                    if (released && b.userData.drapeOrigin) b.scale.y = b.userData.drapeScale;
                     const isLeft = b.name.includes('_L_');
                     b.quaternion.copy(b.userData.restQuaternion);
                     // Gentle inward adduction: reduces outward bell-tent puff for an elegant tailored silhouette

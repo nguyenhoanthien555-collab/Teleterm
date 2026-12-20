@@ -511,39 +511,22 @@ export class AnimationLibrary {
         targets.Hips = { x: 0.02, y: 0, z: 0, posY: sitHipsY };
         const isFloorMat = sitHipsY <= 0.32;
         const isElevatedStool = isHighStool || (sitHipsY >= 0.60);
-        if (isFloorMat) {
-            // Traditional Japanese Seiza (kneeling gracefully on tatami mat / meditation cushion)
-            // Thighs angled forward and down towards the mat surface, knees held modestly together (adducted inward)
-            targets.LeftUpperLeg = { x: -0.90, y: 0.02, z: -0.06 };
-            targets.RightUpperLeg = { x: -0.90, y: -0.02, z: 0.06 };
-            // Calves folded neatly back along the tatami surface underneath thighs
-            targets.LeftLowerLeg = { x: 2.25, y: 0.0, z: -0.02 };
-            targets.RightLowerLeg = { x: 2.25, y: -0.0, z: 0.02 };
-            // Feet pointed back flat along tatami mat surface
-            targets.LeftFoot = { x: -1.35, y: 0.0, z: -0.01 };
-            targets.RightFoot = { x: -1.35, y: 0.0, z: 0.01 };
-        } else if (isElevatedStool) {
-            // Elevated stool posture: thighs slope gracefully down towards the footrest
-            // Modest anime feminine posture: thighs close together (z inward), knees touching
-            targets.LeftUpperLeg = { x: -1.05, y: 0.0, z: -0.03 };
-            targets.RightUpperLeg = { x: -1.05, y: -0.0, z: 0.03 };
-            // Lower legs bent back towards chrome footrest ring
-            targets.LeftLowerLeg = { x: 1.20, y: 0.0, z: 0.02 };
-            targets.RightLowerLeg = { x: 1.20, y: 0.0, z: -0.02 };
-            // Feet resting on footrest ring
-            targets.LeftFoot = { x: 0.12, y: 0.0, z: -0.01 };
-            targets.RightFoot = { x: 0.12, y: 0.0, z: 0.01 };
-        } else {
-            // Modest anime feminine posture: thighs close together (z inward), knees touching
-            targets.LeftUpperLeg = { x: -1.48, y: 0.0, z: -0.04 };
-            targets.RightUpperLeg = { x: -1.48, y: 0.0, z: 0.04 };
-            // Calves and knees held neatly parallel down towards floor
-            targets.LeftLowerLeg = { x: 1.48, y: 0.0, z: 0.02 };
-            targets.RightLowerLeg = { x: 1.48, y: -0.0, z: -0.02 };
-            // Feet resting flat on ground
-            targets.LeftFoot = { x: 0.02, y: 0.0, z: -0.01 };
-            targets.RightFoot = { x: 0.02, y: 0.0, z: 0.01 };
-        }
+        // The thigh is .291 model units long and nearly horizontal on the
+        // valley's 44 and 46 cm benches. Raise the knee on the lower seat.
+        const bend = 1.53 + Math.max(-.08, Math.min(.08, (.487 - sitHipsY) / .291));
+        // Fold the shins underneath on tatami or back to the 23 cm brass
+        // footrest at the café. Counter-rotate the boots to keep soles level.
+        const thigh = isFloorMat ? -.90 : isElevatedStool ? -1.48 : -bend;
+        const shin = isFloorMat ? 2.55 : isElevatedStool ? 2.12 : bend;
+        const roll = isFloorMat ? .06 : isElevatedStool ? .03 : .04;
+        const yaw = isFloorMat ? .02 : 0;
+        const kneeRoll = isFloorMat ? -.02 : .02;
+        targets.LeftUpperLeg = { x: thigh, y: yaw, z: -roll };
+        targets.RightUpperLeg = { x: thigh, y: -yaw, z: roll };
+        targets.LeftLowerLeg = { x: shin, y: 0, z: kneeRoll };
+        targets.RightLowerLeg = { x: shin, y: 0, z: -kneeRoll };
+        targets.LeftFoot = { x: -thigh-shin, y: 0, z: -.01 };
+        targets.RightFoot = { x: -thigh-shin, y: 0, z: .01 };
     }
 
     /**
