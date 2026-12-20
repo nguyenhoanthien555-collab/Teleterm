@@ -1,6 +1,71 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+async function spatialFixture(t) {
+    const {THREE} = await fixture(t);
+    const {DynamicWeatherSpatialSystem} = await import('../public/js/world/dynamic-weather-spatial-system.js');
+    class Weather extends DynamicWeatherSpatialSystem {
+        createCanvasTexture() { return null; }
+    }
+    const scene = new THREE.Scene();
+    return {THREE,scene,spatial:new Weather(scene)};
+}
+
+test('neon rain stays in uncovered Hub columns through quality changes and teleports', async t=>{
+    const {spatial} = await spatialFixture(t);
+    const {underRoof} = await import('../public/js/world/weather-system.js');
+    const hub = {x:20,y:1.19,z:-13.6};
+    assert.ok(underRoof(hub.x,hub.z));
+    assert.ok(!underRoof(17.8,-9));
+    assert.equal(spatial.weatherAt(hub,6),'clear');
+    assert.equal(spatial.weatherAt(hub,19),'neon_rain');
+    const pos = spatial.rainMesh.geometry.attributes.position;
+    let drops = 0;
+    for (let i=0;i<250;i++) {
+        if (i%50===0) spatial.setParticleScale(i%100===0 ? 1 : .1);
+        spatial.update(.05,i>=75 && i<125 ? {x:10,y:.2,z:65} : hub,22);
+        if (!spatial.rainMesh.visible) continue;
+        for (let j=0;j<spatial.rainMesh.geometry.drawRange.count;j++) {
+            const x = pos.getX(j), z = pos.getZ(j);
+            assert.ok(!underRoof(x,z));
+            assert.equal(spatial.weatherAt({x,z},22),'neon_rain');
+            if (pos.getY(j)<3) drops++;
+        }
+    }
+    assert.ok(drops>0);
+});
+
+test('umbrella follows the NPC across cover and local rain during phase delays', async t=>{
+    const {THREE,scene,spatial} = await spatialFixture(t);
+    const {LivingNpcScheduleManager} = await import('../public/js/npc/living-npc-schedule.js');
+    const group = new THREE.Group(), hand = new THREE.Bone();
+    group.add(hand);
+    const rig = {mappedBones:{RightHand:hand},currentAnim:'Thinking'};
+    const agent = {def:{id:'kaede'},group,retargeter:rig};
+    const weather = {weather:'clear'};
+    const schedule = new LivingNpcScheduleManager(scene,{agents:[agent]},null,
+        {dynamicWeather:spatial,worldComposition:{weather}});
+    const check = (x,z,expected,viewer='clear')=>{
+        group.position.set(x,1,z);
+        schedule.update(.016,22,viewer);
+        assert.equal(rig.holdingUmbrella,expected);
+        assert.equal(schedule.umbrellas.get('kaede')?.visible ?? false,expected);
+    };
+    check(20,-11,true);
+    hand.position.set(.1,.9,.4);
+    check(17.8,-9,true);
+    assert.ok(schedule.umbrellas.get('kaede').position.distanceTo(hand.position)<1e-6);
+    check(20,-13.6,false,'neon_rain');
+    check(10,65,false,'neon_rain');
+    weather.weather = 'drizzle';
+    check(10,65,true);
+    check(-22,-25,false);
+    weather.weather = 'rain';
+    check(10,65,true);
+    rig.currentAnim = 'SitTyping';
+    check(20,-11,false);
+});
+
 test('afternoon showers use shared game time and respect manual and verification overrides', async () => {
     const { WeatherSystem } = await import('../public/js/world/weather-system.js');
     const w = Object.create(WeatherSystem.prototype);
@@ -66,6 +131,11 @@ test('rain follows world height and teleports without dragging drops or realloca
 test('rain streaks collapse beneath tea and Hub roofs but stay visible outside', async t => {
     const { weather } = await fixture(t);
     const pos = weather.rainParticles.geometry.attributes.position;
+    // Only the slanted tip crosses the east eave at 25.72 m.
+    pos.setXYZ(0,25.73,2,-14);
+    weather.updateRain(0,{x:22,y:0,z:-14});
+    assert.equal(pos.getX(0),pos.getX(1));
+    assert.equal(pos.getY(0),pos.getY(1));
     for (const [x,z] of [[-22,-25],[22,-14]]) {
         pos.setXYZ(0,x,1,z);
         pos.setXYZ(2,x,1,z + 5);

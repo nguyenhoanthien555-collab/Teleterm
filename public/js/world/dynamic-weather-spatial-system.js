@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { underRoof } from './weather-system.js?v=36';
 
 /**
  * TELETERM 3D — DYNAMIC BIOME WEATHER & SPATIAL ATMOSPHERE SYSTEM
@@ -68,10 +69,22 @@ export class DynamicWeatherSpatialSystem {
         const positions = new Float32Array(count * 3);
         const velocities = new Float32Array(count);
 
+        // Vertical drops share fixed world-space columns. Keep them inside
+        // the Hub even while the camera crosses a biome boundary.
+        const hub = this.biomes.find(b => b.id === 'hub');
+        const column = new THREE.Vector3();
         for (let i = 0; i < count; i++) {
-            positions[i * 3]     = (Math.random() - 0.5) * 60;
+            for (let attempt=0;attempt<12;attempt++) {
+                const angle = Math.random()*Math.PI*2;
+                const radius = Math.sqrt(Math.random())*hub.radius;
+                column.x = Math.fround(hub.x+Math.cos(angle)*radius);
+                column.z = Math.fround(hub.z+Math.sin(angle)*radius);
+                if (!underRoof(column.x,column.z) && this.weatherAt(column,22)==='neon_rain') break;
+                column.set(hub.x,0,hub.z);
+            }
+            positions[i * 3]     = column.x;
             positions[i * 3 + 1] = Math.random() * 25;
-            positions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+            positions[i * 3 + 2] = column.z;
             velocities[i]        = 22.0 + Math.random() * 10.0;
         }
 
@@ -232,8 +245,8 @@ export class DynamicWeatherSpatialSystem {
     /**
      * Determines active weather based on player's 3D coordinates
      */
-    updateBiomeProximity(playerPos, timeOfDay) {
-        if (!playerPos) return;
+    weatherAt(playerPos, timeOfDay) {
+        if (!playerPos) return 'clear';
 
         let activeBiome = null;
         let minDistSq = Infinity;
@@ -249,7 +262,11 @@ export class DynamicWeatherSpatialSystem {
         }
 
         const hubInDaylight = activeBiome?.id === 'hub' && timeOfDay >= 6 && timeOfDay < 19;
-        this.targetWeatherType = hubInDaylight ? 'clear' : (activeBiome?.weather || 'clear');
+        return hubInDaylight ? 'clear' : (activeBiome?.weather || 'clear');
+    }
+
+    updateBiomeProximity(playerPos, timeOfDay) {
+        if (playerPos) this.targetWeatherType = this.weatherAt(playerPos,timeOfDay);
     }
 
     /**
@@ -297,11 +314,8 @@ export class DynamicWeatherSpatialSystem {
             const end = Math.min(pos.length, this.rainMesh.geometry.drawRange.count * 3);
             for (let i = 0; i < end; i += 3) {
                 pos[i + 1] -= vel[i / 3] * dt;
-                // Wrap around player height
-                if (pos[i + 1] < py - 1.0) {
+                if (pos[i + 1] < py - 1) {
                     pos[i + 1] = py + 22.0 + Math.random() * 4.0;
-                    pos[i] = px + (Math.random() - 0.5) * 55;
-                    pos[i + 2] = pz + (Math.random() - 0.5) * 55;
                 }
             }
             this.rainMesh.geometry.attributes.position.needsUpdate = true;

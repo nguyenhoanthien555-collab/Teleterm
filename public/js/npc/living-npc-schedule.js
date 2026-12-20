@@ -1,4 +1,5 @@
-import * as THREE from '/vendor/three/build/three.module.js';
+import * as THREE from 'three';
+import { underRoof } from '../world/weather-system.js?v=36';
 
 /**
  * TELETERM 3D — LIVING NPC DYNAMIC SCHEDULE & WEATHER REACTIVITY
@@ -55,7 +56,7 @@ export class LivingNpcScheduleManager {
         } else if (this.npcLifeSystem?.agents?.length > 0) {
             for (const ag of this.npcLifeSystem.agents) {
                 npcTargets.push({
-                    id: ag.schedule?.id,
+                    id: ag.def?.id ?? ag.schedule?.id,
                     group: ag.group,
                     retargeter: ag.retargeter
                 });
@@ -67,20 +68,18 @@ export class LivingNpcScheduleManager {
             const id = npc.id;
             if (!id || !npc.group) continue;
 
-            let stagger = this.npcStaggers.get(id) || 0;
+            const stagger = this.npcStaggers.get(id) || 0;
             if (stagger > 0) {
                 this.npcStaggers.set(id, stagger - delta);
-                continue;
-            }
-
-            // Weather reaction (Cyber Umbrella in rain)
-            this._updateWeatherReactivity(id, npc.group, npc.retargeter, weatherType);
-
-            // Phase transition
-            if (newPhase !== this.currentTimePhase) {
+            } else if (newPhase !== this.currentTimePhase) {
                 this.npcStaggers.set(id, Math.random() * 2.5 + 0.5);
                 this._applyTimePhaseRoutine(id, npc, newPhase);
             }
+            // A delayed activity change must not freeze a prop in world space.
+            const local = this.openWorld3D?.dynamicWeather?.weatherAt?.(npc.group.position,timeOfDayHour) ?? weatherType;
+            const valley = this.openWorld3D?.worldComposition?.weather?.weather;
+            this._updateWeatherReactivity(id,npc.group,npc.retargeter,
+                valley === 'rain' || valley === 'drizzle' ? valley : local);
         }
 
         this.currentTimePhase = newPhase;
@@ -94,9 +93,11 @@ export class LivingNpcScheduleManager {
     }
 
     _updateWeatherReactivity(id, group, retargeter, weatherType) {
-        const hand = retargeter?.mappedBones.RightHand;
+        const hand = retargeter?.mappedBones?.RightHand;
         if (!hand) return;
-        const holding = weatherType === 'neon_rain' && !/Typing|Coffee|Reading|Dance|Meditate/.test(retargeter.currentAnim);
+        const wet = weatherType === 'neon_rain' || weatherType === 'rain' || weatherType === 'drizzle';
+        const holding = wet && !underRoof(group.position.x,group.position.z) &&
+            !/Typing|Coffee|Reading|Dance|Meditate/.test(retargeter.currentAnim);
         retargeter.holdingUmbrella = holding;
         let umbrella = this.umbrellas.get(id);
         if (holding && !umbrella) {

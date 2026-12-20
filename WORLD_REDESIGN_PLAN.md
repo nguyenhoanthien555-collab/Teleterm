@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Mưa và phản ứng của NPC
+
+NPC dùng thời tiết tại vị trí của mình và mưa chung của thung lũng. Ô theo tay khi chuyển buổi, đóng khi vào mái và khi cần tay cho hoạt động. Kiosk nằm ngoài trời. Mái Hub che dãy bàn làm việc. Mưa neon dùng các cột cố định trong vùng Hub ngoài mái. Mưa xiên kiểm tra cả hai đầu vệt.
+
+Chrome Max qua 9 trường hợp với Kaede trong và ngoài mái, ở biển, khi người chơi đi xa và khi mưa chiều. Không thấy vệt lọt vào vùng mái bàn làm việc trong 337.500 mẫu neon và 415.060 mẫu mưa chiều gần Hub. Trước sửa có 53 đầu vệt mưa xiên lọt vào mép mái trong hai lượt thử. Chạy `node --test test/release-weather.test.cjs` để kiểm tra lại quy tắc giọt mưa, đổi chất lượng, chuyển vùng và ô.
+
 ### Tiếp xúc của giày với mặt đường
 
 Đo ban đầu ở 30 Hz thấy giày Sakura Alice xuyên bậc Hub tới 14,79 cm và cầu Maple 6,38 cm dù tọa độ gốc đúng. Đã bổ sung điểm đo ở gót, hai mép và mũi giày sau khi trộn tư thế. Chỉnh góc bàn chân theo dốc liên tục và nâng chân theo bậc, giữ nguyên tọa độ va chạm. Không áp dụng khi ngồi, nhảy, đạp xe hoặc khi người chơi từ xa đã chuyển sang mô hình giảm chi tiết.

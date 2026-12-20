@@ -9,7 +9,7 @@ const stormTop = new THREE.Color(0x536979);
 const nightCloud = new THREE.Color(0x23304a);
 
 // Exclude entire columns so sloping drops cannot bleed through eaves.
-function underRoof(x, z) {
+export function underRoof(x, z) {
     return (Math.abs(x - TEA_PAVILION.x) < teaHalfSpan && Math.abs(z - TEA_PAVILION.z) < teaHalfSpan)
         || (x > HUB_DECK.x + HUB_PERGOLA.left - .47 && x < HUB_DECK.x + HUB_PERGOLA.right + .47
             && z > HUB_DECK.z + HUB_PERGOLA.back - .63 && z < HUB_DECK.z + HUB_PERGOLA.front + .63)
@@ -158,7 +158,8 @@ export class WeatherSystem {
             const x = data[i] = wrap(data[i] + delta * 1.3, left, 26);
             const y = data[i + 1] = wrap(data[i + 1] - delta * (13 + i % 5), floor, 12);
             const z = data[i + 2] = wrap(data[i + 2], back, 26);
-            const length = underRoof(x, z) ? 0 : .18 + .026 * (i % 7);
+            const size = .18 + .026 * (i % 7);
+            const length = underRoof(x, z) || underRoof(x-.09*size, z) ? 0 : size;
             data[i + 3] = x - .09 * length;
             data[i + 4] = y + length;
             data[i + 5] = z;
