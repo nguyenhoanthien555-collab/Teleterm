@@ -8355,6 +8355,8 @@ body:is(.vn-active, :has(#desk-decor-modal[open], .hub-kiosk-panel[open])) :is(#
 
 .campfire-cooking-card {
     position: relative;
+    max-height: 100%;
+    overflow-y: auto;
     width: 100%;
     max-width: 480px;
     background: linear-gradient(145deg, rgba(24, 24, 32, 0.94), rgba(15, 15, 20, 0.98));
@@ -8407,6 +8409,7 @@ body:is(.vn-active, :has(#desk-decor-modal[open], .hub-kiosk-panel[open])) :is(#
 }
 
 .cooking-close-btn {
+    flex-shrink: 0;
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.12);
     color: #cbd5e1;
@@ -8622,6 +8625,23 @@ body:is(.vn-active, :has(#desk-decor-modal[open], .hub-kiosk-panel[open])) :is(#
 .raw-guide { color: #38bdf8; }
 .perfect-guide { color: #fbbf24; text-shadow: 0 0 6px rgba(245, 158, 11, 0.4); }
 .burnt-guide { color: #f87171; }
+
+@media (max-height: 540px) {
+    .campfire-cooking-overlay { padding: 54px 10px 8px; }
+    .campfire-cooking-card { padding: 12px; gap: 8px; max-width: 560px; }
+    .cooking-header { padding-bottom: 6px; }
+    .cooking-close-btn { width: 44px; height: 44px; }
+    .cooking-gauge-panel {
+        display: grid;
+        grid-template-columns: 146px 1fr;
+        gap: 8px;
+    }
+    .gauge-center-wrapper { width: 146px; height: 146px; grid-row: span 2; }
+    .roasting-fish-icon { font-size: 20px; }
+    .roasting-guide-bar { flex-wrap: wrap; justify-content: space-around; gap: 6px; }
+    .perfect-guide { flex-basis: 100%; text-align: center; order: 1; }
+    .cooking-actions { align-self: start; }
+}
 
 .btn-pull-skewer {
     width: 100%;

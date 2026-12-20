@@ -1,7 +1,7 @@
 /**
  * TELETERM 3D — VISUAL NOVEL DIALOGUE & QUEST ENGINE
  * High-immersion anime Visual Novel dialogue overlay:
- * - Expressive character avatar portraits (Lumina, Sakura, Ren, Kaede) with emotion states
+ * - Expressive character avatar portraits (Lumina, Sakura, Ren, Kaede, Kaito) with emotion states
  * - Fluid 24ms typewriter text pacing with instant line completion on click
  * - Branching interactive choice trees with keyboard (1-9) & click selection
  * - Web Audio harmonic chimes and quest-line integration
@@ -47,6 +47,15 @@ export class VisualNovelDialogueModal {
                 themeClass: 'theme-ren',
                 avatarBg: 'linear-gradient(135deg, #059669, #34d399)',
                 icon: 'lock'
+            },
+            kaito: {
+                id: 'kaito',
+                name: 'Kaito',
+                role: { en: 'Café Barista', vi: 'Nhân viên pha chế' },
+                color: '#ca925e',
+                themeClass: 'theme-kaito',
+                avatarBg: 'linear-gradient(135deg, #553426, #b36d3c)',
+                icon: 'coffee'
             },
             kaede: {
                 id: 'kaede',
@@ -372,6 +381,7 @@ export class VisualNovelDialogueModal {
             this.showStep(0);
         } else {
             this.close();
+            choice.afterClose?.();
         }
     }
 

@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 20/12/2026
 
+### Thử 42 điểm tương tác bằng ba cách
+
+Chạy `node test/valley-inputs.cjs` trên game loopback cổng 4200. Mỗi lượt tạo khách riêng, đưa người chơi tới cạnh từng điểm rồi thao tác qua giao diện. Chrome 960 × 600 đạt 42/42 bằng phím và 42/42 bằng chuột. Chrome mô phỏng cảm ứng ngang 740 × 380 đạt 42/42. Đã kiểm tra vào và rời 25 chỗ ngồi, 7 biển chỉ đường, 2 bảng tin, kính viễn vọng, Pomodoro, loa, xe đạp, kiosk, máy bán nước, quầy Kaito và bếp. Lượt này kiểm tra thao tác tại chỗ. Chưa xác nhận đường đi bộ đến mọi điểm hoặc thiết bị cảm ứng thật.
+
+Kaito có lời thoại riêng và mở quầy nước từ lựa chọn đầu tiên. Bếp hiện hướng dẫn khi túi trống, nút đóng và đồng hồ nướng vừa màn hình ngang 568 × 320. Đã thử một cá và nhiều cá với dữ liệu mô phỏng. Bốn cột trà đình giữ vùng cản camera sau khi gộp mô hình. Khi quỳ trên chiếu, camera hạ theo người để nút đứng dậy không che nhân vật. Còn thấy lớp đỏ của váy lộ nhẹ ở đầu gối.
+
 ### Hai người chơi qua WebSocket và WebRTC
 
 Đã tái hiện trường hợp bản tin giờ đến trước khi cảnh 3D khởi tạo, khiến hai máy lệch 5,54 giờ trong game. Client giữ bản tin mới nhất, tính bù khoảng chờ tải và đo thời gian thực khi tab bị tạm dừng. Lượt Chrome sau sửa lệch 0,41 giây trong game khi ngồi và 34,58 giây sau kết nối lại. Chế độ ảnh vẫn trả đúng giờ khi khóa lúc nửa đêm.

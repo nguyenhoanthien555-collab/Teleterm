@@ -1245,10 +1245,15 @@ export class LandmarksSystem {
         });
 
         // 2. Corner Pillars (4 timber posts)
+        // Keep the camera proxies on the parent because batchFurniture merges the posts.
+        pavilion.userData.cameraPosts = [];
         [-2.1, 2.1].forEach(px => {
             [-2.1, 2.1].forEach(pz => {
                 const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.5, 8), postMat);
                 post.position.set(px, 1.41, pz);
+                // Protect the seated silhouette even when the centre ray
+                // narrowly misses the slim timber column.
+                pavilion.userData.cameraPosts.push({ x: x + px, z: z + pz, top: ty + 2.66, radius: .47 });
                 post.castShadow = true;
                 pavilion.add(post);
 

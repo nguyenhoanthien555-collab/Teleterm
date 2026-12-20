@@ -73,7 +73,7 @@ export class CampfireCookingSystem {
                     <button class="cooking-close-btn" id="btn-close-cooking" title="Close [Esc]">✕</button>
                 </div>
 
-                <!-- Fish Selector Screen (shown if player has multiple fish) -->
+                <!-- Fish selection and empty inventory guidance -->
                 <div class="cooking-fish-selector" id="cooking-fish-selector">
                     <div class="selector-heading">Select fish to skewer on fire:</div>
                     <div class="fish-slots-grid" id="cooking-fish-grid"></div>
@@ -314,7 +314,7 @@ export class CampfireCookingSystem {
      * Opens the cooking interface. Checks for raw fish in bag.
      */
     open() {
-        if (!window.playerInventory) return;
+        if (this.isOpen || !window.playerInventory) return;
         const slots = window.playerInventory.slots || [];
         const rawFishSlots = [];
 
@@ -324,23 +324,35 @@ export class CampfireCookingSystem {
             }
         });
 
-        if (rawFishSlots.length === 0) {
-            const i18n = window.TeleTermI18n;
-            const msg = i18n && i18n.getLanguage() === 'vi'
-                ? 'Bạn cần có cá tươi trong túi đồ để nướng! Hãy đi câu ở sông hoặc hồ Koi trước.'
-                : 'You need fresh fish in your inventory to roast! Catch some at the river or koi pond first.';
-            if (window.openWorld3D?.onToast) {
-                window.openWorld3D.onToast(msg, 'warning');
-            } else {
-                alert(msg);
-            }
-            return;
-        }
-
         this.isOpen = true;
         this.isCooking = false;
         this.modalEl?.classList.remove('hidden');
         this.resultCardEl?.classList.add('hidden');
+        const isVi = window.TeleTermI18n?.getLanguage() === 'vi';
+        const touch = window.openWorld3D?.isMobileDevice;
+        this.btnCloseEl.setAttribute('aria-label', isVi ? 'Đóng' : 'Close');
+        this.btnCloseEl.title = isVi ? 'Đóng [Esc]' : 'Close [Esc]';
+        this.gaugePanel.querySelector('.raw-guide').textContent = isVi ? '0–4 giây · Còn sống' : '0–4s · Raw';
+        this.gaugePanel.querySelector('.perfect-guide').textContent = isVi
+            ? '★ 4–12 giây · Chín vàng (+35 XP) ★' : '★ 4–12s · Perfect roast (+35 XP) ★';
+        this.gaugePanel.querySelector('.burnt-guide').textContent = isVi ? 'Sau 12 giây · Cháy' : 'After 12s · Burnt';
+        this.btnPullEl.querySelector('#btn-pull-text').textContent = (isVi ? 'Nhấc cá khỏi bếp' : 'Pull skewer off fire')
+            + (touch ? '' : isVi ? ' [Phím cách]' : ' [Space]');
+        this.btnContinueEl.textContent = (isVi ? 'Nhận và tiếp tục' : 'Collect & continue') + (touch ? '' : ' [Enter]');
+        this.modalEl.querySelector('#cooking-title-text').textContent = isVi ? 'Bếp lửa trại' : 'Campfire hearth';
+        this.modalEl.querySelector('#cooking-subtitle-text').textContent = isVi
+            ? 'Nướng cá tươi trên than hồng' : 'Roast fresh fish over the embers';
+        this.fishGridEl.replaceChildren();
+        const heading = this.fishSelectorContainer.querySelector('.selector-heading');
+        heading.textContent = isVi ? 'Chọn cá để nướng' : 'Choose a fish to roast';
+        if (!rawFishSlots.length) {
+            this.fishSelectorContainer.classList.remove('hidden');
+            this.gaugePanel.classList.add('hidden');
+            heading.textContent = isVi
+                ? 'Túi đồ chưa có cá tươi. Hãy mang cần câu ra sông hoặc hồ Koi, rồi quay lại đây để nướng cá.'
+                : 'No fresh fish in your bag. Take your rod to the river or koi pond, then bring your catch back here to roast.';
+            return;
+        }
 
         // If only 1 fish, select it immediately
         if (rawFishSlots.length === 1) {
@@ -354,7 +366,6 @@ export class CampfireCookingSystem {
         if (!this.fishGridEl) return;
         this.fishSelectorContainer?.classList.remove('hidden');
         this.gaugePanel?.classList.add('hidden');
-        this.fishGridEl.innerHTML = '';
 
         const i18n = window.TeleTermI18n;
         const isVi = i18n && i18n.getLanguage() === 'vi';
@@ -363,13 +374,14 @@ export class CampfireCookingSystem {
             const card = document.createElement('div');
             card.className = 'cooking-fish-slot-btn';
             const name = isVi ? (entry.item.vi || entry.item.name) : entry.item.name;
-            const weightText = entry.item.weight ? `${entry.item.weight} kg` : 'Fresh';
+            const weightText = entry.item.weight ? `${entry.item.weight} kg` : isVi ? 'Cá tươi' : 'Fresh';
 
-            card.innerHTML = `
-                <div class="slot-fish-icon">🐟</div>
-                <div class="slot-fish-name">${name}</div>
-                <div class="slot-fish-weight">${weightText}</div>
-            `;
+            for (const [key, value] of [['icon', '🐟'], ['name', name], ['weight', weightText]]) {
+                const label = document.createElement('div');
+                label.className = 'slot-fish-' + key;
+                label.textContent = value;
+                card.appendChild(label);
+            }
             card.addEventListener('click', () => {
                 this.selectFishAndStart(entry);
             });
@@ -420,6 +432,7 @@ export class CampfireCookingSystem {
         if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
 
         const circumference = 2 * Math.PI * 82; // ~515.2
+        const isVi = window.TeleTermI18n?.getLanguage() === 'vi';
         const updateGauge = () => {
             if (!this.isCooking || !this.isOpen) return;
 
@@ -439,16 +452,15 @@ export class CampfireCookingSystem {
             }
 
             // Determine status
-            let status = 'RAW';
-            let badgeClass = 'status-raw';
+            let status, badgeClass;
             if (elapsedSec < this.perfectMinSec) {
-                status = 'RAW';
+                status = isVi ? 'Còn sống' : 'RAW';
                 badgeClass = 'status-raw';
             } else if (elapsedSec <= this.perfectMaxSec) {
-                status = 'PERFECT!';
+                status = isVi ? 'Chín vàng' : 'PERFECT!';
                 badgeClass = 'status-perfect';
             } else {
-                status = 'BURNT';
+                status = isVi ? 'Cháy' : 'BURNT';
                 badgeClass = 'status-burnt';
             }
 

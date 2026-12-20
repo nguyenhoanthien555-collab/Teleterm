@@ -319,13 +319,14 @@ export class OpenWorld3D {
             ...(this.worldComposition.mountains.cragsGroup?.children ?? []),
             ...this.scene.children.filter(object => /^(TreeTrunks|SakuraCanopies|CedarCanopies)$/.test(object.name))
         ];
+        this.cameraPosts = [...HUB_ENTRANCE_POSTS];
         this.scene.traverse(obj => {
             if (obj.isMesh && obj.userData.cameraSolid) this.cameraObstacles.push(obj);
+            if (obj.userData.cameraPosts) this.cameraPosts.push(...obj.userData.cameraPosts);
         });
         this.worldComposition.toriiWarp.group.traverse(obj => {
             if (obj.isMesh && !obj.material.transparent) this.cameraObstacles.push(obj);
         });
-        this.cameraPosts = [...HUB_ENTRANCE_POSTS];
         for (const { destination: { pos, rotY = 0 }, groundY } of this.worldComposition.toriiWarp.shrines) {
             for (const side of [-1.8, 1.8]) {
                 this.cameraPosts.push({ x: pos.x + side * Math.cos(rotY), z: pos.z - side * Math.sin(rotY),
@@ -3495,11 +3496,14 @@ export class OpenWorld3D {
         this.cameraDistance += (this.targetCameraDistance - this.cameraDistance) * smooth;
 
         const position = this.player.position;
-        if (this.cameraFollowY === null || Math.abs(this.cameraFollowY - position.y) > 2.4) {
-            this.cameraFollowY = position.y;
+        // Kneeling on the tatami puts the avatar below the standing aim point.
+        // Ease down with the pose so the exit control stays clear of the table.
+        const followY = position.y - (this.isSitting && this.currentSeatAnchor?.category === 'tatami' ? .56 : 0);
+        if (this.cameraFollowY === null || Math.abs(this.cameraFollowY - followY) > 2.4) {
+            this.cameraFollowY = followY;
         } else {
             const heightResponse = this.isGrounded ? 9 : 5;
-            this.cameraFollowY += (position.y - this.cameraFollowY) * (1 - Math.exp(-heightResponse * delta));
+            this.cameraFollowY += (followY - this.cameraFollowY) * (1 - Math.exp(-heightResponse * delta));
         }
         const orbit = Math.cos(this.cameraRotation.pitch) * this.cameraDistance;
         // See the float past the avatar without changing the player's input heading.
@@ -3949,6 +3953,30 @@ export class OpenWorld3D {
     getNpcVnDialogueData(npcId) {
         const id = (npcId || 'lumina').toLowerCase();
         const toast = this.onToast ? this.onToast.bind(this) : console.log;
+
+        if (id === 'kaito') {
+            return {
+                lines: [
+                    {
+                        en: "Welcome to the café! I'm Kaito. How about an iced coffee or a matcha for the road?",
+                        vi: "Chào bạn, mình là Kaito. Bạn muốn mang theo một ly cà phê đá hay matcha cho chuyến đi không?",
+                        emotion: "Joy"
+                    }
+                ],
+                choices: [
+                    {
+                        icon: 'coffee',
+                        text: { en: "See the drinks menu", vi: "Xem thực đơn đồ uống" },
+                        afterClose: () => openVending(this)
+                    },
+                    {
+                        icon: 'users',
+                        text: { en: "Just saying hello", vi: "Mình ghé chào bạn thôi" },
+                        action: () => this.playPlayerEmote('Wave')
+                    }
+                ]
+            };
+        }
 
         if (id.includes('sakura')) {
             return {
