@@ -1,5 +1,32 @@
 # Kế hoạch thiết kế lại thế giới TeleTerm 3D
 
+## Cập nhật ngày 20/12/2026
+
+### Khu chợ cá và tầm nhìn
+
+Chrome Max đã kiểm tra 26 góc quanh bốn căn nhà, dù và ghế biển. Điểm thử ban đầu `(-22, 61)` nằm trong nhà. Dịch chuyển tới đó giờ đáp ở `(-22, 63.38)`, ngoài rèm. Đã thử ray từ hai phía, điểm đáp trong nhà và che nhãn qua tường. Dù trước căn thứ ba đã dời ra bãi cát. Cột dù cạnh ghế nằm bên hông chỗ ngồi. Kumorin giữ nguyên.
+
+### Đám đông trên đường vào Hub
+
+Chạy `node test/valley-benchmark.cjs --crowd --compare --repeat --expect-batches` trên Chrome Max 1440 × 900, DPR cố định 1,5. Thêm `--moving --mixed` cho bốn màu trang phục và bước đi. Mỗi cặp đo 5 giây mỗi chế độ trong cùng tab, cùng camera, cùng số bản sao. Bản đối chứng tắt vẽ theo nhóm nhưng giữ tối ưu xương và tóc hôm trước. Bộ mô phỏng bù mốc trễ, gửi bản cập nhật với thời gian riêng ở nhịp 12 Hz. Bảng ghi trung vị ba lượt, đảo thứ tự ở lượt giữa. Đây là phép đo dựng hình cục bộ, không đo độ trễ mạng thật.
+
+| Trạng thái | FPS trước → sau | p95 trước → sau (ms) | Lệnh vẽ trước → sau |
+| --- | --- | --- | --- |
+| 30 đứng | 29,6 → 30 | 40 → 34,9 | 1.049 → 465 |
+| 60 đứng | 18,9 → 26,4 | 67 → 43,9 | 1.716 → 496 |
+| 30 đi | 29,9 → 30 | 38,3 → 34,9 | 1.048 → 465 |
+| 60 đi | 18,8 → 26,6 | 66,7 → 44,6 | 1.725 → 495 |
+
+Trên bãi cát trống `--clear`, cả 60 nhân vật đi đạt 30 FPS, p95 37,7 ms. Hub Mobile Low giả lập với 60 nhân vật đi đạt 28,2 FPS, p95 41,5 ms. 57 nhân vật đủ điều kiện vẽ theo nhóm ở khung lấy mẫu. Chưa đạt 30 FPS và 40 ms trong bài ngắn này. Vẫn cần thử trên điện thoại thật 15 phút.
+
+Thử riêng 14 người, 19 phần model, cầm cần, cử động miệng, nhảy, ngồi và trở lại độ chi tiết gần. Qua ba lượt rời và vào lại, bộ đếm hình học/texture ổn định ở 374/185 sau khi rời và 388/193 khi quay lại.
+
+### Trình duyệt
+
+Đặt `TELETERM_QA_BROWSER` thành đường dẫn tuyệt đối tới trình duyệt. Firefox 162.0.1 headless trên Windows với WebGL bật đã qua 25 ghế, 5 tương tác và Escape, khôi phục nửa đêm sau chế độ chụp ảnh. Chạy `node test/verify-valley-browser.cjs` với `TELETERM_QA_URL=http://127.0.0.1:4200`.
+
+Firefox High vẽ được cả 60 người đi trên bãi cát với bốn bộ màu. Bộ đo trong game báo 17,8 FPS, p95 63 ms. Hiệu năng còn thấp dù hình ảnh và hoạt ảnh hiển thị đầy đủ. Đã kiểm tra 20 lần dịch chuyển trong Chrome, đủ 42 điểm tương tác. Từ lần thứ 6 đến lần thứ 20 duy trì 625 hình học và 193 texture.
+
 ## Đối chiếu nghiệm thu ngày 19/12/2026
 
 Phạm vi hiện tại giữ nguyên Kumorin và Sakura Alice, bỏ pet theo yêu cầu mới. Các mục Shiba bên dưới là lịch sử. Bản thử dùng chế độ game, Terminal ghép máy riêng.

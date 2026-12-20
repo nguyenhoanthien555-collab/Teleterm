@@ -3,7 +3,7 @@
 // Run against an isolated local game. Creates a guest and drives the real canvas.
 const assert = require('node:assert/strict');
 const { setTimeout: wait } = require('node:timers/promises');
-const puppeteer = require('puppeteer-core');
+const launchValleyBrowser = require('./valley-browser.cjs');
 const endurance = process.argv.includes('--warps');
 const cold = process.argv.includes('--cold');
 const mobile = process.argv.includes('--mobile');
@@ -52,10 +52,7 @@ async function checkWarps(page) {
 async function run() {
     const port = Number(process.env.TELETERM_QA_PORT || 4200);
     assert.ok(Number.isInteger(port) && port > 0 && port < 65536);
-    const browser = await puppeteer.launch({
-        executablePath: process.env.TELETERM_QA_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-        args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=default']
-    });
+    const browser = await launchValleyBrowser();
     try {
         const page = await browser.newPage();
         const errors = [];

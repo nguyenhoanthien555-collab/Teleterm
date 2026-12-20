@@ -3,6 +3,45 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 
+test('the batch keeps one palette per pose, excludes near and incompatible skins and restores sources', async () => {
+    const {CrowdRenderer} = await import('../public/js/animation/crowd-renderer.js');
+    const THREE = await import('three');
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(70, 1, .1, 100);
+    const renderer = {capabilities:{maxVertexTextures:16,maxTextureSize:2048}};
+    const batch = new CrowdRenderer(scene);
+    const geo = new THREE.BoxGeometry();
+    const peers = new Map();
+    for (let i=0;i<12;i++) {
+        const group = new THREE.Group();
+        group.position.set(i*.1,0,-10);
+        scene.add(group);
+        const bone = new THREE.Bone();
+        const mesh = new THREE.SkinnedMesh(geo,new THREE.MeshStandardMaterial({color:i ? 'blue':'red'}));
+        mesh.castShadow = true;
+        mesh.bind(new THREE.Skeleton([bone]), new THREE.Matrix4());
+        group.add(bone,mesh);
+        peers.set(i,{group,avatarMesh:group,reduced:true,detailParts:[{mesh,geo:null}],mesh});
+    }
+    peers.get(9).mesh.bindMatrix.makeScale(2,2,2);
+    peers.get(10).group.position.x = 30;
+    peers.get(11).reduced = false;
+    scene.updateMatrixWorld();
+    batch.draw(peers,camera,renderer);
+    assert.equal(batch.count,9);
+    assert.ok(Math.abs(batch.texture.image.data[16+12]-.1)<1e-6);
+    assert.deepEqual([...batch.parts[0].instanceColor.array.slice(0,6)],[1,0,0,0,0,1]);
+    for (const [i,p] of peers) assert.equal(p.mesh.visible,i>=9);
+    assert.ok(batch.parts[0].customDepthMaterial);
+    batch.restore();
+    for (const p of peers.values()) assert.ok(p.mesh.visible);
+    peers.delete(11);
+    batch.draw(peers,camera,renderer);
+    assert.equal(batch.parts.length,0);
+    assert.equal(batch.texture,null);
+    assert.equal(scene.children.length,12);
+});
+
 test('only identical skin bindings share a palette inside one remote clone', () => {
     const code = fs.readFileSync(require.resolve('../public/js/multiplayer-client.js'), 'utf8');
     const share = vm.runInNewContext(code.replace(

@@ -21,6 +21,10 @@ function hubObstacle(x, z, width, depth) {
 export class WorldCollisionSystem {
     constructor(terrainSystem, world = null) {
         this.terrain = terrainSystem;
+        this.buildings = [
+            ...COTTAGES.map(h => ({...h, roofY:(this.terrain?.getTerrainHeight(h.x,h.z) ?? 0)+4.6})),
+            ...(world?.scene?.userData?.valleySolids ?? []).filter(b => Number.isFinite(b.roofY))
+        ];
 
         const hubObstacles = [
             ...HUB_DESKS.map(({ x, z }) => hubObstacle(x, z, HUB_DESK.width, HUB_DESK.depth)),
@@ -107,6 +111,46 @@ export class WorldCollisionSystem {
             minZ: Math.min(...rocks.map(rock => rock.z - rock.radius)),
             maxZ: Math.max(...rocks.map(rock => rock.z + rock.radius))
         }));
+    }
+
+    // Only correct landings inside closed buildings. Seats, decks and bridges
+    // have their own arrival poses and must not be displaced by this check.
+    buildingExit(x, z) {
+        const b = this.buildings.find(h => x >= h.minX && x <= h.maxX && z >= h.minZ && z <= h.maxZ);
+        if (!b) return null;
+        const dz = .42 + (b.awning ?? .48);
+        const choices = [[b.minX-.42,z],[b.maxX+.42,z],[x,b.minZ-dz],[x,b.maxZ+dz]];
+        let best = null, distance = Infinity;
+        for (const [u,v] of choices) {
+            const clear = this.resolveCollision(u,v,u,v);
+            const d = (u-x)**2+(v-z)**2;
+            if (d < distance && Math.hypot(clear.x-u,clear.z-v) < .001) {
+                best = clear;
+                distance = d;
+            }
+        }
+        return best ?? this.resolveCollision(x,z,x,z);
+    }
+
+    // Clip the camera-to-head segment against each closed facade. Only the
+    // portion below the eaves masks a name, so high camera angles still work.
+    buildingOccludes(from, to) {
+        const dx = to.x-from.x, dz = to.z-from.z, dy = to.y-from.y;
+        for (const b of this.buildings) {
+            if ((from.x < b.minX && to.x < b.minX) || (from.x > b.maxX && to.x > b.maxX) ||
+                (from.z < b.minZ && to.z < b.minZ) || (from.z > b.maxZ && to.z > b.maxZ)) continue;
+            let start = 0, end = 1;
+            if (dx) {
+                start = Math.max(start, ((dx>0 ? b.minX : b.maxX)-from.x)/dx);
+                end = Math.min(end, ((dx>0 ? b.maxX : b.minX)-from.x)/dx);
+            }
+            if (dz) {
+                start = Math.max(start, ((dz>0 ? b.minZ : b.maxZ)-from.z)/dz);
+                end = Math.min(end, ((dz>0 ? b.maxZ : b.minZ)-from.z)/dz);
+            }
+            if (start <= end && from.y+dy*(dy<0 ? end : start) <= b.roofY) return true;
+        }
+        return false;
     }
 
     /**

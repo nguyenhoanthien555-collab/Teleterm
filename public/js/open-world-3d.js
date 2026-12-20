@@ -23,6 +23,7 @@ import * as THREE from '/vendor/three/build/three.module.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { WorldComposition } from './world/world-composition.js?v=46';
+import { CrowdRenderer } from './animation/crowd-renderer.js';
 import { HUB_DECK, HUB_PERGOLA, HUB_ENTRANCE_POSTS, hubEntranceClearance, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
 import { WorldCollisionSystem } from './world/world-collision-system.js?v=39';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
@@ -238,6 +239,11 @@ export class OpenWorld3D {
 
         // 1. Scene, Camera, Renderer
         this.scene = new THREE.Scene();
+        this.crowdRenderer = new CrowdRenderer(this.scene);
+        this.scene.onBeforeRender = (renderer, scene, camera) => {
+            this.crowdRenderer.draw(this.kumorin?.active ? null : window.multiplayerClient?.remotePlayers, camera, renderer);
+        };
+        this.scene.onAfterRender = () => this.crowdRenderer.restore();
 
         const isForceLandscape = document.body.classList.contains('force-landscape') && window.innerWidth < window.innerHeight;
         const width = isForceLandscape ? window.innerHeight : window.innerWidth;
@@ -2475,6 +2481,8 @@ export class OpenWorld3D {
         this.clearPlayerInput();
         this.resetJump();
         this.retargeter?.footContact.reset();
+        const exit = !this.kumorin?.active && this.collisionSystem?.buildingExit?.(x,z);
+        if (exit) ({x,z} = exit);
         const position = this.player.position.set(x, this.getTerrainHeight(x, z), z);
         this.cameraFollowY = position.y;
         this.playerContactShadow?.position.set(x, position.y + 0.02, z);

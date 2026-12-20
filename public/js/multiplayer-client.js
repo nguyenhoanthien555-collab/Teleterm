@@ -75,10 +75,10 @@ class PeerPlateLayout {
         return box;
     }
 
-    place(x, y, width, chat) {
+    place(x, y, width, chat, crowded = false) {
         // Keep a stable order, first shortening a name, then stacking at most
         // three lines before hiding a label too far from its avatar.
-        for (let attempt = 0; attempt < 5; attempt++) {
+        for (let attempt = crowded ? 1 : 0; attempt < (crowded ? 3 : 5); attempt++) {
             const nameOnly = attempt > 0;
             const bottom = y - Math.max(0, attempt - 1) * 28;
             const height = nameOnly ? 24 : 42;
@@ -1110,7 +1110,7 @@ class MultiplayerClient {
         let faceRig = null;
         if (window.AvatarRetargeter && avatarMesh && isClonedMaster) {
             try {
-                retargeter = new window.AvatarRetargeter(avatarMesh, { defaultAnim: 'Idle' });
+                retargeter = new window.AvatarRetargeter(avatarMesh, { defaultAnim: 'Idle', remote:true });
                 faceRig = retargeter.faceRig;
             } catch (err) {
                 console.warn('[Multiplayer] Remote avatar retargeter setup error:', err);
@@ -1255,7 +1255,7 @@ class MultiplayerClient {
 
                 if (window.AvatarRetargeter) {
                     try {
-                        rp.retargeter = new window.AvatarRetargeter(newAvatarMesh, { defaultAnim: rp.anim || 'Idle' });
+                        rp.retargeter = new window.AvatarRetargeter(newAvatarMesh, { defaultAnim: rp.anim || 'Idle', remote:true });
                         rp.faceRig = rp.retargeter.faceRig;
                         if (rp.seatAnchorId) rp.retargeter.setSeatConfig(window.openWorld3D.interactionManager.getAnchor(rp.seatAnchorId));
                     } catch (e) {
@@ -1418,6 +1418,7 @@ class MultiplayerClient {
     }
 
     disposeRemoteAvatar(rp) {
+        rp.crowdParts = null;
         rp.detailParts = null;
         rp.reduced = false;
         if (rp.retargeter) window.openWorld3D?.updateCycleRig?.(rp, rp.group, rp.retargeter, false, 0, 0);
@@ -1789,12 +1790,13 @@ class MultiplayerClient {
                     headPos.y += rp.seatAnchorId ? 1.45 : 2.05;
 
                     screenCoords.copy(headPos).project(camera);
-                    if (Math.abs(screenCoords.z) > 1 || Math.abs(screenCoords.y) > 1) {
+                    if (Math.abs(screenCoords.z) > 1 || Math.abs(screenCoords.y) > 1 ||
+                        window.openWorld3D?.collisionSystem?.buildingOccludes?.(camera.position,headPos)) {
                         rp.nameplate.style.display = 'none';
                     } else {
                         const x = (screenCoords.x * 0.5 + 0.5) * window.innerWidth;
                         const y = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
-                        const box = this.plateLayout.place(x, y, window.innerWidth, window.mmoChat?.chatBounds);
+                        const box = this.plateLayout.place(x, y, window.innerWidth, window.mmoChat?.chatBounds, crowded);
                         if (!box) {
                             rp.nameplate.style.display = 'none';
                             continue;

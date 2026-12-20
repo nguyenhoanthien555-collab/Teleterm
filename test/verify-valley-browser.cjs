@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
-const puppeteer = require('puppeteer-core');
+const launchValleyBrowser = require('./valley-browser.cjs');
 const origin = new URL(process.env.TELETERM_QA_URL || 'http://127.0.0.1:4196');
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname));
 const output = path.resolve(process.env.TELETERM_QA_SHOTS || 'scratch/playtest/valley-regression');
@@ -116,9 +116,7 @@ async function verify(page) {
 
 (async () => {
     await mkdir(output, { recursive: true });
-    const browser = await puppeteer.launch({
-        channel: 'chrome', headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist']
-    });
+    const browser = await launchValleyBrowser();
     try {
         await verify(await browser.newPage());
     } finally {

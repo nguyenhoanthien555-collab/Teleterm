@@ -75,6 +75,7 @@ export const MAX_PHYSICS_DELTA = 0.1;   // Clamps lag spikes/tab-switching to ma
 export class AvatarRetargeter {
     constructor(model, options = {}) {
         this.model = model;
+        this.remote = options.remote === true;
         const inspection = HumanoidContract.mapSkeleton(model);
         this.mappedBones = inspection.mapped;
         this.status = inspection.status;
@@ -948,7 +949,8 @@ export class AvatarRetargeter {
         this.solveSecondaryMotion(delta, lodOptions);
 
         // Apply dynamic katana & scabbard clearance for Kimono Robin
-        this.solveDynamicKatanaClearance();
+        // The scabbard is a local accessory, absent on replicated avatars.
+        if (!this.remote) this.solveDynamicKatanaClearance();
     }
 
     alignHologramHands(root, desk = false) {

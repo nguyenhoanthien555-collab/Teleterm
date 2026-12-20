@@ -1,6 +1,38 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('closed houses reject interior warps and mask labels without blocking overhead views', async () => {
+    const THREE = await import('three');
+    const {buildValleyRenewal} = await import('../public/js/world/valley-renewal.js');
+    const {WorldCollisionSystem} = await import('../public/js/world/world-collision-system.js');
+    const scene = new THREE.Scene(), terrain = {getTerrainHeight:()=>0};
+    buildValleyRenewal(scene,terrain);
+    scene.updateMatrixWorld();
+    const collision = new WorldCollisionSystem(terrain,{scene});
+    assert.equal(collision.buildings.length,8);
+    assert.ok(collision.buildingExit(-22,61).z > 63.1);
+    assert.equal(collision.buildingExit(-38,62),null);
+    const block = scene.getObjectByName('FisherQuarter');
+    assert.equal(block.userData.cameraSolid,true);
+    for (const b of collision.buildings) {
+        const x = (b.minX+b.maxX)/2, z = (b.minZ+b.maxZ)/2;
+        const pos = collision.buildingExit(x,z);
+        assert.equal(collision.buildingExit(pos.x,pos.z),null);
+        const a = new THREE.Vector3(x,2,b.minZ-2), c = new THREE.Vector3(x,2,b.maxZ+2);
+        assert.ok(collision.buildingOccludes(a,c));
+        assert.ok(collision.buildingOccludes(c,a));
+        if (b.awning) {
+            for (const [start,dz] of [[a,1],[c,-1]]) {
+                const ray = new THREE.Raycaster(start,new THREE.Vector3(0,0,dz),.08,3);
+                assert.ok(ray.intersectObject(block).length);
+            }
+        }
+        a.y = c.y = b.roofY + 2;
+        assert.equal(collision.buildingOccludes(a,c),false);
+    }
+    assert.equal(collision.buildingOccludes({x:-16.3,y:2,z:55},{x:-16.3,y:2,z:66}),false);
+});
+
 test('overlook gravel follows the hillside across the old invisible platform edge', async () => {
     const { ALPINE_OVERLOOK, getOverlookFloor } = await import('../public/js/world/landmark-layout.js');
     const terrain = { getTerrainHeight: (x,z) => 6.65 - .24*(z+48) };

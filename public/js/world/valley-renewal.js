@@ -34,8 +34,8 @@ function neighbourhood(group, name, palette, material, solids, ground) {
         ground,
         box: stamp.bind(null, 'box'), rock: stamp.bind(null, 'rock'),
         cone: stamp.bind(null, 'cone'), drum: stamp.bind(null, 'drum'),
-        solid(x,z,w,d) {
-            solids.push({ minX:x-w/2, maxX:x+w/2, minZ:z-d/2, maxZ:z+d/2 });
+        solid(x,z,w,d,building) {
+            solids.push({ minX:x-w/2, maxX:x+w/2, minZ:z-d/2, maxZ:z+d/2, ...building });
         },
         finish() {
             const geometry = new THREE.BufferGeometry();
@@ -46,6 +46,7 @@ function neighbourhood(group, name, palette, material, solids, ground) {
             geometry.computeBoundingSphere();
             const mesh = new THREE.Mesh(geometry, material);
             mesh.name = name;
+            if (name === 'FisherQuarter') mesh.userData.cameraSolid = true;
             mesh.receiveShadow = true;
             mesh.matrixAutoUpdate = false;
             group.add(mesh);
@@ -55,7 +56,7 @@ function neighbourhood(group, name, palette, material, solids, ground) {
 
 function harbourHouse({box, drum, solid, ground}, x, z, width, dye, height) {
     const y = ground(x,z) + .24;
-    solid(x,z,width,4.2);
+    solid(x,z,width,4.2,{roofY:y+height, awning:.86});
     box(stone,x,y-.44,z,width+.18,.94,4.14);
     box(cedar,x,y+height/2,z,width,height,4);
     for (const sign of sides) {

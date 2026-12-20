@@ -7,6 +7,14 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../public/js/multiplayer-client.js'), 'utf8');
 const Layout = vm.runInNewContext(source.replace('window.multiplayerClient = new MultiplayerClient();', 'PeerPlateLayout'));
 
+test('crowded rows keep compact labels within one line of their owners', () => {
+    const layout = new Layout();
+    layout.begin(NaN,NaN);
+    assert.equal(layout.place(500,300,1440,null,true).nameOnly,true);
+    assert.equal(layout.place(500,300,1440,null,true).y,272);
+    assert.equal(layout.place(500,300,1440,null,true),null);
+});
+
 test('compact names preserve distinguishing suffixes', () => {
     assert.equal(Layout.shortName('Crowd01'), 'Cr…01');
     assert.equal(Layout.shortName('Crowd02'), 'Cr…02');

@@ -274,18 +274,21 @@ export class BeachSystem {
         const poleMat = new THREE.MeshStandardMaterial({ color: 0x5e4a35, roughness: 0.8 });
 
         [
-            { x: -4.0, z: 58.0 },
-            { x: 22.0, z: 56.0 }
+            { x: -26.0, z: 67.0 },
+            // Shade the seat without driving the pole through the sitter.
+            { x: 23.05, z: 55.7 }
         ].forEach(pos => {
             const uGroup = new THREE.Group();
             uGroup.position.set(pos.x, this.terrainSystem.getTerrainHeight(pos.x, pos.z), pos.z);
 
             const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 8), poleMat);
             pole.position.y = 1.2;
+            pole.userData.cameraSolid = true;
             uGroup.add(pole);
 
             const canopy = new THREE.Mesh(canopyGeometry, canopyMaterial);
             canopy.position.y = 2.23;
+            canopy.userData.cameraSolid = true;
             canopy.castShadow = true;
             canopy.receiveShadow = true;
             uGroup.add(canopy);
