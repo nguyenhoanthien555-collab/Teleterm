@@ -4,6 +4,10 @@
 
 ### Hai người chơi qua WebSocket và WebRTC
 
+Đã tái hiện trường hợp bản tin giờ đến trước khi cảnh 3D khởi tạo, khiến hai máy lệch 5,54 giờ trong game. Client giữ bản tin mới nhất, tính bù khoảng chờ tải và đo thời gian thực khi tab bị tạm dừng. Lượt Chrome sau sửa lệch 0,41 giây trong game khi ngồi và 34,58 giây sau kết nối lại. Chế độ ảnh vẫn trả đúng giờ khi khóa lúc nửa đêm.
+
+Nhãn người ngồi chung ghế từng bị đẩy lên 84 px. Đã đo kích thước nhãn sau thu phóng và làm tròn ra ngoài khi dịch ngang. Kiểm thử hồi quy bao gồm tâm nhãn ở 480,04 px và nhãn rộng hơn khi hiện micro. Giới hạn dịch ngang 24 px. Lượt xác nhận độc lập ở bến câu đo được khoảng trống giữa hai nhãn 13,33 và 12,60 px, độ lệch dọc 9,46 px. Đồng hồ lệch 1,94 giây trong game sau khi kết nối lại.
+
 Chạy `node test/valley-duo.cjs` trên máy chủ game riêng ở loopback cổng 4200. Hai phiên Chrome độc lập dùng micro giả lập. Đã nhận gói audio hai chiều, tắt mic, ngắt thoại khi ra xa, kiểm tra chat, đi, nhảy, tiếp đất, dùng phím E ngồi hai vị trí trên cùng ghế ở bến câu, đóng kết nối rồi vào lại.
 
 Trước sửa, sau kết nối lại hai phiên từng lệch 340 giây trong game. Máy chủ gửi giờ từ lần phát định kỳ cũ kèm thời điểm gửi mới. Bây giờ giờ game được tính tại thời điểm gửi cho cả bốn loại bản tin. Hai lần kiểm lại lệch 1,04 và 28,88 giây trong game sau khi vào lại. Tọa độ hai phiên khớp khi ngồi và khi kết nối lại. Thời tiết giống nhau trong lượt thử. Chưa đo hai thiết bị khác mạng hoặc cuộc gọi trên VPS.

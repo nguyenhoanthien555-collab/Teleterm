@@ -296,6 +296,16 @@ export class OverheadUiSystem {
             isVisible: true
         };
 
+        if (id === 'player' && typeof ResizeObserver !== 'undefined') {
+            entry.badgeObserver = new ResizeObserver(([record]) => {
+                const box = record?.borderBoxSize?.[0];
+                if (box?.inlineSize && box.blockSize) {
+                    entry.badgeWidth = box.inlineSize;
+                    entry.badgeHeight = box.blockSize;
+                }
+            });
+            entry.badgeObserver.observe(badgeEl);
+        }
         this.entries.set(id, entry);
         this.renderBadgeContent(entry);
     }
@@ -460,6 +470,7 @@ export class OverheadUiSystem {
     unregisterBadge(id) {
         const entry = this.entries.get(id);
         if (entry) {
+            entry.badgeObserver?.disconnect();
             if (entry.badgeEl && entry.badgeEl.parentNode) {
                 entry.badgeEl.parentNode.removeChild(entry.badgeEl);
             }
@@ -669,6 +680,7 @@ export class OverheadUiSystem {
             }
 
             c.entry.badgeEl.style.display = 'flex';
+            c.entry.badgeScale = c.scale;
             c.entry.badgeEl.style.left = `${c.screenX}px`;
             c.entry.badgeEl.style.top = `${c.screenY}px`;
             c.entry.badgeEl.style.transform = `translate(-50%, -100%) scale(${c.scale.toFixed(3)})`;

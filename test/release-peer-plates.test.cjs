@@ -7,6 +7,30 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../public/js/multiplayer-client.js'), 'utf8');
 const Layout = vm.runInNewContext(source.replace('window.multiplayerClient = new MultiplayerClient();', 'PeerPlateLayout'));
 
+test('two bench occupants keep their labels adjacent in either seating order', () => {
+    for (const [origin, side] of [[480,-1],[480,1],[480.04,1],[480.04,-1]]) {
+        const layout = new Layout();
+        layout.begin(origin,280,{badgeWidth:68,badgeHeight:53,badgeScale:.72});
+        const x = origin + side*52;
+        const box = layout.place(x,279,960,null,false,true);
+        assert.ok(box.nameOnly && box.y === 279);
+        assert.ok(Math.abs(box.x-x)<=16);
+        assert.ok(side*(box.x-origin)>=25+32+4);
+    }
+});
+
+test('microphone indicator can widen the local badge without stacking adjacent names', () => {
+    for (const side of [-1,1]) {
+        const layout = new Layout();
+        layout.begin(480.04,280,{badgeWidth:89,badgeHeight:53,badgeScale:.72});
+        const x = 480.04 + side*52;
+        const box = layout.place(x,279,960,null,false,true);
+        assert.equal(box.y,279);
+        assert.ok(Math.abs(box.x-x)<=24);
+        assert.ok(side*(box.x-480.04)>=33+32+4);
+    }
+});
+
 test('crowded rows keep compact labels within one line of their owners', () => {
     const layout = new Layout();
     layout.begin(NaN,NaN);

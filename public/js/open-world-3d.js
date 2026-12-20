@@ -415,6 +415,7 @@ export class OpenWorld3D {
         const lighting = this.worldComposition.timeOfDay;
         lighting.clock = this.dayNightCycle;
         if (lighting.isLocked) this.dayNightCycle.lockTime(lighting.time);
+        window.multiplayerClient?.attachWorldClock?.(this.dayNightCycle);
 
         // 3i. Group Emote Synchronization (Vibe Harmony Engine)
         this.groupEmoteSync = new GroupEmoteSyncManager(this.scene);

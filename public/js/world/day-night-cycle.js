@@ -129,7 +129,12 @@ export class DayNightCycleSystem {
     }
 
     advance(delta) {
-        const elapsed = delta * this.timeSpeed;
+        // Simulation delta is clamped for physics. The shared clock must keep
+        // running through shader compilation and background tab throttling.
+        const now = performance.now();
+        const elapsed = (this.lastClockSample == null ? delta :
+            Math.max(0, now - this.lastClockSample) / 1000) * this.timeSpeed;
+        if (this.targetServerTime != null) this.lastClockSample = now;
         if (!this.isLocked) {
             if (this.targetServerTime != null) {
                 let diff = this.targetServerTime - this.time;
@@ -273,6 +278,8 @@ export class DayNightCycleSystem {
      */
     syncServerTime(packet) {
         if (!packet || typeof packet.gameTime !== 'number') return;
+        const first = this.targetServerTime == null;
+        this.lastClockSample = performance.now();
         this.targetServerTime = packet.gameTime;
         this.lastServerSyncTimestamp = packet.serverTime || Date.now();
         this.cycleMinutes = packet.cycleMinutes || 24;
@@ -280,7 +287,7 @@ export class DayNightCycleSystem {
 
         // Snap if severe drift
         const drift = Math.abs(this.time - this.targetServerTime);
-        if (!this.isLocked && drift > 1.0 && drift < 23.0) {
+        if (!this.isLocked && (first || (drift > 1.0 && drift < 23.0))) {
             this.time = this.targetServerTime;
         }
     }

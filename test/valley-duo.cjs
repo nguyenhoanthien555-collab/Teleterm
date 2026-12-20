@@ -106,11 +106,19 @@ async function run() {
             await wait(700);
         }
         await both(p=>p.waitForFunction(()=>other()?.seatAnchorId==='beach_pier_bench' && !other().ring.visible));
-        if (shots) {
-            await mkdir(shots,{recursive:true});
-            await b.screenshot({path:path.join(shots,'shared.jpg')});
-        }
         await checkPair(pages,'bench');
+        if (shots) await mkdir(shots,{recursive:true});
+        for (const [i,page] of pages.entries()) {
+            if (shots) await page.screenshot({path:path.join(shots,i?'shared.jpg':'opposite.jpg')});
+            const layout = await page.evaluate(()=>{
+                const badge = w.overheadUi.getEntry('player').badgeEl.getBoundingClientRect();
+                const peer = other().nameplate.getBoundingClientRect();
+                return {gap:Math.max(peer.left-badge.right,badge.left-peer.right),
+                    offset:Math.abs(peer.bottom-badge.bottom), visible:badge.width>0 && peer.width>0};
+            });
+            console.log('Shared labels',layout);
+            assert.ok(layout.visible && layout.gap>0 && layout.offset<30);
+        }
         await a.evaluate(()=>w.teleportPlayer(0,-31));
         await both(p=>p.waitForFunction(()=>voiceChatManager.peers.size===0));
         await a.evaluate(()=>w.teleportPlayer(10.5,90));

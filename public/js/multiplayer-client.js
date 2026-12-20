@@ -53,10 +53,16 @@ class PeerPlateLayout {
     }
     boxes = [];
 
-    begin(localX, localY) {
+    begin(localX, localY, badge) {
         this.count = 0;
+        this.local = null;
         if (Number.isFinite(localX) && Number.isFinite(localY)) {
-            this.reserve(localX, localY, 72, 62);
+            // translate(-50%, -100%) scales around the centre of the badge.
+            const scale = badge?.badgeScale;
+            this.local = scale && badge.badgeWidth && badge.badgeHeight
+                ? this.reserve(localX, localY - badge.badgeHeight*(1-scale)/2,
+                    Math.ceil(badge.badgeWidth*scale/2), Math.ceil(badge.badgeHeight*scale))
+                : this.reserve(localX, localY, 72, 62);
         }
     }
 
@@ -75,7 +81,7 @@ class PeerPlateLayout {
         return box;
     }
 
-    place(x, y, width, chat, crowded = false) {
+    place(x, y, width, chat, crowded = false, sharedSeat = false) {
         // Keep a stable order, first shortening a name, then stacking at most
         // three lines before hiding a label too far from its avatar.
         for (let attempt = crowded ? 1 : 0; attempt < (crowded ? 3 : 5); attempt++) {
@@ -87,7 +93,17 @@ class PeerPlateLayout {
             const left = chat && bottom - height < chat.bottom ? chat.right : 0;
             if (width - left < half * 2 || Math.min(x - left, width - x) < (nameOnly ? 18 : half)) continue;
             const center = Math.min(width - half, Math.max(left + half, x));
-            const box = this.reserve(center, bottom, half, height);
+            let box = this.reserve(center, bottom, half, height);
+            if (!box && sharedSeat && attempt === 1 && this.local) {
+                const side = Math.sign(x-this.local.x);
+                // Round away from the badge so a fractional projection cannot
+                // turn the four-pixel clearance into a collision.
+                const shifted = side*Math.ceil(side*this.local.x + this.local.half + half + 4);
+                // The voice indicator can widen the local badge mid-frame.
+                if (side && Math.abs(shifted-x) <= 24 && shifted >= left+half && shifted <= width-half) {
+                    box = this.reserve(shifted,bottom,half,height);
+                }
+            }
             if (box) {
                 box.nameOnly = nameOnly;
                 return box;
@@ -652,6 +668,28 @@ class MultiplayerClient {
         this.send({ type: 'time_sync_req' });
     }
 
+    receiveWorldTime(packet) {
+        if (!Number.isFinite(packet?.gameTime)) return;
+        // The socket may be ready several seconds before the 3D scene.
+        if (!window.dayNightCycleSystem) {
+            this.pendingWorldTime = {packet, received:performance.now()};
+            return;
+        }
+        this.pendingWorldTime = null;
+        window.dayNightCycleSystem.syncServerTime(packet);
+    }
+
+    attachWorldClock(clock) {
+        const pending = this.pendingWorldTime;
+        this.pendingWorldTime = null;
+        if (pending) {
+            const {packet,received} = pending;
+            const hours = (performance.now()-received)*24/((packet.cycleMinutes || 24)*60000);
+            clock.syncServerTime({...packet,gameTime:(packet.gameTime+hours)%24});
+        }
+        if (this.isConnected) this.sendTimeSyncReq();
+    }
+
     sendTimeSetReq(gameTime) {
         this.send({ type: 'time_set_req', gameTime });
     }
@@ -739,9 +777,7 @@ class MultiplayerClient {
                     window.spatialBoomboxManager.syncState(packet.boomboxState);
                 }
 
-                if (packet.timeSync && window.dayNightCycleSystem) {
-                    window.dayNightCycleSystem.syncServerTime(packet.timeSync);
-                }
+                this.receiveWorldTime(packet.timeSync);
 
                 if (packet.pomodoroSession && window.zenGardenPomodoro) {
                     window.zenGardenPomodoro.syncState(packet.pomodoroSession);
@@ -1049,9 +1085,7 @@ class MultiplayerClient {
             }
 
             case 'time_sync': {
-                if (window.dayNightCycleSystem) {
-                    window.dayNightCycleSystem.syncServerTime(packet);
-                }
+                this.receiveWorldTime(packet);
                 break;
             }
 
@@ -1647,10 +1681,11 @@ class MultiplayerClient {
         const camPos = camera ? camera.position : null;
         // Inline coordinates come from the last overhead layout. Reading them
         // doesn't force the browser to lay out a DOM node for each peer.
-        const localBadge = window.openWorld3D?.overheadUi?.getEntry('player')?.badgeEl?.style;
+        const localEntry = window.openWorld3D?.overheadUi?.getEntry('player');
+        const localBadge = localEntry?.badgeEl?.style;
         const localX = localBadge?.display === 'flex' ? parseFloat(localBadge.left) : NaN;
         const localY = parseFloat(localBadge?.top);
-        this.plateLayout.begin(localX, localY);
+        this.plateLayout.begin(localX, localY, localEntry);
 
         for (const [id, rp] of this.remotePlayers.entries()) {
             // Recover if the master's load notification preceded client setup.
@@ -1796,7 +1831,8 @@ class MultiplayerClient {
                     } else {
                         const x = (screenCoords.x * 0.5 + 0.5) * window.innerWidth;
                         const y = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
-                        const box = this.plateLayout.place(x, y, window.innerWidth, window.mmoChat?.chatBounds, crowded);
+                        const sharedSeat = rp.seatAnchorId && rp.seatAnchorId === window.openWorld3D?.currentSeatAnchor?.id;
+                        const box = this.plateLayout.place(x, y, window.innerWidth, window.mmoChat?.chatBounds, crowded, sharedSeat);
                         if (!box) {
                             rp.nameplate.style.display = 'none';
                             continue;
