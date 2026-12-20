@@ -82,6 +82,10 @@ export class AvatarRetargeter {
         this.mappedBones = inspection.mapped;
         this.status = inspection.status;
         this.footContact = new FootContact(this.mappedBones);
+        this.hasAliceBoots = false;
+        model.traverse(mesh => {
+            if (mesh.isSkinnedMesh && /Body.*_7$/.test(mesh.name)) this.hasAliceBoots = true;
+        });
 
         this.mouthTarget = model.getObjectByName('AvatarMouth');
         if (this.mappedBones.Head && !this.mouthTarget) {
@@ -895,6 +899,12 @@ export class AvatarRetargeter {
             this.footContact.apply(this.gaitPhase / STEP_CYCLE, this.gaitStance, rootObj.rotation.y);
         } else {
             this.footContact.reset();
+        }
+
+        if (this.hasAliceBoots && !lodOptions.reduced && !isSeated && !lodOptions.cycling && lodOptions.groundHeight &&
+            this.jumpState === 'GROUNDED' && (this.currentAnim === 'Idle' ||
+                this.currentAnim === 'Walk' || this.currentAnim === 'Run')) {
+            this.footContact.fitBoots(lodOptions.groundHeight, rootObj.rotation.y, gaitSpeed < .03);
         }
 
         const lapPose = isSeated && !drinkTargets && (

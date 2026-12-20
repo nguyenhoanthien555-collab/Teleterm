@@ -13,6 +13,15 @@ const parentRotation = new THREE.Quaternion();
 const worldRotation = new THREE.Quaternion();
 const rotationDelta = new THREE.Quaternion();
 const ankleRotation = new THREE.Quaternion();
+const kneeForward = new THREE.Vector3();
+const solePoint = new THREE.Vector3();
+// Sakura Alice outsole in ankle space, from the heel to the upturned tip.
+// Each section stores longitudinal position, height and half-width.
+const outsole = [
+    [-.046,-.065,.015], [-.039,-.0855,.018], [-.018,-.0855,.026], [.03,-.084,.029],
+    [.067,-.084,.035], [.083,-.0835,.035], [.104,-.081,.026], [.121,-.0775,.015],
+    [.121,-.054,.012]
+];
 
 export function aimBone(bone, from, to) {
     if (from.lengthSq() < 1e-8 || to.lengthSq() < 1e-8) return;
@@ -65,6 +74,68 @@ export class FootContact {
 
     reset() {
         for (const leg of this.feet) leg.phase = -1;
+    }
+
+    fitBoots(groundHeight, heading, resting) {
+        kneeForward.set(Math.sin(heading),0,Math.cos(heading));
+        for (const leg of this.feet) {
+            const foot = leg.foot;
+            foot.getWorldPosition(ankleTarget);
+            const contact = resting ? 1 : THREE.MathUtils.smoothstep(leg.phase,.12,.32) *
+                (1-THREE.MathUtils.smoothstep(leg.phase,.64,.92));
+            if (contact > 0) {
+                solePoint.set(0,-.085,-.02).applyMatrix4(foot.matrixWorld);
+                const heel = groundHeight(solePoint.x,solePoint.z);
+                const x = solePoint.x, z = solePoint.z;
+                solePoint.set(0,-.085,.095).applyMatrix4(foot.matrixWorld);
+                const rise = groundHeight(solePoint.x,solePoint.z)-heel;
+                const span = Math.hypot(solePoint.x-x,solePoint.z-z);
+                // Follow continuous grades while keeping the foot level across stair edges.
+                if (Math.abs(rise) < .06 && span > .04 && Math.abs(rise) > .001) {
+                    const pitch = Math.atan2(rise,span);
+                    foot.rotateX(-THREE.MathUtils.clamp(pitch,-.24,.24)*contact);
+                    foot.updateWorldMatrix(false,false);
+                }
+            }
+            let lift = -Infinity, high = -Infinity, low = Infinity, edge = 0;
+            for (let i=0;i<outsole.length;i++) {
+                const section = outsole[i];
+                for (let sign=-1;sign<=1;sign+=2) {
+                    solePoint.set(sign*section[2],section[1],section[0]).applyMatrix4(foot.matrixWorld);
+                    const y = groundHeight(solePoint.x,solePoint.z);
+                    low = Math.min(low,y);
+                    high = Math.max(high,y);
+                    if (y-solePoint.y > lift) {
+                        lift = y-solePoint.y;
+                        edge = section[0];
+                    }
+                }
+            }
+            // Raise immediately when a toe reaches the next tread. Never pull
+            // a swinging boot down or shift the gameplay collider.
+            if (!Number.isFinite(lift)) continue;
+            let correction = THREE.MathUtils.clamp(lift+.002,-.02*contact,.31);
+            if (Math.abs(correction) < .0005) continue;
+            // Seat the boot just inside the high tread when only its rounded
+            // extremity touches the edge of the riser.
+            if (high-low > .08 && correction > 0 && (edge < -.03 || edge > .10)) {
+                const inset = edge < 0 ? -.012 : .012;
+                ankleTarget.addScaledVector(kneeForward,inset);
+                // Moving the rim onto the tread can also bring the lower
+                // part of the heel or ball across the vertical face.
+                for (let i=0;i<outsole.length;i++) {
+                    const section = outsole[i];
+                    if (edge < 0 ? section[0] > 0 : section[0] < .06) continue;
+                    for (let sign=-1;sign<=1;sign+=2) {
+                        solePoint.set(sign*section[2],section[1],section[0]).applyMatrix4(foot.matrixWorld)
+                            .addScaledVector(kneeForward,inset);
+                        correction = Math.max(correction,groundHeight(solePoint.x,solePoint.z)-solePoint.y+.002);
+                    }
+                }
+            }
+            ankleTarget.y += Math.min(.31,correction);
+            placeLimbEnd(leg.thigh,leg.shin,foot,ankleTarget,true,kneeForward);
+        }
     }
 
     apply(cycle, stance, heading) {

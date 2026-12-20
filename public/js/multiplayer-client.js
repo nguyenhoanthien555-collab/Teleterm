@@ -1809,6 +1809,7 @@ class MultiplayerClient {
                     clink: rp.isClinking ? Math.sin(rp.clinkTimer * Math.PI / 0.75) : 0,
                     fishingState: rp.isFishing ? rp.fishingState.toUpperCase() : 'IDLE',
                     physicsWeight, travelDistance: distance, moveSpeed,
+                    reduced: rp.reduced,
                     groundHeight: distToCam < 22 ? window.openWorld3D?.samplePlayerGround : undefined,
                     groundClearance: jump === 'AIRBORNE' ? Math.max(0, position.y - window.openWorld3D.getTerrainHeight(position.x, position.z)) : 0,
                     hologramTyping: holograms?.enabled && holo?.visible

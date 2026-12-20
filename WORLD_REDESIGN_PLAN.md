@@ -2,6 +2,14 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Tiếp xúc của giày với mặt đường
+
+Đo ban đầu ở 30 Hz thấy giày Sakura Alice xuyên bậc Hub tới 14,79 cm và cầu Maple 6,38 cm dù tọa độ gốc đúng. Đã bổ sung điểm đo ở gót, hai mép và mũi giày sau khi trộn tư thế. Chỉnh góc bàn chân theo dốc liên tục và nâng chân theo bậc, giữ nguyên tọa độ va chạm. Không áp dụng khi ngồi, nhảy, đạp xe hoặc khi người chơi từ xa đã chuyển sang mô hình giảm chi tiết.
+
+Chạy `node test/valley-benchmark.cjs --soles` trên Chrome Max. Bài thử đo 656 đỉnh giày so với độ cao mặt đi ở 30 và 60 Hz, hai chiều, ba tốc độ 2,15 / 3,8 / 7,2 m/s. Qua 48 lượt với 5.617 khung mô phỏng, độ xuyên sâu nhất ở Hub là 4,49 mm và Maple 0,99 mm. Không thấy xuyên mặt đi trên cầu sông và bến tàu. Khoảng hở lớn nhất của chân thấp hơn là 8,32 cm, gồm cả lúc chạy nhanh. Các phép đo dùng độ cao va chạm. Đặt `TELETERM_QA_SHOTS` để chụp thêm tám góc ngang giữa đường.
+
+Đã chạy lại 72/72 tuyến ngày đêm, 25 ghế và 5 tương tác. Cần xử lý trường hợp Kaede và người chơi cùng đứng trước Terminal lúc 22 giờ.
+
 ### Bảng tên trong Hub và khi ngồi chung
 
 Tính vị trí tên người chơi sau khi cập nhật bảng tên NPC trong cùng khung hình. Ưu tiên vùng hiển thị của NPC và người chơi tại máy. Ẩn nhãn bị nhà hoặc thân cây trong nhóm `TreeTrunks` che khuất. Tùy chọn tắt tên áp dụng cho cả người chơi từ xa.

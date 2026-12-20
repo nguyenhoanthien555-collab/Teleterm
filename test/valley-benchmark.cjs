@@ -128,6 +128,10 @@ async function run() {
             await require('./valley-crowd.cjs')(page);
             return assert.deepEqual(errors, []);
         }
+        if (process.argv.includes('--soles')) {
+            await require('./valley-soles.cjs')(page);
+            return assert.deepEqual(errors, []);
+        }
         if (process.argv.includes('--routes')) {
             await require('./valley-routes.cjs')(page);
             return assert.deepEqual(errors, []);
