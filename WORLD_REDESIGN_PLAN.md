@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 20/12/2026
 
+### Hai người chơi qua WebSocket và WebRTC
+
+Chạy `node test/valley-duo.cjs` trên máy chủ game riêng ở loopback cổng 4200. Hai phiên Chrome độc lập dùng micro giả lập. Đã nhận gói audio hai chiều, tắt mic, ngắt thoại khi ra xa, kiểm tra chat, đi, nhảy, tiếp đất, dùng phím E ngồi hai vị trí trên cùng ghế ở bến câu, đóng kết nối rồi vào lại.
+
+Trước sửa, sau kết nối lại hai phiên từng lệch 340 giây trong game. Máy chủ gửi giờ từ lần phát định kỳ cũ kèm thời điểm gửi mới. Bây giờ giờ game được tính tại thời điểm gửi cho cả bốn loại bản tin. Hai lần kiểm lại lệch 1,04 và 28,88 giây trong game sau khi vào lại. Tọa độ hai phiên khớp khi ngồi và khi kết nối lại. Thời tiết giống nhau trong lượt thử. Chưa đo hai thiết bị khác mạng hoặc cuộc gọi trên VPS.
+
 ### Khu chợ cá và tầm nhìn
 
 Chrome Max đã kiểm tra 26 góc quanh bốn căn nhà, dù và ghế biển. Điểm thử ban đầu `(-22, 61)` nằm trong nhà. Dịch chuyển tới đó giờ đáp ở `(-22, 63.38)`, ngoài rèm. Đã thử ray từ hai phía, điểm đáp trong nhà và che nhãn qua tường. Dù trước căn thứ ba đã dời ra bãi cát. Cột dù cạnh ghế nằm bên hông chỗ ngồi. Kumorin giữ nguyên.

@@ -1,0 +1,126 @@
+'use strict';
+// Run against a dedicated loopback game. Voice uses Chromium's synthetic mic.
+const assert = require('node:assert/strict');
+const {mkdir} = require('node:fs/promises');
+const path = require('node:path');
+const {setTimeout:wait} = require('node:timers/promises');
+const puppeteer = require('puppeteer-core');
+const origin = new URL(process.env.TELETERM_QA_URL || 'http://127.0.0.1:4200');
+assert.ok(['127.0.0.1','localhost'].includes(origin.hostname));
+const shots = process.env.TELETERM_QA_SHOTS;
+const errors = [];
+
+async function join(browser,name) {
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(new URL('/launcher.html?login=1',origin).href);
+    await page.type('#input-guest-username',name);
+    await page.click('#btn-login-guest');
+    await page.waitForFunction(() => window.openWorld3D?.retargeter && window.multiplayerClient?.myUserId &&
+        window.voiceChatManager, {timeout:120000});
+    await page.evaluate(() => {
+        window.w = window.openWorld3D;
+        window.m = window.multiplayerClient;
+        window.other = () => m.remotePlayers.values().next().value;
+        w.canvas.focus();
+    });
+    return page;
+}
+
+async function checkPair(pages,label) {
+    const states = await Promise.all(pages.map(page => page.evaluate(() => ({
+        local:w.player.position.toArray(), remote:other().group.position.toArray(),
+        slot:w.interactionManager.entitySlotMap.get('player')?.slotIndex,
+        occupied:w.interactionManager.getOccupants('beach_pier_bench').length,
+        time:w.worldComposition.timeOfDay.time, weather:w.worldComposition.weather.weather
+    }))));
+    const dt = Math.abs(states[0].time-states[1].time);
+    const gap = Math.min(dt,24-dt);
+    const distances = states.map(({local},i) => Math.hypot(...local.map((n,j) => n-states[1-i].remote[j])));
+    console.log(label,JSON.stringify({states,distances,gap}));
+    assert.ok(distances.every(d => d < .15));
+    assert.ok(Number.isFinite(gap) && gap < .05);
+    assert.equal(states[0].weather,states[1].weather);
+    if (label === 'bench') {
+        assert.deepEqual(states.map(s=>s.slot).sort(),[0,1]);
+        assert.ok(states.every(s => s.occupied === 2));
+    }
+}
+
+async function run() {
+    const browser = await puppeteer.launch({channel:'chrome',headless:true,defaultViewport:{width:960,height:600},
+        args:['--enable-webgl','--ignore-gpu-blocklist','--use-fake-ui-for-media-stream',
+              '--use-fake-device-for-media-stream','--disable-background-timer-throttling',
+              '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows',
+              '--autoplay-policy=no-user-gesture-required']});
+    try {
+        const a = await join(browser,'MapleQA');
+        const b = await join(browser,'LotusQA');
+        const pages = [a,b];
+        const both = fn => Promise.all(pages.map(fn));
+        await both(page => page.waitForFunction(() => m.remotePlayers.size===1 && other().retargeter));
+        await both(async page => {
+            assert.ok(await page.evaluate(() => voiceChatManager.isMuted && !voiceChatManager.localStream));
+        });
+        for (const page of pages) {
+            await page.bringToFront();
+            await page.click('#btn-voice-mic');
+            await page.waitForFunction(() => voiceChatManager.localStream?.getAudioTracks()[0]?.enabled);
+        }
+        await both(page => page.waitForFunction(async () => {
+            for (const {pc} of voiceChatManager.peers.values()) {
+                for (const stat of (await pc.getStats()).values()) {
+                    if (stat.type==='inbound-rtp' && stat.kind==='audio' && stat.packetsReceived>0) return true;
+                }
+            }
+            return false;
+        },{polling:400}));
+        await b.click('#btn-voice-mic');
+        await b.waitForFunction(() => voiceChatManager.isMuted && !voiceChatManager.localStream?.getAudioTracks()[0]?.enabled);
+        console.log('Bidirectional RTP, mute passed');
+        await a.bringToFront();
+        await a.evaluate(()=>w.canvas.focus());
+        await a.keyboard.down('w');
+        try { await b.waitForFunction(()=>other()?.derivedSpeedNorm>.05,{timeout:6000,polling:40}); }
+        finally { await a.keyboard.up('w'); }
+        await a.keyboard.press('Space');
+        await b.waitForFunction(()=>other()?.retargeter?.jumpState==='AIRBORNE' && !other().ring.visible,{polling:30,timeout:6000});
+        await b.waitForFunction(()=>other()?.retargeter?.jumpState==='GROUNDED' && other().ring.visible);
+        const message = 'Maple test '+Date.now();
+        await a.evaluate(text=>m.sendChat(text),message);
+        await both(p=>p.waitForFunction(text=>Array.from(document.querySelectorAll('.chat-message-row'))
+            .filter(r=>r.textContent.includes(text)).length===1,{},message));
+        await wait(700);
+        await checkPair(pages,'walk');
+        await both(p=>p.evaluate(()=>{
+            w.teleportPlayer(10.05,98.9);
+            w.cameraRotation.yaw=w.targetCameraRotation.yaw=0;
+            w.canvas.focus();
+        }));
+        await wait(1000);
+        for (const p of pages) {
+            await p.bringToFront();
+            await p.keyboard.press('e');
+            await p.waitForFunction(()=>w.isSitting,{timeout:6000});
+            await wait(700);
+        }
+        await both(p=>p.waitForFunction(()=>other()?.seatAnchorId==='beach_pier_bench' && !other().ring.visible));
+        if (shots) {
+            await mkdir(shots,{recursive:true});
+            await b.screenshot({path:path.join(shots,'shared.jpg')});
+        }
+        await checkPair(pages,'bench');
+        await a.evaluate(()=>w.teleportPlayer(0,-31));
+        await both(p=>p.waitForFunction(()=>voiceChatManager.peers.size===0));
+        await a.evaluate(()=>w.teleportPlayer(10.5,90));
+        await wait(1400);
+        await a.evaluate(()=>{window.prior=m.ws;prior.close()});
+        await a.waitForFunction(()=>m.ws!==prior && m.ws?.readyState===1 && m.isConnected);
+        await both(p=>p.waitForFunction(()=>m.remotePlayers.size===1 && other()?.retargeter));
+        await wait(1200);
+        await checkPair(pages,'reconnected');
+        assert.deepEqual(errors,[]);
+    } finally { await browser.close(); }
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -6,6 +6,7 @@
 const WebSocket = require('ws');
 const { isDeepStrictEqual } = require('util');
 const roomManager = require('./room-manager');
+const { clockSnapshot } = require('./world-clock');
 const chatService = require('../social/chat-service');
 const xpService = require('../progression/xp-service');
 const profileRepo = require('../persistence/profile-repository');
@@ -144,18 +145,7 @@ class RealtimeGateway {
         };
 
         this.timeSyncTimer = setInterval(() => {
-            const now = Date.now();
-            const deltaSec = (now - this.serverGameTime.lastTick) / 1000;
-            this.serverGameTime.lastTick = now;
-            const hoursPerRealSec = 24.0 / (this.serverGameTime.cycleMinutes * 60);
-            this.serverGameTime.gameTime = (this.serverGameTime.gameTime + deltaSec * hoursPerRealSec) % 24.0;
-
-            this.broadcastToAll({
-                type: 'time_sync',
-                gameTime: Number(this.serverGameTime.gameTime.toFixed(4)),
-                cycleMinutes: this.serverGameTime.cycleMinutes,
-                serverTime: now
-            });
+            this.broadcastToAll({ type: 'time_sync', ...clockSnapshot(this.serverGameTime) });
         }, 10000);
         this.timeSyncTimer.unref?.();
 
@@ -238,11 +228,7 @@ class RealtimeGateway {
                         ...this.boomboxState,
                         serverTime: Date.now()
                     },
-                    timeSync: {
-                        gameTime: Number(this.serverGameTime.gameTime.toFixed(4)),
-                        cycleMinutes: this.serverGameTime.cycleMinutes,
-                        serverTime: Date.now()
-                    },
+                    timeSync: clockSnapshot(this.serverGameTime),
                     pomodoroSession: {
                         state: this.pomodoroSession.state,
                         endsAt: this.pomodoroSession.endsAt,
@@ -833,12 +819,7 @@ class RealtimeGateway {
 
             case 'time_sync_req': {
                 if (!currentUserId) return currentUserId;
-                this.sendToClient(ws, {
-                    type: 'time_sync',
-                    gameTime: Number(this.serverGameTime.gameTime.toFixed(4)),
-                    cycleMinutes: this.serverGameTime.cycleMinutes,
-                    serverTime: Date.now()
-                });
+                this.sendToClient(ws, { type: 'time_sync', ...clockSnapshot(this.serverGameTime) });
                 return currentUserId;
             }
 
@@ -847,12 +828,7 @@ class RealtimeGateway {
                 if (Number.isFinite(packet.gameTime)) {
                     this.serverGameTime.gameTime = Math.max(0, Math.min(24, packet.gameTime));
                     this.serverGameTime.lastTick = Date.now();
-                    this.broadcastToAll({
-                        type: 'time_sync',
-                        gameTime: Number(this.serverGameTime.gameTime.toFixed(4)),
-                        cycleMinutes: this.serverGameTime.cycleMinutes,
-                        serverTime: Date.now()
-                    });
+                    this.broadcastToAll({ type: 'time_sync', ...clockSnapshot(this.serverGameTime) });
                 }
                 return currentUserId;
             }

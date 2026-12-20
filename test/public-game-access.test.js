@@ -151,10 +151,14 @@ test('public game supports authenticated play and blocks host capabilities', { t
     assert.equal((await request('/api/auth/desktop/logout', post(authHeaders(testCookie(guest))))).status, 403);
 
     const { socket } = await openSocket('/ws/world', headers);
-    await worldPacket(socket, 'welcome', { type: 'join' });
+    const welcome = await worldPacket(socket, 'welcome', { type: 'join' });
+    await new Promise(resolve => setTimeout(resolve, 220));
     socket.send(JSON.stringify({ type: 'time_set_req', gameTime: 2.5 }));
     const time = await worldPacket(socket, 'time_sync', { type: 'time_sync_req' });
     assert.ok(time.gameTime >= 12 && time.gameTime < 13);
+    const elapsed = (time.serverTime - welcome.timeSync.serverTime) * 24 / (time.cycleMinutes * 60000);
+    assert.ok(elapsed > 0 && Math.abs(time.gameTime - welcome.timeSync.gameTime - elapsed) <= .00011,
+        'welcome and requested world clocks should advance between broadcasts');
 
     socket.send(JSON.stringify({ type: 'pomodoro_start' }));
     const idle = await worldPacket(socket, 'pomodoro_sync', { type: 'pomodoro_sync_req' });
