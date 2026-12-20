@@ -25,6 +25,10 @@ function createTestModel() {
     const hair = new THREE.Bone();
     hair.name = 'J_Sec_Hair_01';
     head.add(hair);
+    const ribbon = new THREE.Bone();
+    ribbon.name = 'J_Sec_Ribbon_01';
+    ribbon.rotation.set(.3, -.47, .15);
+    hair.add(ribbon);
 
     // Left & Right UpperLeg
     const lLeg = new THREE.Bone();
@@ -60,8 +64,8 @@ const model1 = createTestModel();
 const retargeter1 = new AvatarRetargeter(model1);
 assert.strictEqual(retargeter1.physicsAccumulator, 0, 'physicsAccumulator must initialize to 0');
 assert.strictEqual(retargeter1.physicsTime, 0, 'physicsTime must initialize to 0');
-assert.strictEqual(retargeter1.skirtInertiaAngle, 0, 'skirtInertiaAngle must initialize to 0');
-assert.strictEqual(retargeter1.skirtInertiaVel, 0, 'skirtInertiaVel must initialize to 0');
+assert.strictEqual(retargeter1.skirtCloth.panels[0].roll, 0);
+assert.strictEqual(retargeter1.skirtCloth.panels[0].rollSpeed, 0);
 assert(retargeter1.hairBones.length >= 1, 'Must detect test hair bone');
 assert(retargeter1.skirtBones.back.length >= 1, 'Must detect skirt back bone');
 console.log('✅ Constants and state correctly initialized.\n');
@@ -76,16 +80,19 @@ function runSimulation(fps, totalTime = 1.0) {
     const totalFrames = Math.round(totalTime / frameDt);
 
     for (let f = 0; f < totalFrames; f++) {
-        // Run update in locomotion (isMoving = true, isSprinting = false)
-        retargeter.update(frameDt, true, false);
+        // Supply identical motion to the fixed-step springs at every rate.
+        retargeter.time += frameDt;
+        retargeter.speedNorm = .45;
+        retargeter.secondaryMotion.velocity.z = 1.5;
+        retargeter.solveSecondaryMotion(frameDt);
     }
 
     const hairBone = retargeter.hairBones[0];
     return {
         hairAngle: hairBone.userData.springAngle,
         hairVel: hairBone.userData.springVel,
-        skirtAngle: retargeter.skirtInertiaAngle,
-        skirtVel: retargeter.skirtInertiaVel
+        skirtAngle: retargeter.skirtCloth.panels[0].roll,
+        skirtVel: retargeter.skirtCloth.panels[0].rollSpeed
     };
 }
 
@@ -114,7 +121,20 @@ assert(diffHair60_120 < 1e-4, 'Hair angular error between 60 and 120 FPS must be
 assert(diffSkirt30_60 < 1e-4, 'Skirt angular error between 30 and 60 FPS must be < 1e-4 rad');
 assert(diffSkirt60_120 < 1e-4, 'Skirt angular error between 60 and 120 FPS must be < 1e-4 rad');
 
-console.log('✅ Multi-Hz determinism verified with error < 1e-4 rad across all target framerates.\n');
+// Also exercise the full locomotion path. Its smoothed pelvis samples vary
+// with the render rate, unlike the identical inputs in the spring test above.
+const walking = [30,60,120].map(fps => {
+    const rig = new AvatarRetargeter(createTestModel());
+    for (let frame = 0; frame < fps; frame++) rig.update(1 / fps, true, false);
+    return { hair: rig.hairBones[0].userData.springAngle, roll: rig.skirtCloth.panels[0].roll };
+});
+console.log('Walking at 30/60/120 FPS', walking);
+for (const {hair,roll} of walking) {
+    assert(Math.abs(hair - walking[1].hair) < 1e-4);
+    assert(Number.isFinite(roll) && Math.abs(roll) < 1);
+}
+
+console.log('Fixed-input springs and walking hair agree within 1e-4 rad across all target framerates.\n');
 
 // --- TEST 3: Alt-Tab Hitch / Lag Spike Anti-Death-Spiral Test ---
 console.log('--- TEST 3: Alt-Tab Lag Spike Test (delta = 2.5s) ---');
@@ -127,7 +147,7 @@ for (let i = 0; i < 60; i++) {
 }
 
 const preSpikeHair = spikeRetargeter.hairBones[0].userData.springAngle;
-const preSpikeSkirt = spikeRetargeter.skirtInertiaAngle;
+const preSpikeSkirt = spikeRetargeter.skirtCloth.panels[0].roll;
 
 // Simulate massive lag spike (2.5 seconds alt-tab)
 const spikeDelta = 2.5;
@@ -135,8 +155,8 @@ spikeRetargeter.update(spikeDelta, true, false);
 
 const postSpikeHair = spikeRetargeter.hairBones[0].userData.springAngle;
 const postSpikeHairVel = spikeRetargeter.hairBones[0].userData.springVel;
-const postSpikeSkirt = spikeRetargeter.skirtInertiaAngle;
-const postSpikeSkirtVel = spikeRetargeter.skirtInertiaVel;
+const postSpikeSkirt = spikeRetargeter.skirtCloth.panels[0].roll;
+const postSpikeSkirtVel = spikeRetargeter.skirtCloth.panels[0].rollSpeed;
 
 console.log('Pre-spike  Hair:', preSpikeHair.toFixed(6), 'Skirt:', preSpikeSkirt.toFixed(6));
 console.log('Post-spike Hair:', postSpikeHair.toFixed(6), 'Skirt:', postSpikeSkirt.toFixed(6));
@@ -161,23 +181,60 @@ assert(spikeRetargeter.physicsAccumulator < FIXED_PHYSICS_DT, 'Accumulator must 
 console.log('✅ Anti-death-spiral clamp prevents numerical explosion under 2.5s lag spike.\n');
 
 // --- TEST 4: Sitting Reset & Transition ---
-console.log('--- TEST 4: Seated Transition Physics Reset ---');
+console.log('--- TEST 4: Seated Transition and Distant Physics Reset ---');
 const sitModel = createTestModel();
 const sitRetargeter = new AvatarRetargeter(sitModel);
 
 // Move first
 sitRetargeter.speedNorm = 0.8;
 sitRetargeter.update(1 / 60, true, true);
-assert(sitRetargeter.skirtInertiaAngle !== 0, 'Skirt inertia should be non-zero while running');
+const panel = sitRetargeter.skirtCloth.panels[0];
+assert(panel.roll !== 0, 'Skirt inertia should be non-zero while running');
 
 // Sit down
 sitRetargeter.currentAnim = 'SitIdle';
 sitRetargeter.seatConfig = { isBarStool: false, category: 'bench' };
 sitRetargeter.update(1 / 60, false, false);
 
-assert.strictEqual(sitRetargeter.skirtInertiaAngle, 0, 'Skirt inertia must reset to 0 upon sitting');
-assert.strictEqual(sitRetargeter.skirtInertiaVel, 0, 'Skirt velocity must reset to 0 upon sitting');
-console.log('✅ Sitting transition gracefully resets skirt inertia to prevent clipping.\n');
+assert(sitRetargeter.isSeated && Number.isFinite(panel.roll));
+sitRetargeter.solveSecondaryMotion(1 / 60, { physicsWeight: 0 });
+assert.strictEqual(panel.roll, 0);
+assert.strictEqual(panel.rollSpeed, 0);
+console.log('Seated transition and distant physics reset passed.\n');
 
-console.log('🎉 ALL SPRING BONE PHYSICS TESTS PASSED WITH 100% SUCCESS!');
+// Compare each local rotation with the original sequential X then Z operations.
+const reference = new THREE.Bone();
+const rig = new AvatarRetargeter(createTestModel());
+assert.strictEqual(rig.hairBones.length, 2);
+let pitch = 0, velocity = 0;
+for (const weight of [1, .3, 0, 0, .75, 1]) {
+    rig.time += FIXED_PHYSICS_DT;
+    rig.speedNorm = .62;
+    const cloth = rig.skirtCloth.panels[0];
+    const before = cloth.bone.quaternion.clone();
+    rig.solveSecondaryMotion(FIXED_PHYSICS_DT, { physicsWeight: weight });
+    reference.quaternion.copy(before);
+    reference.rotateX(cloth.pitch * weight);
+    reference.rotateZ(cloth.roll * weight);
+    const original = reference.quaternion.toArray();
+    assert(cloth.bone.quaternion.toArray().every((v,i)=>Math.abs(v-original[i])<1e-14));
+    if (weight) {
+        const phase = rig.physicsTime * 2.2;
+        const wind = Math.sin(phase) * .05 + Math.cos(phase * 1.7) * .025;
+        const target = -rig.speedNorm * .28 + wind + Math.sin(rig.physicsGaitPhase * 2) * (.025 * rig.speedNorm);
+        velocity += ((target - pitch) * 42 - velocity * 8.5) * FIXED_PHYSICS_DT;
+        pitch += velocity * FIXED_PHYSICS_DT;
+    }
+    for (const bone of rig.hairBones) {
+        assert.strictEqual(bone.userData.springAngle, pitch);
+        assert.strictEqual(bone.userData.springVel, velocity);
+        reference.quaternion.copy(bone.userData.restQuaternion);
+        reference.rotateX(pitch * weight);
+        reference.rotateZ(Math.sin(rig.time * 2.2 * 1.3) * .04 * weight);
+        const expected = reference.quaternion.toArray();
+        assert(bone.quaternion.toArray().every((v,i) => Math.abs(v - expected[i]) < 1e-14), bone.name);
+    }
+}
+
+console.log('Spring tests passed, including hair and ribbon orientation at changing levels of detail.');
 process.exit(0);

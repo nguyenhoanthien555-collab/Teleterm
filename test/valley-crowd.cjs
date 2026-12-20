@@ -1,5 +1,5 @@
 // GPU stress fixture for a disposable Chrome tab. No fake joins reach the server.
-// node test/valley-benchmark.cjs --crowd [--moving] [--mixed] [--clear] [--compare] [--repeat] [--expect-batches]
+// node test/valley-benchmark.cjs --crowd [--moving] [--mixed] [--clear] [--compare] [--repeat] [--expect-batches] [--faces]
 const assert = require('node:assert/strict');
 const { setTimeout: wait } = require('node:timers/promises');
 const path = require('node:path');
@@ -140,4 +140,72 @@ module.exports = async function measureCrowd(page) {
             await page.screenshot({path:path.join(dir,'crowd-'+count+(enabled?'':'-single')+'.jpg'),quality:85});
         }
     }
+    if (process.argv.includes('--faces')) {
+        const {capture,...result} = await page.evaluate(compareExpressions);
+        if (process.env.TELETERM_QA_SHOTS) await require('node:fs/promises').writeFile(
+            path.join(process.env.TELETERM_QA_SHOTS,'expression.png'),Buffer.from(capture.split(',')[1],'base64'));
+        console.log('Face pixel comparison',result);
+        assert.ok(result.changed>100,'expression did not change the face');
+        assert.ok(result.neutral<.005 && result.expression<.005,'batch differs from single mesh');
+    }
 };
+
+// At the end of the disposable run, compare the same frozen pose rendered
+// by Three's standard skinned material and by the instanced shader.
+function compareExpressions() {
+    const T = window.THREE;
+    const {renderer,crowdRenderer} = window.openWorld3D;
+    const peer = window.multiplayerClient.remotePlayers.get('qa-crowd-0');
+    const scene = new T.Scene();
+    const camera = new T.OrthographicCamera(-.24,.24,.24,-.24,.01,5);
+    const batch = new crowdRenderer.constructor(scene);
+    const peers = new Map([[0,peer]]);
+    for (let i=1;i<12;i++) peers.set(i,{reduced:false});
+    const size = 320;
+    const canvas = document.createElement('canvas');
+    canvas.width = size*4;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    let col = 0;
+    const target = new T.WebGLRenderTarget(size,size);
+    const previous = renderer.getRenderTarget();
+    scene.add(peer.group,new T.HemisphereLight(0xffffff,0xcccccc,3));
+    peer.group.position.set(0,0,0);
+    peer.group.rotation.set(0,0,0);
+    const head = peer.retargeter.mappedBones.Head.getWorldPosition(new T.Vector3());
+    camera.position.copy(head);
+    camera.position.y += .09;
+    camera.position.z += 2;
+    camera.updateMatrixWorld();
+    scene.onBeforeRender = ()=>batch.draw(peers,camera,renderer);
+    scene.onAfterRender = ()=>batch.restore();
+    const draw = enabled=>{
+        batch.enabled = enabled;
+        renderer.render(scene,camera);
+        if (batch.count!==Number(enabled)) throw Error('fixture did not switch skinning paths');
+        const image = new Uint8Array(size*size*4);
+        renderer.readRenderTargetPixels(target,0,0,size,size,image);
+        const img = ctx.createImageData(size,size);
+        for (let y=0;y<size;y++) img.data.set(image.subarray(y*size*4,(y+1)*size*4),(size-1-y)*size*4);
+        ctx.putImageData(img,size*col++,0);
+        return image;
+    };
+    const difference = (a,b)=>a.reduce((n,v,i)=>n+Number(Math.abs(v-b[i])>4),0);
+    try {
+        renderer.setRenderTarget(target);
+        const face = peer.retargeter.faceRig;
+        face.setMorph('Fcl_EYE_Close',0);
+        face.setMorph('Fcl_MTH_A',0);
+        const neutral = draw(false);
+        const base = difference(neutral,draw(true));
+        face.setMorph('Fcl_EYE_Close',1);
+        face.setMorph('Fcl_MTH_A',.44);
+        const expression = draw(false);
+        return {changed:difference(neutral,expression),neutral:base/neutral.length,
+            expression:difference(expression,draw(true))/expression.length,capture:canvas.toDataURL()};
+    } finally {
+        renderer.setRenderTarget(previous);
+        target.dispose();
+        batch.release();
+    }
+}

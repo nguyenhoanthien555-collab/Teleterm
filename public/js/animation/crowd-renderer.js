@@ -20,13 +20,52 @@ mat4 getBoneMatrix(float i) {
                 texelFetch(peerBones, p + ivec2(3,0), 0));
 }`;
 
-function configure(material, texture, bind) {
+// Each face primitive has 57 possible shapes. Read only the active ones,
+// retaining the same order and base influence as THREE.InstancedMesh.
+function writeMorphRow(part, row, weights) {
+    const {data,width} = part.morphTexture.image;
+    const start = row * width * 2;
+    let cursor = start + 2, sum = 0;
+    for (let i=0; i<weights.length; i++) {
+        const weight = weights[i];
+        if (weight === 0) continue;
+        sum += weight;
+        data[cursor++] = i;
+        data[cursor++] = weight;
+    }
+    data[start] = part.geometry.morphTargetsRelative ? 1 : 1 - sum;
+    data[start+1] = (cursor - start - 2) / 2;
+}
+
+const morphHeader = `
+    vec2 peerMorph = texelFetch(morphTexture, ivec2(0,gl_InstanceID), 0).rg;
+    int activeShapes = int(peerMorph.y);
+`;
+
+function morphLoop(target, channel) {
+    return `
+        ${target} *= peerMorph.x;
+        for (int j = 1; j <= activeShapes; ++j) {
+            vec2 shape = texelFetch(morphTexture, ivec2(j,gl_InstanceID), 0).rg;
+            ${target} += getMorph(int(peerVertex), int(shape.x), ${channel}).xyz * shape.y;
+        }
+    `;
+}
+
+function configure(material, texture, bind, sparse) {
     material.onBeforeCompile = shader => {
         shader.uniforms.peerBones = {value:texture};
         shader.uniforms.bindMatrix = {value:bind};
         shader.vertexShader = shader.vertexShader.replace('#include <skinning_pars_vertex>', skin);
+        if (sparse) {
+            shader.vertexShader = "attribute float peerVertex;\n" + shader.vertexShader
+                .replace('#include <morphinstance_vertex>', morphHeader)
+                .replace('#include <morphnormal_vertex>', '#ifdef USE_MORPHNORMALS\n' +
+                    morphLoop('objectNormal',1) + '\n#endif\n')
+                .replace('#include <morphtarget_vertex>', morphLoop('transformed',0));
+        }
     };
-    material.customProgramCacheKey = () => 'peer-skin-v1';
+    material.customProgramCacheKey = () => sparse ? 'peer-skin-sparse-v1' : 'peer-skin-v1';
 }
 
 function createPart(source, texture) {
@@ -39,11 +78,25 @@ function createPart(source, texture) {
     mesh.castShadow = source.castShadow;
     mesh.receiveShadow = source.receiveShadow;
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
-    configure(material, texture, source.bindMatrix);
-    configure(mesh.customDepthMaterial, texture, source.bindMatrix);
+    const weights = source.morphTargetInfluences;
+    const sparse = !!weights?.length && !!source.geometry.morphAttributes.position &&
+        !source.geometry.morphAttributes.color;
+    configure(material, texture, source.bindMatrix, sparse);
+    configure(mesh.customDepthMaterial, texture, source.bindMatrix, sparse);
     mesh.userData.sourceBind = source.bindMatrix.clone();
-    // Three allocates the morph texture using the current draw count.
-    if (source.morphTargetInfluences) mesh.setMorphAt(0,source);
+    if (sparse) {
+        // Indexed instanced draws on Chrome can address the wrong morph texels
+        // via gl_VertexID. Keep the original vertex number on the shared geometry.
+        if (!mesh.geometry.hasAttribute('peerVertex')) {
+            const indices = new Float32Array(mesh.geometry.attributes.position.count);
+            for (let i=0;i<indices.length;i++) indices[i] = i;
+            mesh.geometry.setAttribute('peerVertex',new THREE.BufferAttribute(indices,1));
+        }
+        const width = weights.length + 1;
+        mesh.morphTexture = new THREE.DataTexture(new Float32Array(width*LIMIT*2),
+            width,LIMIT,THREE.RGFormat,THREE.FloatType);
+        mesh.userData.sparseMorph = true;
+    } else if (weights) mesh.setMorphAt(0,source);
     mesh.setColorAt(0,source.material.color);
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     mesh.raycast = () => {};
@@ -53,10 +106,13 @@ function createPart(source, texture) {
 function partsFor(peer) {
     if (!peer.crowdParts) {
         const parts = [];
+        let skinOnly = true;
         peer.avatarMesh.traverse(p => {
             if (p.isSkinnedMesh && p.bindMode === THREE.AttachedBindMode &&
                 p.material.color && !p.children.length) parts.push(p);
+            else if (p.isMesh || p.isSprite || p.isLine || p.isPoints || p.isLight) skinOnly = false;
         });
+        peer.crowdSkinOnly = skinOnly;
         peer.crowdParts = parts;
     }
     return peer.crowdParts;
@@ -134,9 +190,18 @@ export class CrowdRenderer {
             for (let j=0;j<sources.length;j++) {
                 const source = sources[j], part = this.parts[j];
                 part.setColorAt(this.count,source.material.color);
-                if (part.morphTexture) part.setMorphAt(this.count,source);
+                if (part.userData.sparseMorph) writeMorphRow(part,this.count,source.morphTargetInfluences);
+                else if (part.morphTexture) part.setMorphAt(this.count,source);
                 source.visible = false;
                 this.hidden.push(source);
+            }
+            // Matrix updates have already run. Skip a second traversal of all
+            // the bones in the color and shadow passes. Held props still need
+            // their parent chain, even if equipped after the first batch.
+            if (peer.crowdSkinOnly && !peer.handheldItemMesh && !peer.isCycling &&
+                peer.avatarMesh.visible && peer.avatarMesh !== peer.group) {
+                peer.avatarMesh.visible = false;
+                this.hidden.push(peer.avatarMesh);
             }
             if (++this.count === LIMIT) break;
         }

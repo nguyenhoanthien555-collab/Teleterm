@@ -18,6 +18,8 @@ const STEP_CYCLE = Math.PI * 2;
 const _invLLeg = new THREE.Quaternion();
 const _invRLeg = new THREE.Quaternion();
 const _compQuat = new THREE.Quaternion();
+const hairDelta = new THREE.Quaternion();
+const hairAngles = new THREE.Euler();
 const lapTarget = new THREE.Vector3();
 const lapKnee = new THREE.Vector3();
 const lapWrist = new THREE.Vector3();
@@ -1203,17 +1205,17 @@ export class AvatarRetargeter {
 
             const targetPitch = motionInertia + windPitch + bounce;
 
+            // Hair and ribbon joints share the same spring coefficients, input
+            // and initial state. Integrate once per rig and retain per-bone telemetry.
+            const state = this.hairBones[0].userData;
+            const cur = state.springAngle || 0;
+            const vel = state.springVel || 0;
+            const newVel = vel + ((targetPitch - cur) * 42 - vel * 8.5) * dt;
+            const newAngle = cur + newVel * dt;
             for (let i = 0; i < this.hairBones.length; i++) {
-                const b = this.hairBones[i];
-                const cur = b.userData.springAngle || 0;
-                const vel = b.userData.springVel || 0;
-                const force = (targetPitch - cur) * 42.0;
-                const damping = vel * 8.5;
-                // Semi-Implicit (Symplectic) Euler:
-                const newVel = vel + (force - damping) * dt;
-                const newAngle = cur + newVel * dt;
-                b.userData.springAngle = newAngle;
-                b.userData.springVel = newVel;
+                const data = this.hairBones[i].userData;
+                data.springAngle = newAngle;
+                data.springVel = newVel;
             }
         }
 
@@ -1247,22 +1249,15 @@ export class AvatarRetargeter {
             this.physicsAccumulator -= FIXED_PHYSICS_DT;
         }
 
-        // Render pass: Apply fixed-step simulated angles to hair bones with continuous S-curve blend
+        // Compose local X then Z once. A single quaternion write per bone also
+        // avoids two unnecessary Euler synchronizations for every joint.
         if (this.hairBones && this.hairBones.length > 0) {
-            if (pWeight > 0.001) {
-                const windPhase = this.time * 2.2;
-                const windYaw = Math.sin(windPhase * 1.3) * 0.04 * pWeight;
-                for (let i = 0; i < this.hairBones.length; i++) {
-                    const b = this.hairBones[i];
-                    b.quaternion.copy(b.userData.restQuaternion);
-                    b.rotateX((b.userData.springAngle || 0) * pWeight);
-                    b.rotateZ(windYaw);
-                }
-            } else {
-                for (let i = 0; i < this.hairBones.length; i++) {
-                    const b = this.hairBones[i];
-                    b.quaternion.copy(b.userData.restQuaternion);
-                }
+            const windYaw = Math.sin(this.time * 2.2 * 1.3) * 0.04 * pWeight;
+            const pitch = (this.hairBones[0].userData.springAngle || 0) * pWeight;
+            hairDelta.setFromEuler(hairAngles.set(pitch, 0, windYaw, 'XYZ'));
+            for (let i = 0; i < this.hairBones.length; i++) {
+                const b = this.hairBones[i];
+                b.quaternion.multiplyQuaternions(b.userData.restQuaternion, hairDelta);
             }
         }
 

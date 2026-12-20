@@ -270,6 +270,11 @@ export class WorldComposition {
             for (const child of obj.children) optimize(child);
         };
         for (const child of this.scene.children) optimize(child);
+        // The world root stays at the origin. Re-composing it every pass
+        // forces even frozen descendants to multiply their world matrices.
+        // Dynamic branches retain their own matrixAutoUpdate setting.
+        this.scene.updateMatrix();
+        this.scene.matrixAutoUpdate = false;
         this.scene.updateMatrixWorld(true);
 
         console.log(`[GPU Optimization] Matrix frozen: ${frozenMeshes} meshes, ${frozenGroups} groups. Instanced cached: ${instancedOptimized}. Pruned shadow casters: ${prunedShadowCasters}.`);

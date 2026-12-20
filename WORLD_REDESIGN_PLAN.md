@@ -1,5 +1,22 @@
 # Kế hoạch thiết kế lại thế giới TeleTerm 3D
 
+## Cập nhật ngày 21/12/2026
+
+### Biểu cảm và hiệu năng khi Hub đông người
+
+Giữ model Sakura Alice. Tóc và nơ dùng chung phép tính lò xo trên mỗi nhân vật. Từng mảnh váy vẫn xoay độc lập. Khi vẽ theo nhóm, shader chỉ đọc các biểu cảm có trọng số khác 0. Dùng chỉ số đỉnh gốc để tránh nhầm vị trí mắt và cằm. So ảnh 320 × 320 cùng tư thế trước và sau khi nhắm mắt, mở miệng. Trên cả Max và Low, không có kênh màu nào lệch quá 4/255 giữa hai cách vẽ.
+
+Chạy `node test/valley-benchmark.cjs --crowd --moving --mixed --faces --repeat` với `--expect-batches` trên Max hoặc `--mobile` trên Low. Ba lượt mỗi nhóm, 5 giây mỗi lượt, bản sao cục bộ di chuyển với bản tin 12 Hz.
+
+| Chrome | Số nhân vật | FPS trung bình từng lượt | p95 khung hình từng lượt (ms) |
+| --- | ---: | --- | --- |
+| Max | 30 | 30 / 30 / 30 | 34,9 / 34,9 / 34,9 |
+| Max | 60 | 30,1 / 30 / 30 | 36 / 37,4 / 36,3 |
+| Mobile Low giả lập | 30 | 30 / 30 / 30 | 35,6 / 35,7 / 34,9 |
+| Mobile Low giả lập | 60 | 30 / 30 / 30 | 36,4 / 36 / 35,8 |
+
+Ở 60 nhân vật, lần đo đầu trước tối ưu đạt 27,4 FPS trên Max và 24 FPS trên Low. Bản trung gian trên Max dao động 25,6–27,8 FPS. Tải nền có thể ảnh hưởng kết quả. Vẫn cần thử dài trên máy thật và kết nối qua VPS.
+
 ## Cập nhật ngày 20/12/2026
 
 ### Váy và tư thế ngồi trên model Sakura Alice

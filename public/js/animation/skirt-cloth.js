@@ -1,3 +1,8 @@
+import {Euler, Quaternion} from 'three';
+
+const angles = new Euler();
+const deltaRotation = new Quaternion();
+
 function clamp(value, limit) {
     return Math.max(-limit, Math.min(limit, value));
 }
@@ -68,8 +73,9 @@ export class SkirtCloth {
 
     apply(weight) {
         for (const panel of this.panels) {
-            panel.bone.rotateX(panel.pitch * weight);
-            panel.bone.rotateZ(panel.roll * weight);
+            // Same local X then Z rotation, with one Euler sync per joint.
+            deltaRotation.setFromEuler(angles.set(panel.pitch * weight,0,panel.roll * weight,'XYZ'));
+            panel.bone.quaternion.multiply(deltaRotation);
         }
     }
 }
