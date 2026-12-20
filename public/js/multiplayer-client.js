@@ -57,13 +57,18 @@ class PeerPlateLayout {
         this.count = 0;
         this.local = null;
         if (Number.isFinite(localX) && Number.isFinite(localY)) {
-            // translate(-50%, -100%) scales around the centre of the badge.
-            const scale = badge?.badgeScale;
-            this.local = scale && badge.badgeWidth && badge.badgeHeight
-                ? this.reserve(localX, localY - badge.badgeHeight*(1-scale)/2,
-                    Math.ceil(badge.badgeWidth*scale/2), Math.ceil(badge.badgeHeight*scale))
-                : this.reserve(localX, localY, 72, 62);
+            this.local = this.includeBadge(localX, localY, badge);
         }
+    }
+
+    // Already-visible NPCs may overlap one another. Reserve both footprints
+    // unconditionally so peers cannot cover the exposed edge of either badge.
+    includeBadge(x, y, badge) {
+        const scale = badge?.badgeScale;
+        return scale && badge.badgeWidth && badge.badgeHeight
+            ? this.append(x, y - badge.badgeHeight*(1-scale)/2,
+                Math.ceil(badge.badgeWidth*scale/2), Math.ceil(badge.badgeHeight*scale))
+            : this.append(x, y, 72, 62);
     }
 
     reserve(x, y, half, height) {
@@ -72,6 +77,10 @@ class PeerPlateLayout {
             if (Math.abs(x - box.x) < half + box.half + 4 &&
                 y > box.y - box.height - 4 && y - height < box.y + 4) return null;
         }
+        return this.append(x, y, half, height);
+    }
+
+    append(x, y, half, height) {
         const box = this.boxes[this.count] ??= {};
         this.count++;
         box.x = x;
@@ -1669,6 +1678,57 @@ class MultiplayerClient {
     /**
      * Main Render Loop Update (Zero-Allocation & Strict Kinematic Order)
      */
+    projectPeerPlates(camera) {
+        if (!camera || !this.remotePlayers.size) return;
+        const world = window.openWorld3D;
+        const ui = world?.overheadUi;
+        if (ui?.nametagMode === 'off' || ui?.container?.style.display === 'none') {
+            for (const rp of this.remotePlayers.values()) {
+                if (rp.nameplate) rp.nameplate.style.display = 'none';
+            }
+            return;
+        }
+
+        // Use the current overhead pass without forcing layout for each player.
+        const local = ui?.getEntry('player');
+        this.plateLayout.begin(local?.badgeX, local?.badgeY, local);
+        if (ui) for (const entry of ui.entries.values()) {
+            if (entry !== local && Number.isFinite(entry.badgeX)) {
+                this.plateLayout.includeBadge(entry.badgeX, entry.badgeY, entry);
+            }
+        }
+
+        const { headPos, screenCoords } = getScratchpads();
+        const crowded = this.remotePlayers.size >= 12;
+        for (const rp of this.remotePlayers.values()) {
+            const plate = rp.nameplate;
+            if (!plate) continue;
+            const distanceSq = rp.group.position.distanceToSquared(camera.position);
+            let box = null;
+            if (distanceSq <= 45*45) {
+                headPos.copy(rp.group.position);
+                headPos.y += rp.seatAnchorId ? 1.45 : 2.05;
+                screenCoords.copy(headPos).project(camera);
+                if (Math.abs(screenCoords.z) <= 1 && Math.abs(screenCoords.y) <= 1 &&
+                    Math.abs(screenCoords.x) <= 1 && !world?.collisionSystem?.labelOccluded?.(camera.position,headPos)) {
+                    const x = (screenCoords.x * .5 + .5) * window.innerWidth;
+                    const y = (.5 - screenCoords.y * .5) * window.innerHeight;
+                    const sharedSeat = rp.seatAnchorId && rp.seatAnchorId === world?.currentSeatAnchor?.id;
+                    box = this.plateLayout.place(x,y,window.innerWidth,window.mmoChat?.chatBounds,crowded,sharedSeat);
+                }
+            }
+            if (!box) {
+                plate.style.display = 'none';
+                continue;
+            }
+            plate.style.display = 'flex';
+            plate.classList.toggle('name-only', box.nameOnly);
+            plate.classList.toggle('compact', distanceSq > 22*22);
+            plate.style.left = box.x + 'px';
+            plate.style.top = box.y + 'px';
+        }
+    }
+
     update(delta, camera) {
         // Tab throttle / frame spike guard: reset buffer if delta > 0.8s
         if (delta > 0.8) {
@@ -1676,17 +1736,8 @@ class MultiplayerClient {
             return;
         }
 
-        const { headPos, screenCoords } = getScratchpads();
         const renderTime = this.getSyncedServerTime() - this.interpolationDelay;
         const camPos = camera ? camera.position : null;
-        // Inline coordinates come from the last overhead layout. Reading them
-        // doesn't force the browser to lay out a DOM node for each peer.
-        const localEntry = window.openWorld3D?.overheadUi?.getEntry('player');
-        const localBadge = localEntry?.badgeEl?.style;
-        const localX = localBadge?.display === 'flex' ? parseFloat(localBadge.left) : NaN;
-        const localY = parseFloat(localBadge?.top);
-        this.plateLayout.begin(localX, localY, localEntry);
-
         for (const [id, rp] of this.remotePlayers.entries()) {
             // Recover if the master's load notification preceded client setup.
             if (rp.fallbackAvatar && window.openWorld3D?.characterMeshMaster) {
@@ -1814,42 +1865,6 @@ class MultiplayerClient {
                     p[idx + 2] = z;
                 }
                 rp.lineGeometry.attributes.position.needsUpdate = true;
-            }
-
-            // 6. NAMEPLATE SCREEN PROJECTION & LOD
-            if (rp.nameplate && camera && headPos && screenCoords) {
-                if (distToCam > 45) {
-                    rp.nameplate.style.display = 'none';
-                } else {
-                    headPos.copy(rp.group.position);
-                    headPos.y += rp.seatAnchorId ? 1.45 : 2.05;
-
-                    screenCoords.copy(headPos).project(camera);
-                    if (Math.abs(screenCoords.z) > 1 || Math.abs(screenCoords.y) > 1 ||
-                        window.openWorld3D?.collisionSystem?.buildingOccludes?.(camera.position,headPos)) {
-                        rp.nameplate.style.display = 'none';
-                    } else {
-                        const x = (screenCoords.x * 0.5 + 0.5) * window.innerWidth;
-                        const y = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
-                        const sharedSeat = rp.seatAnchorId && rp.seatAnchorId === window.openWorld3D?.currentSeatAnchor?.id;
-                        const box = this.plateLayout.place(x, y, window.innerWidth, window.mmoChat?.chatBounds, crowded, sharedSeat);
-                        if (!box) {
-                            rp.nameplate.style.display = 'none';
-                            continue;
-                        }
-                        rp.nameplate.style.display = 'flex';
-                        rp.nameplate.classList.toggle('name-only', box.nameOnly);
-                        rp.nameplate.style.left = `${box.x}px`;
-                        rp.nameplate.style.top = `${box.y}px`;
-
-                        // Compact styling when medium distance
-                        if (distToCam > 22) {
-                            rp.nameplate.classList.add('compact');
-                        } else {
-                            rp.nameplate.classList.remove('compact');
-                        }
-                    }
-                }
             }
         }
 

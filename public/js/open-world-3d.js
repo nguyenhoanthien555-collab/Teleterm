@@ -3325,6 +3325,7 @@ export class OpenWorld3D {
         if (!inForest && this.overheadUi) {
             this.overheadUi.update();
         }
+        window.multiplayerClient?.projectPeerPlates?.(this.camera);
 
         // 6. Update Minecraft BSL/Complementary Sun Shader FX (Warmth, Corona & Specular Shimmer)
         if (this.sunFlareMesh && this.graphicsSettings?.shaderMode === 'enhanced') {

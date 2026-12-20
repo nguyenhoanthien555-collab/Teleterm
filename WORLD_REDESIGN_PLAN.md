@@ -2,6 +2,14 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Bảng tên trong Hub và khi ngồi chung
+
+Tính vị trí tên người chơi sau khi cập nhật bảng tên NPC trong cùng khung hình. Ưu tiên vùng hiển thị của NPC và người chơi tại máy. Ẩn nhãn bị nhà hoặc thân cây trong nhóm `TreeTrunks` che khuất. Tùy chọn tắt tên áp dụng cho cả người chơi từ xa.
+
+Thêm `--plates` vào bài thử đám đông. Ở Hub với 30 và 60 bản sao di chuyển, không có nhãn người chơi chồng lên nhau hoặc đè lên bảng tên có sẵn. Max có 9 nhãn và 3 bảng tên, Low giả lập có 4 nhãn và 1 bảng tên. Tắt và bật lại khôi phục đúng số lượng. Trong hai cảnh có lần lượt 4 và 12 nhân vật bị thân cây chắn. Khi dịch camera ngang, tên hiện lại ở cả hai cấu hình. Lượt cuối với 60 bản sao đạt 30 FPS, p95 Max 35 ms và Low 36,3 ms. Lượt Max trước đó đạt 28,8 FPS, p95 39 ms.
+
+Chạy `node test/valley-duo.cjs` trên hai phiên Chrome riêng ở cổng 4200. Khoảng cách giữa hai bảng tên trên ghế bến biển đạt 13,34 và 12,61 px. Đã thử đi, nhảy, thoại hai chiều với mic giả, tắt mic, ngồi chung và kết nối lại. Hai phiên khớp tọa độ sau kết nối lại.
+
 ### Biểu cảm và hiệu năng khi Hub đông người
 
 Giữ model Sakura Alice. Tóc và nơ dùng chung phép tính lò xo trên mỗi nhân vật. Từng mảnh váy vẫn xoay độc lập. Khi vẽ theo nhóm, shader chỉ đọc các biểu cảm có trọng số khác 0. Dùng chỉ số đỉnh gốc để tránh nhầm vị trí mắt và cằm. So ảnh 320 × 320 cùng tư thế trước và sau khi nhắm mắt, mở miệng. Trên cả Max và Low, không có kênh màu nào lệch quá 4/255 giữa hai cách vẽ.

@@ -1,5 +1,5 @@
 // GPU stress fixture for a disposable Chrome tab. No fake joins reach the server.
-// node test/valley-benchmark.cjs --crowd [--moving] [--mixed] [--clear] [--compare] [--repeat] [--expect-batches] [--faces]
+// node test/valley-benchmark.cjs --crowd [--moving] [--mixed] [--clear] [--compare] [--repeat] [--expect-batches] [--faces] [--plates]
 const assert = require('node:assert/strict');
 const { setTimeout: wait } = require('node:timers/promises');
 const path = require('node:path');
@@ -134,6 +134,14 @@ module.exports = async function measureCrowd(page) {
         else if (process.argv.includes('--expect-batches')) assert.equal(sample.batched,count);
         assert.ok(sample.reduced > 0);
         assert.ok(sample.samples>5 && Number.isFinite(sample.p95FrameTimeMs));
+        if (process.argv.includes('--plates')) {
+            const labels = await page.evaluate(checkPlates);
+            console.log('Labels',labels);
+            assert.ok(labels.visible>0 && labels.restored===labels.visible);
+            assert.equal(labels.overlap,0);
+            assert.equal(labels.off,0);
+            if (!clear) assert.ok(labels.revealed,'no hidden player name returned when camera moved past a trunk');
+        }
         const dir = process.env.TELETERM_QA_SHOTS;
         if (dir && pass === repetitions) {
             await require('node:fs/promises').mkdir(dir,{recursive:true});
@@ -149,6 +157,54 @@ module.exports = async function measureCrowd(page) {
         assert.ok(result.neutral<.005 && result.expression<.005,'batch differs from single mesh');
     }
 };
+
+function checkPlates() {
+    const world = window.openWorld3D, client = window.multiplayerClient;
+    const ui = world.overheadUi;
+    const plates = [...client.remotePlayers.values()].map(p=>p.nameplate);
+    const visible = el=>el.getBoundingClientRect().width>0;
+    const shown = plates.filter(visible);
+    const badges = [...ui.entries.values()].map(e=>e.badgeEl).filter(visible);
+    const boxes = badges.map(b=>b.getBoundingClientRect());
+    let overlap = 0;
+    for (const el of shown) {
+        const r = el.getBoundingClientRect();
+        if (boxes.some(b=>r.left<b.right && r.right>b.left && r.top<b.bottom && r.bottom>b.top)) overlap++;
+        boxes.push(r);
+    }
+    const mode = ui.nametagMode;
+    ui.nametagMode = 'off';
+    client.projectPeerPlates(world.camera);
+    const off = plates.filter(visible).length;
+    ui.nametagMode = mode;
+    // Move a copy of the live camera sideways while keeping the same actor in view.
+    const camera = world.camera.clone();
+    const side = new window.THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);
+    const collision = world.collisionSystem;
+    client.projectPeerPlates(world.camera);
+    const blocked = [];
+    for (const p of client.remotePlayers.values()) {
+        const head = p.group.position.clone();
+        head.y += 2.05;
+        if (!collision.buildingOccludes(camera.position,head) && collision.labelOccluded(camera.position,head)) {
+            if (visible(p.nameplate)) throw Error('name showing through trunk');
+            blocked.push(p);
+        }
+    }
+    let revealed = false;
+    for (const distance of [.8,-.8,1.6,-1.6,3,-3]) {
+        camera.position.copy(world.camera.position).addScaledVector(side,distance);
+        camera.updateMatrixWorld();
+        client.projectPeerPlates(camera);
+        if (blocked.some(p=>visible(p.nameplate))) {
+            revealed = true;
+            break;
+        }
+    }
+    client.projectPeerPlates(world.camera);
+    return {visible:shown.length,badges:badges.length,overlap,off,restored:plates.filter(visible).length,
+        blocked:blocked.length,revealed};
+}
 
 // At the end of the disposable run, compare the same frozen pose rendered
 // by Three's standard skinned material and by the instanced shader.

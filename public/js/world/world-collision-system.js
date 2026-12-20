@@ -1,3 +1,4 @@
+import { Matrix4 } from 'three';
 import { COTTAGES, GALLERY, pierFloor } from './landmark-layout.js';
 import { SUMMIT_SHRINE, SUMMIT_LAMPS, CEDAR_LAMPS } from './northern-layout.js';
 import {
@@ -12,6 +13,28 @@ function hubObstacle(x, z, width, depth) {
     return { minX: pos.x - width / 2, maxX: pos.x + width / 2, minZ: pos.z - depth / 2, maxZ: pos.z + depth / 2 };
 }
 
+// TreeSystem batches the same leaning trunk with different yaw and non-uniform
+// scale. Cache its inverse so nameplates need no mesh raycasts or allocations.
+function labelTrunks(scene) {
+    const trunks = [];
+    const local = new Matrix4().makeRotationZ(-.06).setPosition(.12, 2.8, 0);
+    const instance = new Matrix4();
+    for (const mesh of scene?.children ?? []) {
+        if (mesh.name !== 'TreeTrunks' || !mesh.isInstancedMesh) continue;
+        mesh.updateWorldMatrix(true, false);
+        for (let i = 0; i < mesh.count; i++) {
+            mesh.getMatrixAt(i, instance);
+            instance.premultiply(mesh.matrixWorld).multiply(local);
+            const m = instance.elements;
+            const rx = Math.abs(m[4])*2.8 + Math.hypot(m[0],m[8])*.36;
+            const rz = Math.abs(m[6])*2.8 + Math.hypot(m[2],m[10])*.36;
+            trunks.push({ minX:m[12]-rx, maxX:m[12]+rx, minZ:m[14]-rz, maxZ:m[14]+rz,
+                inverse:instance.clone().invert().elements });
+        }
+    }
+    return trunks;
+}
+
 /**
  * WORLD COLLISION & WALKABLE SURFACE SYSTEM
  * Resolves walkable deck heights, arched bridges, stepping stones,
@@ -21,6 +44,7 @@ function hubObstacle(x, z, width, depth) {
 export class WorldCollisionSystem {
     constructor(terrainSystem, world = null) {
         this.terrain = terrainSystem;
+        this.labelTrunks = labelTrunks(world?.scene);
         this.buildings = [
             ...COTTAGES.map(h => ({...h, roofY:(this.terrain?.getTerrainHeight(h.x,h.z) ?? 0)+4.6})),
             ...(world?.scene?.userData?.valleySolids ?? []).filter(b => Number.isFinite(b.roofY))
@@ -130,6 +154,37 @@ export class WorldCollisionSystem {
             }
         }
         return best ?? this.resolveCollision(x,z,x,z);
+    }
+
+    labelOccluded(from, to) {
+        if (this.buildingOccludes(from, to)) return true;
+        const dx = to.x-from.x, dy = to.y-from.y, dz = to.z-from.z;
+        for (const trunk of this.labelTrunks) {
+            if ((from.x<trunk.minX && to.x<trunk.minX) || (from.x>trunk.maxX && to.x>trunk.maxX) ||
+                (from.z<trunk.minZ && to.z<trunk.minZ) || (from.z>trunk.maxZ && to.z>trunk.maxZ)) continue;
+            const m = trunk.inverse;
+            const y = m[1]*from.x + m[5]*from.y + m[9]*from.z + m[13];
+            const vy = m[1]*dx + m[5]*dy + m[9]*dz;
+            let lo = 0, hi = 1;
+            if (vy) {
+                lo = Math.max(lo, ((vy>0 ? -2.8 : 2.8)-y)/vy);
+                hi = Math.min(hi, ((vy>0 ? 2.8 : -2.8)-y)/vy);
+                if (hi<lo) continue;
+            } else if (Math.abs(y)>2.8) continue;
+            const x = m[0]*from.x + m[4]*from.y + m[8]*from.z + m[12];
+            const z = m[2]*from.x + m[6]*from.y + m[10]*from.z + m[14];
+            const vx = m[0]*dx + m[4]*dy + m[8]*dz;
+            const vz = m[2]*dx + m[6]*dy + m[10]*dz;
+            // Minimize x² + z² - radius² on the clipped segment. Radius tapers
+            // from .36 at the base to .18 at the crown.
+            const r = .27 - y*(.18/5.6), vr = -vy*(.18/5.6);
+            const a = vx*vx + vz*vz - vr*vr;
+            const b = 2*(x*vx + z*vz - r*vr);
+            const c = x*x + z*z - r*r;
+            const t = a>0 ? Math.max(lo,Math.min(hi,-b/(2*a))) : (a*(lo+hi)+b<0 ? hi : lo);
+            if ((a*t+b)*t+c <= 0) return true;
+        }
+        return false;
     }
 
     // Clip the camera-to-head segment against each closed facade. Only the

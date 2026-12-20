@@ -20,6 +20,7 @@ test('closed houses reject interior warps and mask labels without blocking overh
         assert.equal(collision.buildingExit(pos.x,pos.z),null);
         const a = new THREE.Vector3(x,2,b.minZ-2), c = new THREE.Vector3(x,2,b.maxZ+2);
         assert.ok(collision.buildingOccludes(a,c));
+        assert.ok(collision.labelOccluded(a,c));
         assert.ok(collision.buildingOccludes(c,a));
         if (b.awning) {
             for (const [start,dz] of [[a,1],[c,-1]]) {
@@ -29,8 +30,33 @@ test('closed houses reject interior warps and mask labels without blocking overh
         }
         a.y = c.y = b.roofY + 2;
         assert.equal(collision.buildingOccludes(a,c),false);
+        assert.equal(collision.labelOccluded(a,c),false);
     }
     assert.equal(collision.buildingOccludes({x:-16.3,y:2,z:55},{x:-16.3,y:2,z:66}),false);
+});
+
+test('Sakura label occlusion respects yaw, scale, taper, height and segment endpoints', async () => {
+    const THREE = await import('three');
+    const {WorldCollisionSystem} = await import('../public/js/world/world-collision-system.js');
+    const scene = new THREE.Scene();
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2);
+    mesh.name = 'TreeTrunks';
+    const transform = new THREE.Matrix4().makeRotationY(.63)
+        .scale(new THREE.Vector3(.9,1.25,.73)).setPosition(85,2,86);
+    mesh.setMatrixAt(0, transform);
+    mesh.setMatrixAt(1, new THREE.Matrix4().makeTranslation(95,0,95));
+    scene.add(mesh);
+    const collision = new WorldCollisionSystem(null,{scene});
+    transform.multiply(new THREE.Matrix4().makeRotationZ(-.06).setPosition(.12,2.8,0));
+    const p = (x,y,z) => new THREE.Vector3(x,y,z).applyMatrix4(transform);
+    assert.ok(collision.labelOccluded(p(0,0,-2),p(0,0,2)));
+    assert.ok(collision.labelOccluded(p(0,0,2),p(0,0,-2)));
+    assert.equal(collision.labelOccluded(p(0,0,-2),p(0,0,-1)),false);
+    for (const y of [-3,3]) assert.equal(collision.labelOccluded(p(0,y,-2),p(0,y,2)),false);
+    assert.ok(collision.labelOccluded(p(0,-4,0),p(0,4,0)));
+    assert.equal(collision.labelOccluded(p(.26,2,-2),p(.26,2,2)),false);
+    assert.ok(collision.labelOccluded(p(.26,-2,-2),p(.26,-2,2)));
+    assert.ok(collision.labelOccluded({x:95,y:1,z:93},{x:95,y:1,z:97}));
 });
 
 test('overlook gravel follows the hillside across the old invisible platform edge', async () => {

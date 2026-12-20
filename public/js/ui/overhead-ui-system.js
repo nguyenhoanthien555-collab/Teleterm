@@ -296,7 +296,7 @@ export class OverheadUiSystem {
             isVisible: true
         };
 
-        if (id === 'player' && typeof ResizeObserver !== 'undefined') {
+        if (typeof ResizeObserver !== 'undefined') {
             entry.badgeObserver = new ResizeObserver(([record]) => {
                 const box = record?.borderBoxSize?.[0];
                 if (box?.inlineSize && box.blockSize) {
@@ -526,6 +526,7 @@ export class OverheadUiSystem {
         const candidates = [];
 
         for (const [id, entry] of this.entries.entries()) {
+            entry.badgeX = NaN;
             if (!entry.rootObj || !entry.badgeEl) continue;
 
             if (entry.headBone) {
@@ -559,6 +560,10 @@ export class OverheadUiSystem {
                 continue;
             }
 
+            if (id !== 'player' && window.openWorld3D?.collisionSystem?.labelOccluded?.(this.camera.position, this.tempVec)) {
+                entry.badgeEl.style.display = 'none';
+                continue;
+            }
             let focusAlpha = 1.0;
             if (this.nametagMode === 'focus') {
                 const isPlayerSelf = (id === 'player');
@@ -680,6 +685,8 @@ export class OverheadUiSystem {
             }
 
             c.entry.badgeEl.style.display = 'flex';
+            c.entry.badgeX = c.screenX;
+            c.entry.badgeY = c.screenY;
             c.entry.badgeScale = c.scale;
             c.entry.badgeEl.style.left = `${c.screenX}px`;
             c.entry.badgeEl.style.top = `${c.screenY}px`;

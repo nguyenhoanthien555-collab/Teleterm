@@ -7,6 +7,18 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../public/js/multiplayer-client.js'), 'utf8');
 const Layout = vm.runInNewContext(source.replace('window.multiplayerClient = new MultiplayerClient();', 'PeerPlateLayout'));
 
+test('overlapping NPC and local badges both protect their scaled footprints until the next frame', () => {
+    const layout = new Layout();
+    const badge = {badgeWidth:120,badgeHeight:60,badgeScale:.8};
+    layout.begin(400,300,badge);
+    layout.includeBadge(465,300,badge);
+    assert.equal(layout.count,2);
+    assert.equal(layout.place(530,290,960,null,true),null);
+    assert.ok(layout.place(555,290,960,null,true));
+    layout.begin(400,300,badge);
+    assert.equal(layout.place(530,290,960,null,true).y,290);
+});
+
 test('two bench occupants keep their labels adjacent in either seating order', () => {
     for (const [origin, side] of [[480,-1],[480,1],[480.04,1],[480.04,-1]]) {
         const layout = new Layout();
