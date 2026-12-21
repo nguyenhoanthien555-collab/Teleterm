@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Khôi phục sau khi mất WebGL
+
+Trước sửa, giữ W khi mất hình khiến nhân vật đi thêm 5,88 m trên PC và 6,22 m trên Chrome mobile giả lập. Game nay dừng điều khiển và chuyển động, báo trạng thái đứng yên qua kết nối đang có và chỉ cho điều khiển lại sau khi dựng được một khung hình. Màn hình chờ có tiếng Việt và tiếng Anh.
+
+Chạy `node test/valley-recovery.cjs` và chạy lại với `--mobile` trên máy chủ cục bộ cổng 4200. Dùng WEBGL_lose_context hai lần trên từng cấu hình, lần sau tạm dừng vòng vẽ trước khi khôi phục. Cả bốn lần độ trôi bằng 0, gói di chuyển gửi tốc độ 0, giữ nguyên WebSocket. Đã xem 10 ảnh sau sửa và kiểm tra nhảy, tiếp đất. Bài này chưa mô phỏng việc hệ điều hành đóng hẳn tab hoặc đo trên điện thoại thật.
+
 ### Cột gỗ và vách shoji tại Hub
 
 Đã tái hiện tia nhìn từ camera xuyên cột lối vào đến Lumina trên ghế đầu tiên. Phép kiểm tra nhãn dùng bề rộng cột lối vào 13 cm, cột mái 17 cm và giới hạn cao độ của vách. Phần này không đổi đường đi hay bán kính camera. Trên PC và mobile giả lập, tia bị chặn ở góc 5,279621 rad và thông khi xoay thêm 0,15 rad. Mỗi cấu hình qua 720 góc quay. Hai phiên Chrome qua thoại, ghế chung, kết nối lại và đọc cả ba biển.

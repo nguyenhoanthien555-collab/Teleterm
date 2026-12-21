@@ -360,6 +360,38 @@ input[type="checkbox"] {
     outline: none;
 }
 
+#world-recovery { display: none; }
+body.mode-explore.world-recovering #world-recovery {
+    position: fixed;
+    inset: 0;
+    z-index: 100100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 20px;
+    text-align: center;
+    touch-action: none;
+    background: radial-gradient(ellipse at 50% 38%, #23463d, #0b201e 70%);
+    color: #daebe1;
+    font-size: 14px;
+    line-height: 1.5;
+}
+#world-recovery strong {
+    color: #ffe5bf;
+    font: 600 clamp(21px, 4vw, 30px)/1.25 Georgia, serif;
+}
+#world-recovery span { max-width: 36ch; }
+.world-recovery-help {
+    position: absolute;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    font-size: 12px;
+    visibility: hidden;
+    animation: recovery-help 0s 12s forwards;
+}
+@keyframes recovery-help { to { visibility: visible; } }
+
 #css3d-viewport {
     display: none !important;
     pointer-events: none !important;

@@ -300,6 +300,22 @@ export class OpenWorld3D {
             powerPreference: 'high-performance'
         });
         this.renderer.info.autoReset = false;
+        // Three restores the renderer first. Keep the same animation loop and session.
+        this.contextLost = false;
+        this.canvas.addEventListener('webglcontextlost', event => {
+            event.preventDefault();
+            this.contextLost = true;
+            this.awaitingRedraw = false;
+            this.clearPlayerInput();
+            if (this.retargeter) this.retargeter.speedNorm = this.retargeter.targetSpeedNorm = 0;
+            document.body.classList.add('world-recovering');
+            window.multiplayerClient?.sendMovementTick?.();
+        });
+        this.canvas.addEventListener('webglcontextrestored', () => {
+            if (!this.contextLost) return;
+            this.renderer.shadowMap.needsUpdate = true;
+            this.awaitingRedraw = true;
+        });
         this.renderer.setSize(width, height, false);
         this.renderer.setPixelRatio(initialGfx.dpr || (isMobileDevice ? 1.0 : 1.25));
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2536,7 +2552,7 @@ export class OpenWorld3D {
     }
 
     canControlPlayer() {
-        return !this.kumorin?.busy && !this.kumorin?.dialog.open && this.isExploreMode && !document.body.classList.contains('mode-focus') &&
+        return !this.contextLost && !this.kumorin?.busy && !this.kumorin?.dialog.open && this.isExploreMode && !document.body.classList.contains('mode-focus') &&
             !window.desktopLauncher?.isLauncherVisible && !window.isPhotoModeActive &&
             !this.isTypingInDiegeticKiosk && !this.worldComposition?.toriiWarp?.isWarping;
     }
@@ -3217,6 +3233,18 @@ export class OpenWorld3D {
             return;
         }
 
+        if (this.contextLost) {
+            if (!this.awaitingRedraw) return;
+            // Submit a frame at the frozen position before accepting new input.
+            this.renderWorldFrame(0, this.kumorin.active, this.thermalGovernor?.isCoolingMode);
+            if (!this.renderer.info.render.calls || this.renderer.getContext().isContextLost()) return;
+            this.clearPlayerInput();
+            this.lastRenderTime = this.lastFrameTime = performance.now();
+            this.contextLost = this.awaitingRedraw = false;
+            document.body.classList.remove('world-recovering');
+            return;
+        }
+
         const now = performance.now();
 
         // 0. Thermal Governor & Hardware Heat Protection (Lead Architect Argon v2)
@@ -3374,17 +3402,21 @@ export class OpenWorld3D {
         const sceneUpdateMs = performance.now() - phaseStart;
 
         phaseStart = performance.now();
-        this.renderer.info.reset();
-        if (!inForest && this.postProcessing?.enabled && !cooling) {
-            this.postProcessing.render(delta);
-        } else {
-            this.renderer.render(this.scene, this.camera);
-        }
+        this.renderWorldFrame(delta, inForest, cooling);
         const renderSubmitMs = performance.now() - phaseStart;
 
         // 7. Dynamic Resolution Scaling (DRS) & Telemetry Recording
         if (this.performanceManager) {
             this.performanceManager.recordFrame(frameMs, { gameplayUpdateMs, sceneUpdateMs, renderSubmitMs }, adjustQuality);
+        }
+    }
+
+    renderWorldFrame(delta, inForest, cooling) {
+        this.renderer.info.reset();
+        if (!inForest && this.postProcessing?.enabled && !cooling) {
+            this.postProcessing.render(delta);
+        } else {
+            this.renderer.render(this.scene, this.camera);
         }
     }
 

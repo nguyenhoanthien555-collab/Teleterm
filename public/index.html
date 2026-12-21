@@ -68,6 +68,18 @@
 
     <!-- 1. Open World 3D Canvas (Romantic Sunset, Sakura & Anime RPG) -->
     <canvas id="open-world-canvas" tabindex="0"></canvas>
+    <div id="world-recovery" role="status" aria-live="polite">
+        <svg width="112" height="86" viewBox="0 0 112 86" fill="none" aria-hidden="true">
+            <circle cx="56" cy="40" r="36" fill="#edbb80" opacity=".17"/>
+            <circle cx="56" cy="43" r="15" fill="#ffd598"/>
+            <path d="M3 67Q32 47 56 65Q85 43 109 67M12 74H100M27 80H85" stroke="#86bead" stroke-width="2"/>
+            <path d="M33 70L36 21M79 70L76 21M20 32H92M13 14Q56 22 99 14" stroke="#e49670" stroke-width="5"/>
+            <path d="M7 9Q56 17 105 9" stroke="#ffe4bc" stroke-width="3"/>
+        </svg>
+        <strong data-i18n="world_recovering">Restoring the scene…</strong>
+        <span data-i18n="world_recovery_hint">Movement is paused until the view returns.</span>
+        <span class="world-recovery-help" data-i18n="world_recovery_help">If this takes too long, reload the page to rejoin.</span>
+    </div>
 
     <!-- 2. CSS3D Interactive Viewport (Terminal & Floating HUDs) -->
     <div id="css3d-viewport"></div>

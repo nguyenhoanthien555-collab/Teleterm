@@ -474,7 +474,8 @@ class MultiplayerClient {
 
         const ow = window.openWorld3D;
         const player = ow.player;
-        const speedNorm = ow.isSitting ? 0 : (ow.retargeter?.speedNorm ?? 0);
+        const stopped = ow.isSitting || ow.contextLost;
+        const speedNorm = stopped ? 0 : (ow.retargeter?.speedNorm ?? 0);
         const isMoving = speedNorm > 0.04;
         const isSprinting = speedNorm > 0.70;
 
@@ -504,6 +505,8 @@ class MultiplayerClient {
         let anim = 'idle';
         if (ow.isSitting && ow.currentSeatAnchor) {
             anim = ow.currentSeatAnchor.defaultAnim || 'SitIdle';
+        } else if (ow.contextLost) {
+            anim = 'idle';
         } else if (ow.jumpState === 'ANTICIPATION' || ow.jumpState === 'AIRBORNE') {
             anim = 'jump';
         } else if (isMoving) {
@@ -519,8 +522,8 @@ class MultiplayerClient {
             isCycling: Boolean(ow.isCycling),
             seatRevision: ow.seatRevision || 0,
             jumpState: ow.jumpState,
-            verticalVelocity: Number((ow.verticalVelocity || 0).toFixed(2)),
-            moveSpeed: ow.isSitting ? 0 : Number((ow.locomotion?.speed || 0).toFixed(2)),
+            verticalVelocity: ow.contextLost ? 0 : Number((ow.verticalVelocity || 0).toFixed(2)),
+            moveSpeed: stopped ? 0 : Number((ow.locomotion?.speed || 0).toFixed(2)),
             position: {
                 x: Number(player.position.x.toFixed(3)),
                 y: Number(player.position.y.toFixed(3)),
