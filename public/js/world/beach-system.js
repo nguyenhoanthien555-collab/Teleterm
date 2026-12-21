@@ -1,6 +1,8 @@
 import { instances, dressBank } from './shoreline.js';
 import { buildParkBench } from './hub-furniture.js?v=5';
 import { PIER, pierFloor } from './landmark-layout.js';
+
+const CAST_ANGLES = [0.29, 0.125, -0.29, -0.125, 0];
 import * as THREE from 'three';
 import { WaterTextureGenerator } from './water-texture-generator.js?v=37';
 import { createStylizedOceanMaterial } from './ocean-shader.js?v=40';
@@ -110,6 +112,22 @@ export class BeachSystem {
         dressBank(group, outcrops, 'ShoreGravel');
     }
 
+    fishingOffset(position, yaw, orbit) {
+        // Test against the requested heading, independent of the smoothed camera.
+        if (!this.pierLamps || Math.abs(position.x - PIER.x) > PIER.headWidth / 2 + orbit ||
+            position.z < PIER.start - orbit || position.z > PIER.start + PIER.length + orbit) return CAST_ANGLES[0];
+        angle: for (const offset of CAST_ANGLES) {
+            const dx = Math.sin(yaw + offset), dz = Math.cos(yaw + offset);
+            for (const lamp of this.pierLamps) {
+                const x = lamp.x - position.x, z = lamp.z - position.z;
+                const along = dx * x + dz * z;
+                if (along > 0 && along <= orbit + 0.25 && Math.abs(x * dz - z * dx) < 0.48) continue angle;
+            }
+            return offset;
+        }
+        return 0;
+    }
+
     buildWoodenPier(group, startX, startZ, pierLength) {
         const pier = new THREE.Group();
         pier.position.set(startX, 0, startZ + pierLength / 2);
@@ -203,6 +221,7 @@ export class BeachSystem {
 
         // Rope wraps and lanterns sit over the existing posts, outside the center lane.
         const wraps = [], lamps = [], shades = [];
+        this.pierLamps = [];
         for (const side of [-1, 1]) {
             for (let i = 0; i < pilingPairs; i++) {
                 const x = side * pilingOffset(i);
@@ -211,6 +230,7 @@ export class BeachSystem {
                     wraps.push([x, 0.285 + j * 0.044, z, 0.155, 0.04, 0.155, j === 1 ? 0xb38558 : 0xe2c08a]);
                 }
                 if (i !== 0 && i !== 3 && i !== 6) continue;
+                this.pierLamps.push({x: pier.position.x + x, z: pier.position.z + z});
                 shades.push([x, 0.72, z, 0.12, 0.62, 0.12, 0x654129]);
                 shades.push([x, 1.05, z, 0.35, 0.07, 0.35, 0x48362b]);
                 shades.push([x, 1.48, z, 0.43, 0.10, 0.43, 0x344546]);

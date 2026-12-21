@@ -3580,7 +3580,8 @@ export class OpenWorld3D {
         // See the float past the avatar without changing the player's input heading.
         const fishing = this.zenFishing && this.zenFishing.state !== 'IDLE';
         const offset = this.fishingCameraOffset ?? 0;
-        this.fishingCameraOffset = delta ? offset + ((fishing ? 0.29 : 0) - offset) * (1 - Math.exp(-7 * delta)) : 0;
+        const shoulder = fishing ? this.worldComposition.beach.fishingOffset(position, this.cameraRotation.yaw, orbit) : 0;
+        this.fishingCameraOffset = delta ? offset + (shoulder - offset) * (1 - Math.exp(-7 * delta)) : 0;
         const viewYaw = this.cameraRotation.yaw + this.fishingCameraOffset;
         const x = position.x + Math.sin(viewYaw) * orbit;
         const y = this.cameraFollowY + Math.sin(this.cameraRotation.pitch) * this.cameraDistance + 1.65;

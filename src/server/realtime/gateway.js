@@ -481,7 +481,7 @@ class RealtimeGateway {
                 const now = Date.now();
                 const pending = this.activeFishing.get(currentUserId);
                 if (pending?.expiresAt > now && pending.operationId === operationId) {
-                    this.sendToClient(ws, { type: 'fish_cast_ack', success: true, operationId, biteAt: pending.biteAt, serverTime: now });
+                    this.sendToClient(ws, { type: 'fish_cast_ack', success: true, operationId, biteAt: pending.biteAt, expiresAt: pending.expiresAt, serverTime: now });
                     return currentUserId;
                 }
                 const profile = profileRepo.get(currentUserId);
@@ -491,9 +491,10 @@ class RealtimeGateway {
                 }
                 const position = { x: bobberPos.x, y: player.worldId === 'valley' && Number.isFinite(bobberPos.y) ? bobberPos.y : water.waterY, z: bobberPos.z };
                 const biteAt = now + (rodId === 'item_golden_rod' ? 4600 : 5500) + Math.round(Math.random() * 3000);
-                this.activeFishing.set(currentUserId, { operationId, biteAt, expiresAt: biteAt + 7000, position, biome: water.biome });
+                const expiresAt = biteAt + 7000;
+                this.activeFishing.set(currentUserId, { operationId, biteAt, expiresAt, position, biome: water.biome });
                 roomManager.updatePlayerCustom(currentUserId, { isFishing: true, fishingState: 'waiting', bobberPos: position });
-                this.sendToClient(ws, { type: 'fish_cast_ack', success: true, operationId, biteAt, serverTime: now });
+                this.sendToClient(ws, { type: 'fish_cast_ack', success: true, operationId, biteAt, expiresAt, serverTime: now });
                 this.broadcastToAll({ type: 'fish_cast_update', playerId: currentUserId, bobberPos: position }, currentUserId);
                 return currentUserId;
             }

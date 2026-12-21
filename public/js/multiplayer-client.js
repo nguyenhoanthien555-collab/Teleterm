@@ -24,23 +24,13 @@ function escapeHtml(str) {
 }
 
 // Module scratchpads for zero-allocation per-frame kinematics & projection
-let _remoteHeadPos = null;
-let _remoteScreenCoords = null;
-let _scratchVecA = null;
-let _scratchVecB = null;
+let scratchpads;
 
 function getScratchpads() {
-    if (!_remoteHeadPos && window.THREE) {
-        _remoteHeadPos = new window.THREE.Vector3();
-        _remoteScreenCoords = new window.THREE.Vector3();
-        _scratchVecA = new window.THREE.Vector3();
-        _scratchVecB = new window.THREE.Vector3();
-    }
-    return {
-        headPos: _remoteHeadPos,
-        screenCoords: _remoteScreenCoords,
-        vecA: _scratchVecA,
-        vecB: _scratchVecB
+    return scratchpads ??= {
+        headPos: new window.THREE.Vector3(),
+        screenCoords: new window.THREE.Vector3(),
+        vecA: new window.THREE.Vector3()
     };
 }
 
@@ -357,6 +347,7 @@ class MultiplayerClient {
 
         this.ws.onclose = async (event) => {
             this.isConnected = false;
+            window.zenFishing?.handleDisconnect?.();
             if (this.sendTickTimer) clearInterval(this.sendTickTimer);
             if (this.timeSyncInterval) clearInterval(this.timeSyncInterval);
             this.roster.clear();
@@ -899,9 +890,6 @@ class MultiplayerClient {
                     if (packet.bobberPos) {
                         rp.bobberPos.set(packet.bobberPos.x, packet.bobberPos.y, packet.bobberPos.z);
                     }
-                    if (rp.fishingBobber) rp.fishingBobber.visible = true;
-                    if (rp.fishingLine) rp.fishingLine.visible = true;
-                    if (rp.fishingRipple) rp.fishingRipple.visible = true;
                 }
                 break;
             }
@@ -1274,13 +1262,6 @@ class MultiplayerClient {
 
         this.remotePlayers.set(playerData.id, rp);
 
-        // Late-Joiner Hydration: Fishing Visuals
-        if (rp.isFishing) {
-            if (rp.fishingBobber) rp.fishingBobber.visible = true;
-            if (rp.fishingRipple) rp.fishingRipple.visible = true;
-            if (rp.fishingLine) rp.fishingLine.visible = true;
-        }
-
         // Synchronize initial equipped item
         if (rp.equippedItem && rp.equippedItem !== 'none') {
             this.updateRemotePlayerItem(rp, rp.equippedItem);
@@ -1436,12 +1417,8 @@ class MultiplayerClient {
 
         // Update fishing state
         rp.fishingState = newSnap.fishingState;
-        if (newSnap.isFishing !== rp.isFishing) {
-            rp.isFishing = newSnap.isFishing;
-            if (rp.fishingBobber) rp.fishingBobber.visible = rp.isFishing;
-            if (rp.fishingLine) rp.fishingLine.visible = rp.isFishing;
-            if (rp.fishingRipple) rp.fishingRipple.visible = rp.isFishing;
-        }
+        // Only the render loop has both the animated rod tip and bobber coordinates.
+        rp.isFishing = newSnap.isFishing;
 
         if (newSnap.bobberPos) {
             rp.bobberPos.copy(newSnap.bobberPos);
@@ -1853,7 +1830,7 @@ class MultiplayerClient {
                     rp.fishingRipple.material.opacity = Math.max(0.0, 0.65 - (time % 1.5) * 0.4);
                 }
 
-                const rodTipWorldPos = rp.rodTipObject.getWorldPosition(_scratchVecA);
+                const rodTipWorldPos = rp.rodTipObject.getWorldPosition(getScratchpads().vecA);
 
                 const n = rp.linePointsCount;
                 const p = rp.linePositions;

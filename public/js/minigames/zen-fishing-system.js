@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { oceanDisplacement } from '../world/ocean-shader.js?v=40';
 
 const CAST_SECONDS = 0.55;
+const AUTO_REEL_MS = 2400;
 
 /**
  * ZEN FISHING SYSTEM (MINIGAME CÂU CÁ THƯ GIÃN)
@@ -254,11 +255,33 @@ export class ZenFishingSystem {
         this.rippleMesh.visible = false;
     }
 
+    handleDisconnect() {
+        // The server drops an unclaimed cast on disconnect. Already sent inventory
+        // operations instead replay with their original ID after reconnecting.
+        if (!this.serverCast || this.state === 'REELING') return;
+        this.serverCast = null;
+        this.cancelFishing();
+        this.onToast?.(window.TeleTermI18n?.currentLang === 'vi'
+            ? 'Mất kết nối. Hãy thả câu lại khi kết nối được khôi phục.'
+            : 'Connection lost. Cast again after reconnecting.', 'error');
+    }
+
+    expireCast() {
+        this.cancelFishing();
+        this.onToast?.(window.TeleTermI18n?.currentLang === 'vi'
+            ? 'Cá đã tuột câu. Hãy thả câu lại.' : 'The fish got away. Cast again.', 'error');
+    }
+
     /**
      * Active or AFK Reel In
      */
     reelFish(isActiveClick = false) {
         if (this.state !== 'BITE') return;
+        if (this.serverCast) {
+            const now = Date.now();
+            if (now >= this.serverCast.expiresAt) return this.expireCast();
+            if (now >= this.serverCast.biteAt + AUTO_REEL_MS) isActiveClick = false;
+        }
 
         this.state = 'REELING';
         this.stateTimer = 0.8;
@@ -295,11 +318,15 @@ export class ZenFishingSystem {
             this.cancelFishing();
             return;
         }
-        this.serverCast.biteAt = Date.now() + Math.max(0, packet.biteAt - packet.serverTime);
+        const client = window.multiplayerClient;
+        const offset = client?.rttMs != null ? client.serverTimeOffset : packet.serverTime - Date.now();
+        this.serverCast.biteAt = packet.biteAt - offset;
+        this.serverCast.expiresAt = (packet.expiresAt ?? packet.biteAt + 7000) - offset;
     }
 
     handleServerCatch(packet) {
         if (this.serverCast?.operationId !== packet.operationId) return;
+        if (!packet.success && packet.error === 'fishing_window_closed') return this.expireCast();
         this.cancelFishing();
         if (!packet.success) {
             this.onToast?.(packet.error === 'inventory_full'
@@ -453,6 +480,16 @@ export class ZenFishingSystem {
             }
         }
 
+        // A suspended tab can miss the entire bite. Reconcile before any cue
+        // or input is exposed, without replaying intermediate fishing states.
+        if (this.serverCast?.biteAt && this.state !== 'REELING') {
+            const now = Date.now();
+            if (now >= this.serverCast.expiresAt) return this.expireCast();
+            if (now >= this.serverCast.biteAt + AUTO_REEL_MS) {
+                this.state = 'BITE';
+                return this.reelFish(false);
+            }
+        }
         // FSM Updates
         if (this.state === 'CASTING') {
             if (this.stateTimer === CAST_SECONDS) this.castOrigin.copy(this.rodTipWorldPos);
@@ -497,7 +534,7 @@ export class ZenFishingSystem {
                 const i18n = window.TeleTermI18n;
                 const isVi = i18n && i18n.getLanguage() === 'vi';
                 if (this.onToast) {
-                    this.onToast(isVi ? '⚠️ CÁ CẮN CÂU! Nhấp chuột để giật cần! 🎣' : '⚠️ BITE! Click now to strike! 🎣', 'warning');
+                    this.onToast(isVi ? 'Cá cắn câu! Kéo cá ngay!' : 'Bite! Reel now!', 'warning');
                 }
             }
         } else if (this.state === 'BITE') {
@@ -508,7 +545,7 @@ export class ZenFishingSystem {
             this.bobberMesh.position.y = this.targetWaterY - 0.08 + Math.sin(this.stateTimer * 20.0) * 0.03;
 
             // AFK auto-reel fallback if bite window expires
-            if (this.serverCast ? Date.now() >= this.serverCast.biteAt + 2400 : this.stateTimer <= 0) {
+            if (!this.serverCast && this.stateTimer <= 0) {
                 this.reelFish(false); // AFK catch!
             }
         } else if (this.state === 'REELING') {

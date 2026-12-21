@@ -2,6 +2,14 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Câu cá ở cầu cảng và đồng bộ khi vào muộn
+
+Máy chủ trả cùng hạn chót cho lần thả câu đầu và khi gửi lại cùng mã thao tác. Khi có hình trở lại, game kiểm tra hạn trước khi báo cá cắn. Lượt đã hết hạn chỉ báo tuột cá một lần. Lượt còn hạn nhưng quá thời gian kéo tay được kéo tự động. Mất kết nối trong lúc chờ sẽ dọn cần và phao. Lượt đã gửi yêu cầu nhận cá vẫn chờ kết quả.
+
+Chạy `node test/valley-fishing-recovery.cjs` với `TELETERM_QA_URL=http://127.0.0.1:4201` trên máy chủ thử riêng. Hai phiên Chrome, PC tắt bảng tên và cảm ứng giả lập 430 × 884. Mất WebGL 16 giây không nhận cá nhầm, mất 3,5 giây khi cá cắn nhận đúng một lượt tự kéo. Câu lại bằng chạm nhận đúng một lượt kéo tay. Đóng kết nối lúc chờ đưa cần về trạng thái nghỉ.
+
+Kiểm riêng người vào sau khi bạn đã thả câu. Dây chỉ hiện sau khi có vị trí đầu cần. Sai số đo ở khung đầu giảm từ 101,38 m xuống dưới 0,01 mm. Camera xét vị trí đèn thực trên cầu cảng. Đã kiểm tra ảnh và kéo cá ở hai vị trí (10.05, 99.4) và (10.5, 98), thấy rõ đầu cần, phao và chân nhân vật.
+
 ### Khôi phục sau khi mất WebGL
 
 Trước sửa, giữ W khi mất hình khiến nhân vật đi thêm 5,88 m trên PC và 6,22 m trên Chrome mobile giả lập. Game nay dừng điều khiển và chuyển động, báo trạng thái đứng yên qua kết nối đang có và chỉ cho điều khiển lại sau khi dựng được một khung hình. Màn hình chờ có tiếng Việt và tiếng Anh.

@@ -414,6 +414,11 @@ test('keeps two players synchronized and restores durable gameplay after reconne
     newAlice.send('fish_cast', { operationId: fishId, rodId: 'item_bamboo_rod', bobberPos: { x: 16.2, y: -0.28, z: 86 } });
     const cast = await newAlice.packet('fish_cast_ack');
     assert.equal(cast.success, true);
+    assert.equal(cast.expiresAt, cast.biteAt + 7000);
+    newAlice.send('fish_cast', { operationId: fishId, rodId: 'item_bamboo_rod', bobberPos: { x: 16.2, y: -0.28, z: 86 } });
+    const duplicate = await newAlice.packet('fish_cast_ack');
+    assert.equal(duplicate.expiresAt, cast.expiresAt);
+    assert.equal(duplicate.biteAt, cast.biteAt);
     await bob.packet('fish_cast_update', message => message.playerId === 'fixture_alice');
     await delay(Math.max(0, cast.biteAt - Date.now()) + 30);
     newAlice.send('fish_bite');
