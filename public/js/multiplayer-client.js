@@ -1693,6 +1693,8 @@ class MultiplayerClient {
         const local = ui?.getEntry('player');
         this.plateLayout.begin(local?.badgeX, local?.badgeY, local);
         if (!world?.kumorin?.active && ui?.signRects) {
+            for (const r of ui.hudRects) this.plateLayout.append((r.left+r.right)/2,
+                r.bottom, r.width/2, r.height);
             for (const sign of ui.signRects) this.plateLayout.append((sign.left+sign.right)/2,
                 sign.bottom, (sign.right-sign.left)/2, sign.bottom-sign.top);
         }
@@ -1702,14 +1704,16 @@ class MultiplayerClient {
             }
         }
 
-        const { headPos, screenCoords } = getScratchpads();
+        const { headPos, screenCoords, vecA } = getScratchpads();
         const crowded = this.remotePlayers.size >= 12;
         for (const rp of this.remotePlayers.values()) {
             const plate = rp.nameplate;
             if (!plate) continue;
             const distanceSq = rp.group.position.distanceToSquared(camera.position);
             let box = null;
-            if (distanceSq <= 45*45) {
+            if (distanceSq <= 45*45 && (!ui?.headVisible || world.kumorin?.active ||
+                ui.headVisible(vecA.copy(rp.group.position).setY(rp.group.position.y +
+                    (rp.seatAnchorId ? 1.10 : 1.70)), window.innerWidth, window.innerHeight))) {
                 headPos.copy(rp.group.position);
                 headPos.y += rp.seatAnchorId ? 1.45 : 2.05;
                 screenCoords.copy(headPos).project(camera);

@@ -102,6 +102,7 @@ class TeleTermApp {
 
         // 11. Wire up View Tabs (Terminal | Codex | Antigravity)
         if (this.hostToolsEnabled) this.setupViewTabs();
+        this.setupModeLanguageUpdates();
 
         // 12. Wire up Mobile Full Cyber Tools Drawer
         this.setupMobileFullToolsDrawer();
@@ -676,7 +677,10 @@ class TeleTermApp {
             }
         });
 
-        // Live update mode labels, pills, and orientation when language changes
+    }
+
+    // Both the public game and paired private workspace show these controls.
+    setupModeLanguageUpdates() {
         window.addEventListener('teleterm-language-changed', () => {
             const navModeText = document.getElementById('nav-mode-text');
             if (navModeText) {

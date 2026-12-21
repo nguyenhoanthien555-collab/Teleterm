@@ -33,11 +33,17 @@ export class InworldPhotoBillboard {
 
         if (typeof window !== 'undefined') {
             window.inworldPhotoBillboard = this;
-            window.addEventListener('teleterm:photo_shared', (e) => {
+            this.onPhoto = (e) => {
                 if (e.detail && e.detail.photoDataUrl) {
                     this.updatePhoto(e.detail.photoDataUrl, e.detail.caption || 'Shared Photo');
                 }
-            });
+            };
+            this.onLanguage = () => {
+                this.paintHeader();
+                if (this.currentTexture === this.placeholder) this.setDefaultScreen();
+            };
+            window.addEventListener('teleterm:photo_shared', this.onPhoto);
+            window.addEventListener('teleterm-language-changed', this.onLanguage);
         }
     }
 
@@ -93,6 +99,7 @@ export class InworldPhotoBillboard {
         rear.position.z *= -1;
         rear.rotation.y = Math.PI;
         this.group.add(rear);
+        this.rearMesh = rear;
 
         // 5. Header Hologram Banner
         const bannerCanvas = document.createElement('canvas');
@@ -107,9 +114,15 @@ export class InworldPhotoBillboard {
         bCtx.fillStyle = '#ffedc6';
         bCtx.font = 'bold 30px "Plus Jakarta Sans", "Segoe UI", sans-serif';
         bCtx.textAlign = 'center';
-        bCtx.fillText('SAKURA   /   GALLERY', 256, 59);
-
         const bannerTex = new THREE.CanvasTexture(bannerCanvas);
+        this.paintHeader = () => {
+            bCtx.fillStyle = '#193b39';
+            bCtx.fillRect(10, 10, 492, 76);
+            bCtx.fillStyle = '#ffedc6';
+            bCtx.fillText(window.TeleTermI18n?.currentLang === 'vi' ? 'SAKURA   /   PHÒNG ẢNH' : 'SAKURA   /   GALLERY', 256, 59, 468);
+            bannerTex.needsUpdate = true;
+        };
+        this.paintHeader();
         bannerTex.colorSpace = THREE.SRGBColorSpace;
         const plaque = new THREE.Mesh(new THREE.BoxGeometry(2.36, .44, .1), new THREE.MeshBasicMaterial({ map: bannerTex }));
         plaque.position.set(0, 3.75, 0);
@@ -117,7 +130,7 @@ export class InworldPhotoBillboard {
     }
 
     setDefaultScreen() {
-        const c = document.createElement('canvas');
+        const c = this.placeholder?.image || document.createElement('canvas');
         c.width = 720;
         c.height = 405;
         const ctx = c.getContext('2d');
@@ -145,13 +158,16 @@ export class InworldPhotoBillboard {
         ctx.fillStyle = '#fff3d6';
         ctx.font = 'bold 39px Georgia, serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Sakura Valley', 360, 336);
+        const vi = window.TeleTermI18n?.currentLang === 'vi';
+        ctx.fillText(vi ? 'Thung lũng Sakura' : 'Sakura Valley', 360, 336);
         ctx.fillStyle = '#eec589';
         ctx.font = '21px "Segoe UI", sans-serif';
-        ctx.fillText('PHOTO STUDIO    [ O ]', 360, 375);
+        ctx.fillText(vi ? 'PHÒNG CHỤP ẢNH' : 'PHOTO STUDIO', 360, 375);
 
-        const tex = new THREE.CanvasTexture(c);
-        this.applyTexture(tex);
+        if (!this.placeholder) {
+            this.placeholder = new THREE.CanvasTexture(c);
+            this.applyTexture(this.placeholder);
+        } else this.placeholder.needsUpdate = true;
     }
 
     updatePhoto(dataUrl, caption = '') {
@@ -182,6 +198,7 @@ export class InworldPhotoBillboard {
         newTexture.colorSpace = THREE.SRGBColorSpace;
         // CRITICAL VRAM LEAK PREVENTION: Dispose previous texture before replacing
         if (this.currentTexture) {
+            if (this.currentTexture === this.placeholder) this.placeholder = null;
             this.currentTexture.dispose();
         }
         this.currentTexture = newTexture;
@@ -190,6 +207,8 @@ export class InworldPhotoBillboard {
     }
 
     dispose() {
+        window.removeEventListener('teleterm:photo_shared', this.onPhoto);
+        window.removeEventListener('teleterm-language-changed', this.onLanguage);
         if (this.currentTexture) {
             this.currentTexture.dispose();
         }

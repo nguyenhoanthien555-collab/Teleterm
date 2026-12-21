@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Nhãn nhân vật sát mép màn hình và phòng ảnh
+
+Nhân vật ra khỏi khung hình hoặc bị cụm nút điều khiển che đầu sẽ ẩn nhãn. Nhãn NPC dịch ngang tối đa 24 px. Hai mặt bảng ảnh giữ khoảng trống khi xếp tên. Đổi ngôn ngữ cập nhật tiêu đề, ảnh mặc định và nút Thế giới 3D trong game công khai, giữ nguyên ảnh đã chia sẻ.
+
+Chạy `node test/valley-orbit.cjs` và thêm `--mobile` trên Chrome cục bộ. Sau khi Lumina ngồi đúng ghế, mỗi cấu hình qua 720 góc, kiểm tra 4 ảnh và chuyển ngôn ngữ. Lượt PC Max `--crowd --plates` với 30 và 60 nhân vật cùng đạt 30 FPS, p95 34,9 ms. Cả hai lượt có 7 tên từ xa hiện, không chồng nhau và bật lại đủ. Ở góc nhìn qua cột gỗ, tên Lumina vẫn có thể hiện khi mặt bị che.
+
 ### Bảng nhiệm vụ song ngữ và tải nhiều người
 
 Biển Hub có tiêu đề theo ngôn ngữ, biểu tượng quyển sách và con dấu. Đã bỏ số liệu online cố định và lời nhắc phím trên mặt biển. Đổi ngôn ngữ cập nhật cả biển làng, hộp nhiệm vụ và thông báo theo thời điểm đang hiện. Chạy `node test/valley-boards.cjs` bằng Edge, chạy thêm `--touch` và `--touch --small` bằng Chrome giả lập 430 × 884 và 320 × 568. Cả ba lượt mở được hai bảng bằng hai ngôn ngữ, thử bốn bộ lọc và đóng. Chưa kiểm trên điện thoại thật.

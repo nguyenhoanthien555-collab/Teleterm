@@ -472,6 +472,11 @@ export class OpenWorld3D {
 
         // 3p. In-World Photo Billboard & Multiplayer Showcase
         this.photoBillboard = new InworldPhotoBillboard(this.scene, this.worldComposition.terrain);
+        for (const face of [this.photoBillboard.screenMesh, this.photoBillboard.rearMesh]) {
+            face.updateWorldMatrix(true, false);
+            this.overheadUi.registerPanel(face === this.photoBillboard.screenMesh ? 'gallery' : 'gallery-back',
+                { matrix: face.matrixWorld, ...face.geometry.parameters });
+        }
         this.cameraObstacles.push(this.photoBillboard.frame);
         window.inworldPhotoBillboard = this.photoBillboard;
 

@@ -90,6 +90,9 @@ export class OverheadUiSystem {
         this.projected = new THREE.Vector3();
         this.panels = [];
         this.signRects = [];
+        this.hudRects = [];
+        this.hudElements = ['mobile-rpg-actions','world-interact-prompt','player-inventory-hotbar']
+            .map(id => document.getElementById(id)).filter(Boolean);
         const sign = HUB_ENTRANCE_SIGN;
         this.registerPanel('entrance', {
             matrix: new THREE.Matrix4().makeRotationY(-Math.PI/2)
@@ -531,6 +534,7 @@ export class OverheadUiSystem {
 
     update() {
         this.signRects.length = 0;
+        this.hudRects.length = 0;
         if (!this.camera) return;
 
         this.camera.getWorldDirection(this.camDir);
@@ -567,18 +571,25 @@ export class OverheadUiSystem {
         const chatRect = isMmoChatOpen ? mmoChatEl.getBoundingClientRect() : null;
 
         const candidates = [];
+        // Sample once before writing badge styles. Controls resize with input mode and language.
+        for (const element of this.hudElements) {
+            if (element.classList.contains('hidden')) continue;
+            const bounds = element.getBoundingClientRect();
+            if (bounds.width && bounds.height) this.hudRects.push(bounds);
+        }
 
         for (const [id, entry] of this.entries.entries()) {
             entry.badgeX = NaN;
             if (!entry.rootObj || !entry.badgeEl) continue;
 
-            if (entry.headBone) {
-                entry.headBone.getWorldPosition(this.tempVec);
-                this.tempVec.y += 0.35;
-            } else {
-                entry.rootObj.getWorldPosition(this.tempVec);
-                this.tempVec.y += entry.heightOffset;
+            (entry.headBone || entry.rootObj).getWorldPosition(this.tempVec);
+            if (!entry.headBone) this.tempVec.y += entry.heightOffset - .35;
+            // An elevated label can remain on screen after its owner has left the frame.
+            if (id !== 'player' && !this.headVisible(this.tempVec, w, h)) {
+                entry.badgeEl.style.display = 'none';
+                continue;
             }
+            this.tempVec.y += .35;
 
             const dist = this.camera.position.distanceTo(this.tempVec);
 
@@ -636,7 +647,7 @@ export class OverheadUiSystem {
             const rawScreenX = (this.projected.x * 0.5 + 0.5) * w;
             const rawScreenY = (-(this.projected.y * 0.5) + 0.5) * h;
 
-            const screenX = Math.max(minX, Math.min(maxX, rawScreenX));
+            let screenX = Math.max(minX, Math.min(maxX, rawScreenX));
             let screenY = Math.max(minY, Math.min(maxY, rawScreenY));
 
             if (chatRect && screenX >= chatRect.left - 10 && screenX <= chatRect.right + 25 && screenY >= chatRect.top - 10 && screenY <= chatRect.bottom + 25) {
@@ -665,6 +676,14 @@ export class OverheadUiSystem {
 
             // Inverse-distance scale formulation per Argon: s(d) = clamp(d_ref / d, 0.48, 0.72)
             const scale = THREE.MathUtils.clamp(6.5 / Math.max(3.2, dist), 0.48, 0.72);
+            if (id !== 'player') {
+                const inset = (entry.badgeWidth || 120)*scale/2 + 4;
+                screenX = Math.max(inset, Math.min(w-inset, rawScreenX));
+                if (Math.abs(screenX-rawScreenX)>24 || rawScreenY < 0 || rawScreenY > h) {
+                    entry.badgeEl.style.display = 'none';
+                    continue;
+                }
+            }
 
             let opacity = focusAlpha;
             if (dist > 14.0) {
@@ -755,6 +774,13 @@ export class OverheadUiSystem {
                 }
             }
 
+            if (!c.hidden && c.entry !== playerEntry) {
+                const half = (c.entry.badgeWidth || 120)*c.scale/2;
+                const height = c.entry.badgeHeight || 60;
+                const bottom = c.screenY-height*(1-c.scale)/2;
+                const top = bottom-height*c.scale;
+                c.hidden = top < 48 || this.hudOverlap(c.screenX-half, top, c.screenX+half, bottom);
+            }
             if (c.hidden) {
                 c.entry.badgeEl.style.display = 'none';
                 continue;
@@ -770,6 +796,21 @@ export class OverheadUiSystem {
             // Dynamic depth sorting: closer entities strictly render in front
             c.entry.badgeEl.style.zIndex = Math.max(1, Math.round(1000 - c.dist * 10));
         }
+    }
+
+    hudOverlap(left, top, right, bottom) {
+        for (const r of this.hudRects) {
+            if (right > r.left && left < r.right && bottom > r.top && top < r.bottom) return true;
+        }
+        return false;
+    }
+
+    headVisible(point, w, h) {
+        const p = this.projected.copy(point).project(this.camera);
+        if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || Math.abs(p.z) > 1) return false;
+        const x = (1+p.x)*w/2, y = (1-p.y)*h/2;
+        const radius = this.camera.position.distanceToSquared(point)<2.2*2.2 ? 18 : 4;
+        return !this.hudOverlap(x-radius,y-radius,x+radius,y+radius);
     }
 
     destroy() {
