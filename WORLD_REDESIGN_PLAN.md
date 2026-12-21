@@ -2,6 +2,14 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Biển Sakura Hub và nhãn người chơi
+
+Hai phiên Chrome trên cùng máy tái hiện tên MapleQA và Lo…QA che chữ ở cổng. Hệ thống chiếu mặt biển lên màn hình, ưu tiên nhãn của người điều khiển và dành cùng vùng trống khi xếp tên NPC và người chơi khác. Khi thiếu chỗ, nhãn có thể tạm ẩn.
+
+Sau sửa, `node test/valley-duo.cjs` kiểm tra vùng chữ ở 1440 × 900 và 430 × 884. Không có nhãn nào đè lên biển, tên tại máy vẫn hiện và thấy tên người kia khi quay ngược lại. Kiểm tra ghế đôi, kết nối lại và thoại bằng mic mô phỏng đều qua. Trong `--crowd --plates`, cả 30 và 60 nhân vật giả lập đều có 8 nhãn từ xa hiện, không chồng nhau và hiện lại đủ sau khi bật tên. PC Max đạt 30 và 28,5 FPS tương ứng khi chạy cùng bài kiểm tra khác. Cần đo riêng khi đánh giá hiệu năng.
+
+Đo lại ba vòng không chạy bài tuyến đường cùng lúc, PC Max đạt 30 FPS với 30 nhân vật và 28,9–30 FPS với 60 nhân vật, p95 lần lượt 34,9–35 và 36,3–39 ms. Cả sáu vòng đều không có tên chồng nhau. Hai cấu hình PC Max và Mobile Low giả lập đều qua 72/72 lượt trên 21.266 bước mỗi cấu hình. Đã xem 36 ảnh mỗi cấu hình, đọc rõ cả hai dòng chữ Sakura Hub ở cả 12 ảnh quay về từ bến tàu. Ở lối về từ ruộng, tên tại máy còn che bảng thông báo trên màn hình dọc.
+
 ### Camera tại Hub và Maple
 
 Khi mái bàn làm việc, biển Sakura Hub hoặc tán phong chắn tầm nhìn, camera thử hạ góc và kiểm tra va chạm trước khi đổi vị trí. Ra khỏi vùng che, camera trở lại góc đã chọn. Giữ nguyên hướng điều khiển. Bỏ qua điều chỉnh này khi ngồi, câu cá, zoom gần từ 3 m trở xuống và ở Kumorin.

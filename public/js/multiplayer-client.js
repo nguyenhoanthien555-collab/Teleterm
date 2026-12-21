@@ -1692,6 +1692,9 @@ class MultiplayerClient {
         // Use the current overhead pass without forcing layout for each player.
         const local = ui?.getEntry('player');
         this.plateLayout.begin(local?.badgeX, local?.badgeY, local);
+        const sign = !world?.kumorin?.active && ui?.signRect;
+        if (sign) this.plateLayout.append((sign.left+sign.right)/2, sign.bottom,
+            (sign.right-sign.left)/2, sign.bottom-sign.top);
         if (ui) for (const entry of ui.entries.values()) {
             if (entry !== local && Number.isFinite(entry.badgeX)) {
                 this.plateLayout.includeBadge(entry.badgeX, entry.badgeY, entry);

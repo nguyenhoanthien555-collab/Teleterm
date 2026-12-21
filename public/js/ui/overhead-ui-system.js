@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three/build/three.module.js';
+import { HUB_ENTRANCE_SIGN } from '../world/hub-layout.js';
 
 /**
  * TELETERM OVERHEAD UI & IDENTITY BADGE SYSTEM
@@ -487,7 +488,29 @@ export class OverheadUiSystem {
         }
     }
 
+    // The lettering faces -X. Project once in CSS pixels for both label passes.
+    projectEntrance(w, h) {
+        const s = HUB_ENTRANCE_SIGN;
+        const x = s.x - s.depth/2 - .0035;
+        const camera = this.camera;
+        if (camera.position.x >= x || camera.position.distanceToSquared(s) > 24*24) return null;
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (let i = 0; i < 4; i++) {
+            const p = this.projected.set(x, s.y + (i & 1 ? .5 : -.5)*s.height,
+                s.z + (i & 2 ? .5 : -.5)*s.width).project(camera);
+            if (p.z < -1 || p.z > 1) return null;
+            const px = (1+p.x)*w/2, py = (1-p.y)*h/2;
+            left = Math.min(left, px);
+            right = Math.max(right, px);
+            top = Math.min(top, py);
+            bottom = Math.max(bottom, py);
+        }
+        if (right <= 0 || bottom <= 0 || left >= w || top >= h || right-left < 8) return null;
+        return {left, right, top, bottom};
+    }
+
     update() {
+        this.signRect = null;
         if (!this.camera) return;
 
         this.camera.getWorldDirection(this.camDir);
@@ -635,14 +658,24 @@ export class OverheadUiSystem {
             candidates.push({ entry, screenX, screenY, scale, opacity, dist });
         }
 
-        candidates.sort((a, b) => a.dist - b.dist);
+        const playerEntry = this.entries.get('player');
+        const sign = this.signRect = this.projectEntrance(w, h);
+        candidates.sort((a, b) => {
+            if (sign && a.entry !== b.entry) {
+                if (a.entry === playerEntry) return -1;
+                if (b.entry === playerEntry) return 1;
+            }
+            return a.dist - b.dist;
+        });
 
         for (let pass = 0; pass < 3; pass++) {
             let changed = false;
             for (let i = 0; i < candidates.length; i++) {
+                if (candidates[i].hidden) continue;
                 for (let j = 0; j < i; j++) {
                     const ci = candidates[i];
                     const cj = candidates[j];
+                    if (cj.hidden) continue;
                     const minSepX = (ci.dist > 8.0 ? 100 : 160) * Math.min(ci.scale, cj.scale);
                     const dx = Math.abs(ci.screenX - cj.screenX);
                     const dy = Math.abs(ci.screenY - cj.screenY);
@@ -651,12 +684,26 @@ export class OverheadUiSystem {
                         changed = true;
                     }
                 }
+                if (sign) {
+                    const c = candidates[i];
+                    const half = (c.entry.badgeWidth || 180)*c.scale/2;
+                    const height = c.entry.badgeHeight || 80;
+                    const bottom = c.screenY - height*(1-c.scale)/2;
+                    const drop = sign.bottom+5 - (bottom-height*c.scale);
+                    const lift = bottom-sign.top+5;
+                    if (c.screenX+half > sign.left-4 && c.screenX-half < sign.right+4 &&
+                        lift > .5 && drop > .5) {
+                        if (c.entry !== playerEntry) c.hidden = true;
+                        else if (drop <= 14) c.screenY += drop;
+                        else if (lift <= 120 && sign.top-5-height*c.scale >= minY) c.screenY -= lift;
+                        else c.hidden = true;
+                    }
+                }
             }
             if (!changed) break;
         }
 
         // Detect if camera is in close-up portrait proximity to the player avatar (< 3.2m)
-        const playerEntry = this.entries.get('player');
         const playerCandidate = playerEntry ? candidates.find(c => c.entry === playerEntry) : null;
 
         let distToPlayer = Infinity;
@@ -684,6 +731,10 @@ export class OverheadUiSystem {
                 }
             }
 
+            if (c.hidden) {
+                c.entry.badgeEl.style.display = 'none';
+                continue;
+            }
             c.entry.badgeEl.style.display = 'flex';
             c.entry.badgeX = c.screenX;
             c.entry.badgeY = c.screenY;

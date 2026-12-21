@@ -128,6 +128,36 @@ async function run() {
         await both(p=>p.waitForFunction(()=>m.remotePlayers.size===1 && other()?.retargeter));
         await wait(1200);
         await checkPair(pages,'reconnected');
+        await both(page=>page.evaluate(x=>w.teleportPlayer(x,-12),page===a?17.52:17.05));
+        for (const [width,height,pitch] of [[1440,900,.06],[430,884,.31]]) {
+            await a.setViewport({width,height});
+            await a.evaluate(p=>{
+                w.cameraRotation.yaw=w.targetCameraRotation.yaw=-Math.PI/2;
+                w.cameraRotation.pitch=w.targetCameraRotation.pitch=p;
+            },pitch);
+            await wait(1500);
+            if (shots) await a.screenshot({path:path.join(shots,`entrance-${width}.jpg`)});
+            const overlap = await a.evaluate(async()=>{
+                const {HUB_ENTRANCE_SIGN:s}=await import('/js/world/hub-layout.js');
+                const corners = [-1,1].flatMap(i=>[-1,1].map(j=>w.camera.position.clone()
+                    .set(s.x-s.depth/2-.0035,s.y+i*s.height/2,s.z+j*s.width/2).project(w.camera)));
+                const xs=corners.map(p=>(1+p.x)*innerWidth/2), ys=corners.map(p=>(1-p.y)*innerHeight/2);
+                const badges=[...w.overheadUi.entries.values()].map(e=>e.badgeEl).concat(other().nameplate);
+                return {
+                    onScreen: Math.min(...xs)>0 && Math.max(...xs)<innerWidth && Math.min(...ys)>0 && Math.max(...ys)<innerHeight,
+                    local: w.overheadUi.getEntry('player').badgeEl.getBoundingClientRect().width>0,
+                    covered: badges.filter(el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.width && r.left<Math.max(...xs) && r.right>Math.min(...xs)
+                            && r.top<Math.max(...ys) && r.bottom>Math.min(...ys);
+                    }).map(el=>el.innerText)
+                };
+            });
+            console.log('Sakura Hub',width,overlap);
+            assert.deepEqual(overlap,{onScreen:true,local:true,covered:[]});
+        }
+        await a.evaluate(()=>w.cameraRotation.yaw=w.targetCameraRotation.yaw=Math.PI/2);
+        await a.waitForFunction(()=>!w.overheadUi.signRect && other().nameplate.getBoundingClientRect().width>0,{timeout:6000});
         assert.deepEqual(errors,[]);
     } finally { await browser.close(); }
 }
