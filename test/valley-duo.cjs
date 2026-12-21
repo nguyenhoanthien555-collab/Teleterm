@@ -157,7 +157,31 @@ async function run() {
             assert.deepEqual(overlap,{onScreen:true,local:true,covered:[]});
         }
         await a.evaluate(()=>w.cameraRotation.yaw=w.targetCameraRotation.yaw=Math.PI/2);
-        await a.waitForFunction(()=>!w.overheadUi.signRect && other().nameplate.getBoundingClientRect().width>0,{timeout:6000});
+        await a.waitForFunction(()=>!w.overheadUi.signRects.some(r=>r.id==='entrance') &&
+            other().nameplate.getBoundingClientRect().width>0,{timeout:6000});
+        for (const [id,x,z,yaw] of [['village',1.2,-22,.075],['quests',9.65,-9.3,1.15]]) {
+            await both(page=>page.evaluate(({x,z,yaw})=>{
+                w.teleportPlayer(x,z);
+                w.cameraRotation.yaw=w.targetCameraRotation.yaw=yaw;
+                w.cameraRotation.pitch=w.targetCameraRotation.pitch=.31;
+            },{x,z:z+(page===a?0:.38),yaw}));
+            await wait(1500);
+            if (shots) await a.screenshot({path:path.join(shots,id+'.jpg')});
+            const check = await a.evaluate(id=>{
+                const ui=w.overheadUi;
+                const panel=ui.signRects.find(r=>r.id===id);
+                if (!panel) return null;
+                const badges=[...ui.entries.values()].map(e=>e.badgeEl).concat(other().nameplate);
+                return {local:ui.getEntry('player').badgeEl.getBoundingClientRect().width>0,
+                    width:panel.right-panel.left,covered:badges.filter(el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.width && r.left<panel.right && r.right>panel.left &&
+                            r.top<panel.bottom && r.bottom>panel.top;
+                    }).map(el=>el.innerText)};
+            },id);
+            console.log(id,check);
+            assert.ok(check?.local && check.width>90 && !check.covered.length);
+        }
         assert.deepEqual(errors,[]);
     } finally { await browser.close(); }
 }

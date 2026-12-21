@@ -370,9 +370,10 @@ export class LandmarksSystem {
         ctx.fillStyle = '#304944';
         ctx.fillRect(0, 0, 768, 384);
         ctx.fillStyle = '#f7e4be';
-        ctx.font = '42px Georgia, serif';
-        ctx.fillText('Sakura Village', 35, 64);
-        const destinations = ['SAKURA TERRACE', 'RIVER & PIER', 'BAMBOO ONSEN'];
+        ctx.font = 'bold 56px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Sakura Village', 384, 68);
+        const destinations = [['SAKURA','TERRACE'], ['RIVER','& PIER'], ['BAMBOO','ONSEN']];
         const colors = ['#e6d9ba', '#cddbdd', '#e0bda9'];
         for (const [i, title] of destinations.entries()) {
             const px = 30 + i * 244;
@@ -382,22 +383,27 @@ export class LandmarksSystem {
             ctx.beginPath();
             ctx.arc(px + 109, 110, 6, 0, 2 * Math.PI);
             ctx.fill();
-            ctx.fillStyle = '#2e403a';
-            ctx.font = 'bold 20px system-ui, sans-serif';
-            ctx.fillText(title, px + 17, 158, 185);
+            ctx.fillStyle = '#172e29';
+            ctx.font = 'bold 40px system-ui, sans-serif';
+            ctx.fillText(title[0], px + 109, 169, 196);
+            ctx.fillText(title[1], px + 109, 214, 196);
             ctx.strokeStyle = '#6b8474';
             ctx.lineWidth = 7;
             ctx.beginPath();
-            ctx.moveTo(px + 37, 294);
-            ctx.quadraticCurveTo(px + 102, 304 - i * 45, px + 136, 216 + i * 19);
-            ctx.lineTo(px + 182, 211);
+            ctx.moveTo(px + 37, 312);
+            ctx.quadraticCurveTo(px + 102, 324 - i * 45, px + 136, 252 + i * 19);
+            ctx.lineTo(px + 182, 247);
             ctx.stroke();
         }
         const map = new THREE.CanvasTexture(canvas);
         map.colorSpace = THREE.SRGBColorSpace;
         const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.89, 0.95), new THREE.MeshBasicMaterial({ map }));
+        map.anisotropy = 4;
         poster.position.set(0, 1.35, 0.053);
         boardGroup.add(poster);
+        // Batching removes the original mesh. Keep only the static panel transform.
+        poster.updateWorldMatrix(true, false);
+        this.villagePoster = { matrix: poster.matrixWorld.clone(), ...poster.geometry.parameters };
         batchFurniture(boardGroup);
         this.scene.add(boardGroup);
     }

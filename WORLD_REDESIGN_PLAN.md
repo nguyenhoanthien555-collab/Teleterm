@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Bảng làng, bảng nhiệm vụ và Edge
+
+Hai bảng thông báo dùng góc mặt bảng trong cảnh để chừa chỗ khi xếp tên. Bảng làng giữ ma trận trước khi gộp hình học. Ba đích đến dùng chữ hai dòng. Hai phiên Chrome đã kiểm tra cả hai bảng ở khung 430 × 884. Không có nhãn đè lên phần chữ, tên tại máy vẫn hiện. Kiểm lại bằng ảnh đường về từ ruộng ở cả hai thời điểm.
+
+Microsoft Edge 159.0.4402.72 trên Windows đã qua `node test/verify-valley-browser.cjs` khi đặt `TELETERM_QA_BROWSER` tới msedge.exe và `TELETERM_QA_URL` tới máy chủ game cục bộ. Bài thử dùng Edge headless, vào và rời 25 ghế, kiểm tra gấu váy và giày ở 4 chỗ ngồi, mở và thoát 5 tương tác, khôi phục nửa đêm khi tắt chế độ ảnh. Edge có thể khởi động không có tab nên bài thử tự mở trang đầu tiên.
+
 ### Biển Sakura Hub và nhãn người chơi
 
 Hai phiên Chrome trên cùng máy tái hiện tên MapleQA và Lo…QA che chữ ở cổng. Hệ thống chiếu mặt biển lên màn hình, ưu tiên nhãn của người điều khiển và dành cùng vùng trống khi xếp tên NPC và người chơi khác. Khi thiếu chỗ, nhãn có thể tạm ẩn.

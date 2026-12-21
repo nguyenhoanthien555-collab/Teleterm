@@ -9,6 +9,8 @@ module.exports = function launchValleyBrowser() {
     }
     return puppeteer.launch({
         ...(executablePath ? {executablePath} : {channel:'chrome'}),
+        // Edge can start without a default tab. Every fixture opens its own page.
+        waitForInitialPage: !/[\\/]msedge\.exe$/i.test(executablePath || ''),
         headless:true,
         args:['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=default']
     });

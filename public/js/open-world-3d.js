@@ -359,6 +359,7 @@ export class OpenWorld3D {
 
         // 2d. Overhead Screen-Space UI System (Clamped, Distance Scaled, View-Cone Culled)
         this.overheadUi = new OverheadUiSystem(this.scene, this.camera);
+        this.overheadUi.registerPanel('village', this.worldComposition.landmarks.villagePoster);
         if (this.overheadUi && initialGfx.nametags) {
             this.overheadUi.setNametagMode(initialGfx.nametags);
         }
@@ -1904,6 +1905,8 @@ export class OpenWorld3D {
         boardGroup.add(noticeMesh);
 
         this.scene.add(boardGroup);
+        noticeMesh.updateWorldMatrix(true, false);
+        this.overheadUi.registerPanel('quests', { matrix: noticeMesh.matrixWorld, ...noticeMesh.geometry.parameters });
     }
 
     syncNpcQuestMarkers(detail) {

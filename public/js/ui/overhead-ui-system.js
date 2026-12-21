@@ -88,6 +88,14 @@ export class OverheadUiSystem {
         this.toTarget = new THREE.Vector3();
         this.toDir = new THREE.Vector3();
         this.projected = new THREE.Vector3();
+        this.panels = [];
+        this.signRects = [];
+        const sign = HUB_ENTRANCE_SIGN;
+        this.registerPanel('entrance', {
+            matrix: new THREE.Matrix4().makeRotationY(-Math.PI/2)
+                .setPosition(sign.x-sign.depth/2-.0035, sign.y, sign.z),
+            width: sign.width, height: sign.height
+        });
 
         // Smart Nametag Mode: 'focus', 'always', 'off'
         this.nametagMode = 'focus';
@@ -488,29 +496,41 @@ export class OverheadUiSystem {
         }
     }
 
-    // The lettering faces -X. Project once in CSS pixels for both label passes.
-    projectEntrance(w, h) {
-        const s = HUB_ENTRANCE_SIGN;
-        const x = s.x - s.depth/2 - .0035;
-        const camera = this.camera;
-        if (camera.position.x >= x || camera.position.distanceToSquared(s) > 24*24) return null;
-        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    registerPanel(id, {matrix, width, height}) {
+        const corners = [];
         for (let i = 0; i < 4; i++) {
-            const p = this.projected.set(x, s.y + (i & 1 ? .5 : -.5)*s.height,
-                s.z + (i & 2 ? .5 : -.5)*s.width).project(camera);
-            if (p.z < -1 || p.z > 1) return null;
+            corners.push(new THREE.Vector3((i & 1 ? .5 : -.5)*width,
+                (i & 2 ? .5 : -.5)*height, 0).applyMatrix4(matrix));
+        }
+        this.panels.push({ center: new THREE.Vector3().setFromMatrixPosition(matrix),
+            normal: new THREE.Vector3(0,0,1).transformDirection(matrix), corners, rect: {id} });
+    }
+
+    // Project each front-facing panel once in CSS pixels for both label passes.
+    projectPanel({center, normal, corners, rect}, w, h) {
+        const camera = this.camera;
+        if (camera.position.distanceToSquared(center) > 24*24 ||
+            this.tempVec.subVectors(camera.position, center).dot(normal) <= 0) return;
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (const point of corners) {
+            const p = this.projected.copy(point).project(camera);
+            if (p.z < -1 || p.z > 1) return;
             const px = (1+p.x)*w/2, py = (1-p.y)*h/2;
             left = Math.min(left, px);
             right = Math.max(right, px);
             top = Math.min(top, py);
             bottom = Math.max(bottom, py);
         }
-        if (right <= 0 || bottom <= 0 || left >= w || top >= h || right-left < 8) return null;
-        return {left, right, top, bottom};
+        if (right <= 0 || bottom <= 0 || left >= w || top >= h || right-left < 8) return;
+        rect.left = left;
+        rect.right = right;
+        rect.top = top;
+        rect.bottom = bottom;
+        this.signRects.push(rect);
     }
 
     update() {
-        this.signRect = null;
+        this.signRects.length = 0;
         if (!this.camera) return;
 
         this.camera.getWorldDirection(this.camDir);
@@ -655,13 +675,13 @@ export class OverheadUiSystem {
                 continue;
             }
 
-            candidates.push({ entry, screenX, screenY, scale, opacity, dist });
+            candidates.push({ entry, screenX, screenY, rawScreenY: screenY, scale, opacity, dist });
         }
 
         const playerEntry = this.entries.get('player');
-        const sign = this.signRect = this.projectEntrance(w, h);
+        for (const panel of this.panels) this.projectPanel(panel, w, h);
         candidates.sort((a, b) => {
-            if (sign && a.entry !== b.entry) {
+            if (this.signRects.length && a.entry !== b.entry) {
                 if (a.entry === playerEntry) return -1;
                 if (b.entry === playerEntry) return 1;
             }
@@ -684,7 +704,7 @@ export class OverheadUiSystem {
                         changed = true;
                     }
                 }
-                if (sign) {
+                for (const sign of this.signRects) {
                     const c = candidates[i];
                     const half = (c.entry.badgeWidth || 180)*c.scale/2;
                     const height = c.entry.badgeHeight || 80;
@@ -693,10 +713,14 @@ export class OverheadUiSystem {
                     const lift = bottom-sign.top+5;
                     if (c.screenX+half > sign.left-4 && c.screenX-half < sign.right+4 &&
                         lift > .5 && drop > .5) {
-                        if (c.entry !== playerEntry) c.hidden = true;
-                        else if (drop <= 14) c.screenY += drop;
-                        else if (lift <= 120 && sign.top-5-height*c.scale >= minY) c.screenY -= lift;
-                        else c.hidden = true;
+                        if (c.entry === playerEntry && drop <= 14 && c.screenY === c.rawScreenY) c.screenY += drop;
+                        else if (c.entry === playerEntry && c.rawScreenY-c.screenY+lift <= 120 &&
+                            sign.top-5-height*c.scale >= minY) c.screenY -= lift;
+                        else {
+                            c.hidden = true;
+                            break;
+                        }
+                        changed = true;
                     }
                 }
             }
