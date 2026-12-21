@@ -2,7 +2,7 @@ import { Matrix4 } from 'three';
 import { COTTAGES, GALLERY, pierFloor } from './landmark-layout.js';
 import { SUMMIT_SHRINE, SUMMIT_LAMPS, CEDAR_LAMPS } from './northern-layout.js';
 import {
-    HUB_DECK, HUB_DESKS, HUB_DESK, HUB_BAR, HUB_KIOSK, HUB_LOUNGE, HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS,
+    HUB_DECK, HUB_DESKS, HUB_DESK, HUB_BAR, HUB_KIOSK, HUB_LOUNGE, HUB_RAILS, HUB_PERGOLA, HUB_PLANTERS, HUB_ENTRANCE_POSTS,
     hubPosition, hubStepHeight, isOnHubDeck, isOnHubStairs
 } from './hub-layout.js';
 import { ALPINE_CRAGS, PIER, VILLAGE_BOARD, isOnFootbridge, isOnPier, pierHalfWidth, riceBermHeight, riverStoneAt, MAPLE_PONDSIDE, ONSEN_BRIDGE, RICE_BRIDGE, RIVER_BRIDGE, TEA_PAVILION, teaStepAt, onTeaPaver, VILLAGE_COURT, ZEN_POND,
@@ -50,6 +50,20 @@ export class WorldCollisionSystem {
             ...(world?.scene?.userData?.valleySolids ?? []).filter(b => Number.isFinite(b.roofY))
         ];
 
+        // Labels use the actual timber, not the wider camera buffers or walk colliders.
+        const {left,right,back,front,postWidth,height,roofY,shojiZ,bayWidth} = HUB_PERGOLA;
+        const floor = HUB_DECK.surfaceY;
+        this.labelSolids = [
+            ...HUB_ENTRANCE_POSTS.map(({x,z,width,top})=>({
+                minX:x-width/2, maxX:x+width/2, minZ:z-width/2, maxZ:z+width/2,
+                minY:floor, roofY:top
+            })),
+            ...[left,right].flatMap(x=>[back,front].map(z=>({
+                ...hubObstacle(x,z,postWidth,postWidth), minY:floor, roofY:floor+height
+            }))),
+            { ...hubObstacle((left+right)/2,(back+front)/2+shojiZ,3*bayWidth+2.15,.09),
+                minY:floor+roofY-2.6-1.05/2, roofY:floor+roofY-1.32+1.68/2 }
+        ];
         const hubObstacles = [
             ...HUB_DESKS.map(({ x, z }) => hubObstacle(x, z, HUB_DESK.width, HUB_DESK.depth)),
             hubObstacle(HUB_BAR.x, HUB_BAR.z, HUB_BAR.width, HUB_BAR.length),
@@ -157,7 +171,7 @@ export class WorldCollisionSystem {
     }
 
     labelOccluded(from, to) {
-        if (this.buildingOccludes(from, to)) return true;
+        if (this.buildingOccludes(from, to) || this.buildingOccludes(from, to, this.labelSolids)) return true;
         const dx = to.x-from.x, dy = to.y-from.y, dz = to.z-from.z;
         for (const trunk of this.labelTrunks) {
             if ((from.x<trunk.minX && to.x<trunk.minX) || (from.x>trunk.maxX && to.x>trunk.maxX) ||
@@ -189,9 +203,9 @@ export class WorldCollisionSystem {
 
     // Clip the camera-to-head segment against each closed facade. Only the
     // portion below the eaves masks a name, so high camera angles still work.
-    buildingOccludes(from, to) {
+    buildingOccludes(from, to, solids = this.buildings) {
         const dx = to.x-from.x, dz = to.z-from.z, dy = to.y-from.y;
-        for (const b of this.buildings) {
+        for (const b of solids) {
             if ((from.x < b.minX && to.x < b.minX) || (from.x > b.maxX && to.x > b.maxX) ||
                 (from.z < b.minZ && to.z < b.minZ) || (from.z > b.maxZ && to.z > b.maxZ)) continue;
             let start = 0, end = 1;
@@ -203,7 +217,8 @@ export class WorldCollisionSystem {
                 start = Math.max(start, ((dz>0 ? b.minZ : b.maxZ)-from.z)/dz);
                 end = Math.min(end, ((dz>0 ? b.maxZ : b.minZ)-from.z)/dz);
             }
-            if (start <= end && from.y+dy*(dy<0 ? end : start) <= b.roofY) return true;
+            if (start <= end && from.y+dy*(dy<0 ? end : start) <= b.roofY &&
+                from.y+dy*(dy<0 ? start : end) >= (b.minY ?? -Infinity)) return true;
         }
         return false;
     }

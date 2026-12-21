@@ -1,6 +1,34 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('Hub timbers block labels at their physical widths without blocking the open aisle', async () => {
+    const {WorldCollisionSystem} = await import('../public/js/world/world-collision-system.js');
+    const collision = new WorldCollisionSystem({getTerrainHeight:()=>0});
+    const p = (x,y,z)=>({x,y,z});
+    const blocked = (a,b)=>collision.labelOccluded(a,b);
+    const camera = p(13.258882,3.163806,-6.456803);
+    for (const y of [2.301464,2.651464]) {
+        const head = p(17.744747,y,-13.554551);
+        assert.ok(blocked(camera,head));
+        assert.ok(blocked(head,camera));
+    }
+    for (const [x,z,half,top] of [
+        [15.93,-10.8,.065,3.74],[15.93,-13.2,.065,3.74],
+        [16.45,-12.66,.085,4.14],[16.45,-15.67,.085,4.14],
+        [25.25,-12.66,.085,4.14],[25.25,-15.67,.085,4.14]
+    ]) {
+        const across = (offset,y)=>blocked(p(x+offset,y,z-.3),p(x+offset,y,z+.3));
+        assert.ok(across(half-.01,2));
+        assert.ok(!across(half+.01,2));
+        assert.ok(!across(0,top+.01));
+        assert.ok(!across(0,1.18));
+        assert.ok(!blocked(p(x,2,z-.3),p(x,2,z-.15)));
+    }
+    assert.ok(blocked(p(20,2.6,-16),p(20,2.6,-15)));
+    assert.ok(!blocked(p(20,4,-16),p(20,4,-15)));
+    assert.ok(!blocked(p(16,2,-12),p(27,2,-12)));
+});
+
 test('closed houses reject interior warps and mask labels without blocking overhead views', async () => {
     const THREE = await import('three');
     const {buildValleyRenewal} = await import('../public/js/world/valley-renewal.js');

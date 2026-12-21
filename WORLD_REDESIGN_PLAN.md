@@ -2,6 +2,10 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Cột gỗ và vách shoji tại Hub
+
+Đã tái hiện tia nhìn từ camera xuyên cột lối vào đến Lumina trên ghế đầu tiên. Phép kiểm tra nhãn dùng bề rộng cột lối vào 13 cm, cột mái 17 cm và giới hạn cao độ của vách. Phần này không đổi đường đi hay bán kính camera. Trên PC và mobile giả lập, tia bị chặn ở góc 5,279621 rad và thông khi xoay thêm 0,15 rad. Mỗi cấu hình qua 720 góc quay. Hai phiên Chrome qua thoại, ghế chung, kết nối lại và đọc cả ba biển.
+
 ### Nhãn nhân vật sát mép màn hình và phòng ảnh
 
 Nhân vật ra khỏi khung hình hoặc bị cụm nút điều khiển che đầu sẽ ẩn nhãn. Nhãn NPC dịch ngang tối đa 24 px. Hai mặt bảng ảnh giữ khoảng trống khi xếp tên. Đổi ngôn ngữ cập nhật tiêu đề, ảnh mặc định và nút Thế giới 3D trong game công khai, giữ nguyên ảnh đã chia sẻ.

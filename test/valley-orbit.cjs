@@ -53,6 +53,14 @@ async function run() {
         await page.evaluate(()=>orbit(5.279621));
         await wait(300);
         await capture('bar');
+        const post=await page.evaluate(()=>{
+            const head=w.overheadUi.getEntry('lumina').headBone.getWorldPosition(w.camera.position.clone());
+            return [5.279621,5.429621].map(yaw=>{
+                orbit(yaw);
+                return w.collisionSystem.labelOccluded(w.camera.position,head);
+            });
+        });
+        assert.deepEqual(post,[true,false]);
         const result=await page.evaluate(()=>{
             const ui=w.overheadUi, v=w.camera.position.clone();
             const observed=new Set();

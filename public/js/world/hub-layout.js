@@ -23,9 +23,12 @@ export const HUB_RAILS = [
     { x: -6.08, z: -3.56, width: 0.16, depth: 2.64 },
     { x: -6.08, z: 2.56, width: 0.16, depth: 4.64 }
 ];
-export const HUB_PERGOLA = { left: -5.55, right: 3.25, front: -1.66, back: -4.67 };
+export const HUB_PERGOLA = {
+    left: -5.55, right: 3.25, front: -1.66, back: -4.67,
+    postWidth: .17, height: 2.95, roofY: 3.25, shojiZ: -1.55, bayWidth: 2.14
+};
 export const HUB_ENTRANCE_POSTS = [HUB_DECK.stairs.minZ, HUB_DECK.stairs.maxZ].map(z => ({
-    x: HUB_DECK.stairs.maxX + .18, z, top: HUB_DECK.surfaceY + 2.55, radius: .4
+    x: HUB_DECK.stairs.maxX + .18, z, top: HUB_DECK.surfaceY + 2.55, radius: .4, width: .13
 }));
 export const HUB_ENTRANCE_SIGN = {
     x: HUB_ENTRANCE_POSTS[0].x, z: (HUB_DECK.stairs.minZ + HUB_DECK.stairs.maxZ) / 2,

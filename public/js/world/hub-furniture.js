@@ -195,7 +195,7 @@ function buildDeck(group, terrain, m) {
     const entrance = HUB_ENTRANCE_POSTS[0].x - x;
     for (const post of HUB_ENTRANCE_POSTS) {
         const railZ = post.z - z, height = post.top - surfaceY;
-        box(group, m.walnut, [0.13, height, 0.13], [entrance, height / 2, railZ], 0.012, true);
+        box(group, m.walnut, [post.width, height, post.width], [entrance, height / 2, railZ], 0.012, true);
         box(group, m.frame, [0.22, 0.12, 0.22], [entrance, 0.06, railZ], 0.015);
     }
     const sign = HUB_ENTRANCE_SIGN;
@@ -217,11 +217,10 @@ function paperLantern(group, m, x, y, z, scale = 1) {
 }
 
 function buildPergola(group, m) {
-    const { left, right, back, front } = HUB_PERGOLA;
-    const top = 2.95;
+    const { left, right, back, front, postWidth, height: top, roofY, shojiZ, bayWidth } = HUB_PERGOLA;
     for (const x of [left, right]) {
         for (const z of [back, front]) {
-            box(group, m.walnut, [0.17, top, 0.17], [x, top / 2, z], 0.014, true);
+            box(group, m.walnut, [postWidth, top, postWidth], [x, top / 2, z], 0.014, true);
             box(group, m.frame, [0.21, 0.12, 0.21], [x, 0.06, z], 0.01);
         }
     }
@@ -233,15 +232,15 @@ function buildPergola(group, m) {
     }
 
     const roof = new THREE.Group();
-    roof.position.set((left + right)/2, 3.25, (back + front)/2);
+    roof.position.set((left + right)/2, roofY, (back + front)/2);
     group.add(roof);
     const shop = carpentry(roof, m.paper);
     buildMachiyaLoft(shop, m.paper, right-left, front - back, 0, 0x305565);
     // Shoji backing behind the displays, open at eye level along the terrace aisle.
     for (let bay = 0; bay < 4; bay++) {
-        const x = (bay - 1.5)*2.14;
-        shop.box(0x76462e, 2.15, 1.05, .09, x, -2.6, -1.55);
-        shop.box(m.paper, 2.08, 1.53, .04, x, -1.32, -1.55);
+        const x = (bay - 1.5)*bayWidth;
+        shop.box(0x76462e, 2.15, 1.05, .09, x, -2.6, shojiZ);
+        shop.box(m.paper, 2.08, 1.53, .04, x, -1.32, shojiZ);
         for (let i = -3; i <= 3; i++) shop.box(0x563622, .04, 1.68, .09, x+i*.348, -1.32, -1.53);
         for (let j = -2; j <= 2; j++) shop.box(0x563622, 2.16, .042, .095, x, -1.32+j*.385, -1.53);
     }
