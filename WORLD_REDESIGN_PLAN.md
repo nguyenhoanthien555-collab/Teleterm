@@ -2,6 +2,14 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Camera tại Hub và Maple
+
+Khi mái bàn làm việc, biển Sakura Hub hoặc tán phong chắn tầm nhìn, camera thử hạ góc và kiểm tra va chạm trước khi đổi vị trí. Ra khỏi vùng che, camera trở lại góc đã chọn. Giữ nguyên hướng điều khiển. Bỏ qua điều chỉnh này khi ngồi, câu cá, zoom gần từ 3 m trở xuống và ở Kumorin.
+
+Chạy `node test/valley-benchmark.cjs --routes` và thêm `--mobile` cho màn hình dọc giả lập. Mỗi cấu hình qua 72 lượt hai chiều, ngày và đêm, ba góc, 21.266 bước. Kiểm tra vị trí chiếu đầu và chân ở ba điểm từng bị che. Lượt PC ban ngày ở cuối đường về từ bến tàu có khoảng cách camera 5,45 m ở hai góc 0,31 và 0,75 rad, trước sửa 1,07 và 0,95 m. Đã xem 36 ảnh mỗi cấu hình. Tên người chơi khác đôi khi còn che biển hiệu.
+
+Ba lượt PC Max 1440 × 900, DPR 1,5 trên tuyến đo thông thường cho Hub 79,7–112,4 FPS, p95 13–15,1 ms, trung bình 330–353 lệnh vẽ và đỉnh 676.866 tam giác. Maple p95 9,3–10,3 ms, rừng 7,1–7,2 ms và bờ biển 7,1 ms. Số liệu có thể dao động theo tải nền và lịch NPC.
+
 ### Mưa và phản ứng của NPC
 
 NPC dùng thời tiết tại vị trí của mình và mưa chung của thung lũng. Ô theo tay khi chuyển buổi, đóng khi vào mái và khi cần tay cho hoạt động. Kiosk nằm ngoài trời. Mái Hub che dãy bàn làm việc. Mưa neon dùng các cột cố định trong vùng Hub ngoài mái. Mưa xiên kiểm tra cả hai đầu vệt.

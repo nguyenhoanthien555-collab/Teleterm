@@ -32,6 +32,32 @@ export const HUB_ENTRANCE_SIGN = {
     y: HUB_DECK.surfaceY + 2.29, width: 1.87, height: .39, depth: .105
 };
 
+// Clip the sight line to the pergola's footprint. The front beam, lanterns
+// and projecting roof edge need more headroom than a single centre ray.
+export function crossesHubRoof(focus, direction, distance) {
+    if (direction.y <= 0 || Math.abs(focus.x-HUB_DECK.x)>distance+6.1 ||
+        Math.abs(focus.z-HUB_DECK.z)>distance+5.4) return false;
+    const left = HUB_DECK.x + HUB_PERGOLA.left - .47;
+    const right = HUB_DECK.x + HUB_PERGOLA.right + .47;
+    const back = HUB_DECK.z + HUB_PERGOLA.back - .63;
+    const front = HUB_DECK.z + HUB_PERGOLA.front + .63;
+    let start = Math.max(0,(HUB_DECK.surfaceY+2.25-focus.y)/direction.y);
+    let end = distance;
+    if (Math.abs(direction.x)<1e-6) {
+        if (focus.x<left || focus.x>right) return false;
+    } else {
+        start = Math.max(start, ((direction.x>0 ? left : right)-focus.x)/direction.x);
+        end = Math.min(end, ((direction.x>0 ? right : left)-focus.x)/direction.x);
+    }
+    if (Math.abs(direction.z)<1e-6) {
+        if (focus.z<back || focus.z>front) return false;
+    } else {
+        start = Math.max(start, ((direction.z>0 ? back : front)-focus.z)/direction.z);
+        end = Math.min(end, ((direction.z>0 ? front : back)-focus.z)/direction.z);
+    }
+    return start <= end;
+}
+
 // Sweep the sight line to the crown as well as the camera's chest-height focus.
 // A centre ray alone can pass just under the board while it hides the head.
 export function hubEntranceClearance(focus, direction, clearance) {

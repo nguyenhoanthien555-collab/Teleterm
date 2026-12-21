@@ -52,6 +52,13 @@ async function travel({ points, hour, pitch }) {
                     if (distance < .32) {
                         if (++index === points.length) {
                             result.endpoint = distance;
+                            w.camera.updateMatrixWorld();
+                            result.endClearance = w.cameraClearance;
+                            result.bootY = player.clone().project(w.camera).y;
+                            const crown = player.clone();
+                            crown.y += 1.75;
+                            result.crownY = crown.project(w.camera).y;
+                            result.requestedPitch = w.targetCameraRotation.pitch;
                             return finish();
                         }
                         best = Infinity;
@@ -102,9 +109,12 @@ module.exports = async function verifyRoutes(page) {
                     const points = reverse ? trail.slice().reverse() : trail;
                     const stats = await page.evaluate(travel,{ points, hour, pitch });
                     const id = [route,hour,pitch,reverse?'return':'out'].join('-');
-                    const passed = !stats.stuck && stats.endpoint < .32 && stats.floorError < .05 &&
+                    const checkView = (route==='hub' && !reverse) || (reverse && (route==='maple' || route==='pier'));
+                    const framed = stats.endClearance > 2.8 && stats.bootY > -.94 && stats.crownY < .94 &&
+                        stats.requestedPitch === pitch;
+                    const passed = !stats.stuck && (!checkView || framed) && stats.endpoint < .32 && stats.floorError < .05 &&
                         stats.minClearance > .3 && stats.maxRise <= .24 && stats.airborne === 0;
-                    if (output && (pitch === .31 || !passed)) {
+                    if (output && (pitch === .31 || checkView || !passed)) {
                         await page.screenshot({ path: path.join(output, id+'.jpg'), quality: 82 });
                     }
                     results.push({ id, passed, ...stats });
@@ -121,4 +131,24 @@ module.exports = async function verifyRoutes(page) {
         maxRise: Math.max(...results.map(r => r.maxRise)), airborne: results.reduce((n,r) => n+r.airborne,0) }));
     assert.equal(results.length,72);
     assert.deepEqual(failures.map(r => r.id), []);
+    const recovery = await page.evaluate(()=>{
+        const w = window.openWorld3D;
+        w.teleportPlayer(17.8,-9.35);
+        w.targetCameraRotation.pitch = w.cameraRotation.pitch = .31;
+        w.targetCameraRotation.yaw = w.cameraRotation.yaw = Math.PI;
+        w.updateCamera(0);
+        const limited = w.cameraPitchLimit;
+        w.targetCameraRotation.yaw = w.cameraRotation.yaw = 0;
+        w.updateCamera(1/60);
+        const releasing = w.cameraPitchLimit;
+        for (let i=0;i<80;i++) w.updateCamera(1/60);
+        const restored = w.cameraPitchLimit;
+        w.targetCameraRotation.yaw = w.cameraRotation.yaw = Math.PI;
+        w.targetCameraDistance = w.cameraDistance = 2.6;
+        w.updateCamera(0);
+        return [limited,releasing,restored,w.cameraPitchLimit,w.targetCameraRotation.pitch];
+    });
+    assert.equal(recovery[0],.06);
+    assert.ok(recovery[1]>.06 && recovery[1]<.31);
+    assert.deepEqual(recovery.slice(2),[null,null,.31]);
 };

@@ -24,7 +24,7 @@ import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { WorldComposition } from './world/world-composition.js?v=46';
 import { CrowdRenderer } from './animation/crowd-renderer.js';
-import { HUB_DECK, HUB_PERGOLA, HUB_ENTRANCE_POSTS, hubEntranceClearance, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
+import { HUB_DECK, HUB_PERGOLA, HUB_ENTRANCE_POSTS, crossesHubRoof, hubEntranceClearance, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
 import { WorldCollisionSystem } from './world/world-collision-system.js?v=39';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
 import { OverheadUiSystem } from './ui/overhead-ui-system.js?v=36';
@@ -207,6 +207,9 @@ export class OpenWorld3D {
         this.cameraSweep = new THREE.Vector3();
         this.cameraLiftedSweep = new THREE.Vector3();
         this.cameraShoulderSweep = new THREE.Vector3();
+        this.cameraLowSweep = new THREE.Vector3();
+        this.cameraCrown = new THREE.Vector3();
+        this.cameraPitchLimit = null;
         this.cameraSightline = new THREE.Raycaster();
         this.cameraHits = [];
         this.playerEmote = null;
@@ -3517,11 +3520,44 @@ export class OpenWorld3D {
         const z = position.z + Math.cos(viewYaw) * orbit;
         const focus = this.cameraFocus.set(position.x, this.cameraFollowY + 1.22, position.z);
         const direction = this.cameraSweep.set(x, Math.max(y, this.getTerrainHeight(x, z) + 0.45), z).sub(focus);
-        const desiredDistance = direction.length();
+        let desiredDistance = direction.length();
         direction.divideScalar(desiredDistance);
         const extraObstacles = position.x > 20 && position.z < -17 && position.z > -52 ? this.mapleCameraObstacles
             : position.z < -43 ? this.pineCameraObstacles : null;
         let clearance = this.traceCameraClearance(focus, direction, desiredDistance, extraObstacles);
+        const pitch = this.cameraRotation.pitch;
+        const autoFrame = !this.kumorin?.active && !fishing && !this.isSitting &&
+            this.cameraDistance > 3 && pitch > .06;
+        if (!delta || !autoFrame) this.cameraPitchLimit = null;
+        if (autoFrame) {
+            const maple = extraObstacles === this.mapleCameraObstacles;
+            const gate = isOnHubDeck(position.x,position.z) && clearance < 2.8 &&
+                hubEntranceClearance(focus,direction,desiredDistance) < 2.8;
+            const overhead = gate || crossesHubRoof(focus,direction,desiredDistance) ||
+                (maple && (clearance < 2.8 || this.mapleCrownBlocked(focus,direction,clearance)));
+            // Lower only the view, leaving the movement heading and requested
+            // zoom intact. Ease back to the original pitch after clearing cover.
+            if (overhead || this.cameraPitchLimit !== null) {
+                const limit = Math.min(pitch,this.cameraPitchLimit ?? pitch);
+                const angle = !delta ? .06 :
+                    THREE.MathUtils.damp(limit,overhead ? .06 : pitch,overhead ? 14 : 6,delta);
+                const radius = Math.cos(angle)*this.cameraDistance;
+                const low = this.cameraLowSweep.set(Math.sin(viewYaw)*radius,
+                    Math.sin(angle)*this.cameraDistance+.43,Math.cos(viewYaw)*radius);
+                low.y = Math.max(low.y,this.getTerrainHeight(focus.x+low.x,focus.z+low.z)+.45-focus.y);
+                const length = low.length();
+                low.divideScalar(length);
+                const available = this.traceCameraClearance(focus,low,length,extraObstacles);
+                // Continue the blend even if an intermediate angle grazes a
+                // beam. The collision sweep still limits each frame's orbit.
+                this.cameraPitchLimit = overhead || angle < pitch-.002 ? angle : null;
+                if (available >= Math.min(2.8,clearance)) {
+                    direction.copy(low);
+                    clearance = available;
+                    desiredDistance = length;
+                }
+            }
+        }
         if (clearance < 1.05) {
             const lifted = this.cameraLiftedSweep.copy(direction);
             lifted.y += 1.12 - clearance;
@@ -3557,6 +3593,20 @@ export class OpenWorld3D {
         }
         this.camera.position.copy(focus).addScaledVector(direction, this.cameraClearance);
         this.camera.lookAt(focus);
+    }
+
+    mapleCrownBlocked(focus, direction, distance) {
+        const origin = this.cameraCrown.copy(focus);
+        origin.y += .86;
+        const sight = this.cameraLiftedSweep.copy(direction).multiplyScalar(distance);
+        sight.y -= .86;
+        const ray = this.cameraSightline;
+        ray.near = .08;
+        ray.far = sight.length();
+        ray.set(origin,sight.normalize());
+        this.cameraHits.length = 0;
+        ray.intersectObjects(this.mapleCameraObstacles,false,this.cameraHits);
+        return this.cameraHits.length > 0;
     }
 
     traceCameraClearance(focus, direction, desiredDistance, extraObstacles) {

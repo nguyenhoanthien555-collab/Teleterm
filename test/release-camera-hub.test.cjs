@@ -70,6 +70,17 @@ test('overlook gravel follows the hillside across the old invisible platform edg
     assert.equal(getOverlookFloor(terrain,36,-46),terrain.getTerrainHeight(36,-46));
 });
 
+test('Hub camera checks the beam only where its sight line crosses the roof footprint', async () => {
+    const {crossesHubRoof} = await import('../public/js/world/hub-layout.js');
+    const eye = {x:17.8,y:2.41,z:-9.35};
+    assert.ok(crossesHubRoof(eye,{x:0,y:.375,z:-.927},5.4));
+    assert.ok(!crossesHubRoof(eye,{x:0,y:.138,z:-.99},5.4));
+    assert.ok(!crossesHubRoof(eye,{x:0,y:.375,z:.927},5.4));
+    assert.ok(!crossesHubRoof(eye,{x:0,y:.375,z:-.927},2.5));
+    assert.ok(crossesHubRoof({x:15,y:2.41,z:-14},{x:.8,y:.6,z:0},5));
+    assert.ok(!crossesHubRoof({x:15,y:2.41,z:-14},{x:0,y:.6,z:-.8},5));
+});
+
 test('Sakura Hub entrance clears the crown and permits a low unobstructed view', async () => {
     const { HUB_DECK, HUB_ENTRANCE_SIGN, hubEntranceClearance } = await import('../public/js/world/hub-layout.js');
     const eye = {x:17.79, y:HUB_DECK.surfaceY+1.22, z:-12};
