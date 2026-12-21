@@ -7626,6 +7626,7 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 
 .nb-card-type-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     font-size: 11px;
@@ -7651,7 +7652,16 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 }
 
 .nb-card-giver {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: var(--claude-text-secondary);
+}
+
+.nb-card-category,
+.nb-card-status {
+    white-space: nowrap;
+    flex: none;
 }
 
 .nb-card-status {
@@ -7807,6 +7817,7 @@ body:has(.mmo-chat-container.chat-closed) .genshin-quest-tracker.collapsed {
 }
 
 .nb-active-tag {
+    display: inline-block;
     color: var(--claude-amber);
     background: rgba(212, 151, 70, 0.15);
 }

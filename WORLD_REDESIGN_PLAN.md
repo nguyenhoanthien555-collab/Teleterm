@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 21/12/2026
 
+### Bảng nhiệm vụ song ngữ và tải nhiều người
+
+Biển Hub có tiêu đề theo ngôn ngữ, biểu tượng quyển sách và con dấu. Đã bỏ số liệu online cố định và lời nhắc phím trên mặt biển. Đổi ngôn ngữ cập nhật cả biển làng, hộp nhiệm vụ và thông báo theo thời điểm đang hiện. Chạy `node test/valley-boards.cjs` bằng Edge, chạy thêm `--touch` và `--touch --small` bằng Chrome giả lập 430 × 884 và 320 × 568. Cả ba lượt mở được hai bảng bằng hai ngôn ngữ, thử bốn bộ lọc và đóng. Chưa kiểm trên điện thoại thật.
+
+Máy chủ thử riêng trên loopback với 60 người trong 180 giây nhận 116.148 bản tin trạng thái, p95 khoảng cách 99,2 ms. Có 12 lần kết nối lại theo kịch bản, không có ngắt bất ngờ. Nhận đủ 18 tin chung và 18 tin riêng. Kết quả này chưa đo đường truyền VPS.
+
 ### Bảng làng, bảng nhiệm vụ và Edge
 
 Hai bảng thông báo dùng góc mặt bảng trong cảnh để chừa chỗ khi xếp tên. Bảng làng giữ ma trận trước khi gộp hình học. Ba đích đến dùng chữ hai dòng. Hai phiên Chrome đã kiểm tra cả hai bảng ở khung 430 × 884. Không có nhãn đè lên phần chữ, tên tại máy vẫn hiện. Kiểm lại bằng ảnh đường về từ ruộng ở cả hai thời điểm.

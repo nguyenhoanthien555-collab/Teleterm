@@ -50,15 +50,24 @@ export class TimeOfDayQuestManager {
         heading.className = 'tod-quest-phase';
         const icon = window.TeleTermIcons?.render(label.icon, { size: 14 });
         if (icon) heading.insertAdjacentHTML('beforeend', icon);
-        heading.append(label[lang] || label.en);
-
+        const phaseName = document.createTextNode('');
+        heading.append(phaseName);
         const title = document.createElement('strong');
-        title.textContent = quest.title[lang] || quest.title.en;
         const details = document.createElement('p');
-        details.textContent = `${quest.description[lang] || quest.description.en} · +${quest.rewards.xp} XP`;
+        const translate = event => {
+            const language = event?.detail?.lang || lang;
+            phaseName.textContent = label[language] || label.en;
+            title.textContent = quest.title[language] || quest.title.en;
+            details.textContent = `${quest.description[language] || quest.description.en} · +${quest.rewards.xp} XP`;
+        };
+        translate();
+        window.addEventListener('teleterm-language-changed', translate);
         toast.append(heading, title, details);
         document.body.append(toast);
         this.toast = toast;
-        setTimeout(() => toast.remove(), 5000);
+        setTimeout(() => {
+            window.removeEventListener('teleterm-language-changed', translate);
+            toast.remove();
+        }, 5000);
     }
 }

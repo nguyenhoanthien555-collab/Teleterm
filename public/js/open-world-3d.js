@@ -1877,28 +1877,55 @@ export class OpenWorld3D {
         boardBack.position.set(0, 1.25, 0);
         boardGroup.add(boardBack);
 
-        // Glowing Holo notice canvas
+        // Keep the heading above passing avatars. Input hints belong to the HUD.
         const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 160;
+        canvas.width = 768;
+        canvas.height = 466;
         const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(0, 0, 256, 160);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(4, 4, 248, 152);
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('// BOUNTIES & QUESTS', 128, 42);
-        ctx.fillStyle = '#38bdf8';
-        ctx.font = '14px monospace';
-        ctx.fillText('[Press E to Inspect]', 128, 76);
-        ctx.fillStyle = '#34d399';
-        ctx.font = '13px monospace';
-        ctx.fillText('Active: 100% Online', 128, 114);
-
         const noticeTex = new THREE.CanvasTexture(canvas);
+        noticeTex.colorSpace = THREE.SRGBColorSpace;
+        noticeTex.anisotropy = 4;
+        const paint = () => {
+            ctx.fillStyle = '#203e38';
+            ctx.fillRect(0, 0, 768, 466);
+            ctx.strokeStyle = '#d2a565';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(14, 14, 740, 438);
+            ctx.fillStyle = '#fff1cd';
+            ctx.font = 'bold 108px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(this.questManager.getLang() === 'vi' ? 'Nhiệm vụ' : 'Quests', 384, 143, 650);
+            for (const side of [-1, 1]) {
+                ctx.save();
+                ctx.translate(384+side*164, 306);
+                ctx.rotate(side*.055);
+                ctx.fillStyle = '#112924';
+                ctx.fillRect(-143,-101,296,220);
+                ctx.fillStyle = side < 0 ? '#f5e6c8' : '#edd3a9';
+                ctx.fillRect(-148,-110,296,220);
+                ctx.fillStyle = '#aa3825';
+                ctx.beginPath();
+                ctx.arc(0,-91,13,0,Math.PI*2);
+                ctx.fill();
+                if (side < 0) {
+                    ctx.strokeStyle = '#304944';
+                    ctx.lineWidth = 13;
+                    ctx.lineJoin = 'round';
+                    ctx.stroke(new Path2D('M0 -28 Q-36 -50 -88 -42 V56 Q-36 48 0 70 Q36 48 88 56 V-42 Q36 -50 0 -28 V70'));
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(0,10,72,0,Math.PI*2);
+                    ctx.fill();
+                    ctx.fillStyle = '#ffcf6e';
+                    ctx.fill(new Path2D('M0 -45 L16 -8 54 10 16 27 0 65 -16 27 -54 10 -16 -8 Z'));
+                }
+                ctx.restore();
+            }
+            noticeTex.needsUpdate = true;
+        };
+        paint();
+        window.addEventListener('teleterm-language-changed', paint);
+        noticeTex.addEventListener('dispose', () => window.removeEventListener('teleterm-language-changed', paint));
         const noticeMat = new THREE.MeshBasicMaterial({ map: noticeTex });
         const noticeMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.82), noticeMat);
         noticeMesh.position.set(0, 1.25, 0.045);

@@ -127,15 +127,19 @@ export class NoticeBoardModal {
 
         const filters = isVi ? ['Tất cả', 'Cốt truyện', 'Treo thưởng', 'Đã hoàn thành'] : ['All', 'Story', 'Bounties', 'Completed'];
         this.filterBtns.forEach((btn, i) => { btn.textContent = filters[i]; });
-        this.modalEl.querySelector('#btn-done-notice-board').textContent = isVi ? 'Đóng' : 'Close';
+        const closeLabel = isVi ? 'Đóng' : 'Close';
+        const close = this.modalEl.querySelector('#btn-close-notice-board');
+        close.title = closeLabel;
+        close.setAttribute('aria-label', closeLabel);
+        this.modalEl.querySelector('#btn-done-notice-board').textContent = closeLabel;
         this.modalEl.querySelector('.nb-footer-hint').textContent = isVi
-            ? 'Mở bảng từ trình theo dõi nhiệm vụ hoặc nhấn E tại bảng tin.'
-            : 'Open the quest tracker or press E at the notice board.';
+            ? 'Mở lại từ bảng tin hoặc trình theo dõi nhiệm vụ.'
+            : 'Reopen from a notice board or the quest tracker.';
 
         // Update headers for i18n
         const titleEl = this.modalEl.querySelector('#nb-modal-title');
         const subtitleEl = this.modalEl.querySelector('#nb-modal-subtitle');
-        if (titleEl) titleEl.textContent = isVi ? 'Bảng Treo Thưởng & Nhiệm Vụ Developer' : 'Quests and bounties';
+        if (titleEl) titleEl.textContent = isVi ? 'Nhiệm vụ và treo thưởng' : 'Quests and bounties';
         if (subtitleEl) subtitleEl.textContent = isVi ? 'Hoàn thành nhiệm vụ nhận EXP, Danh hiệu, Nhạc Lo-Fi và Cử chỉ độc quyền' : 'Earn XP, titles, music and emotes as you explore.';
 
         // Filter quests
@@ -189,7 +193,8 @@ export class NoticeBoardModal {
 
             const title = q.title[lang] || q.title.en;
             const desc = q.description[lang] || q.description.en;
-            const giver = q.giverNpc || 'System';
+            const giver = q.giverNpc === 'NoticeBoard' ? (isVi ? 'Bảng tin' : 'Notice board')
+                : !q.giverNpc || q.giverNpc === 'System' ? (isVi ? 'Hệ thống' : 'System') : q.giverNpc;
 
             // Rewards markup
             const rew = q.rewards || {};

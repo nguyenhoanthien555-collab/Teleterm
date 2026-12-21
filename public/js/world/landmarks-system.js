@@ -367,38 +367,47 @@ export class LandmarksSystem {
         canvas.width = 768;
         canvas.height = 384;
         const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#304944';
-        ctx.fillRect(0, 0, 768, 384);
-        ctx.fillStyle = '#f7e4be';
-        ctx.font = 'bold 56px Georgia, serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('Sakura Village', 384, 68);
-        const destinations = [['SAKURA','TERRACE'], ['RIVER','& PIER'], ['BAMBOO','ONSEN']];
-        const colors = ['#e6d9ba', '#cddbdd', '#e0bda9'];
-        for (const [i, title] of destinations.entries()) {
-            const px = 30 + i * 244;
-            ctx.fillStyle = colors[i];
-            ctx.fillRect(px, 98, 218, 248);
-            ctx.fillStyle = '#a65543';
-            ctx.beginPath();
-            ctx.arc(px + 109, 110, 6, 0, 2 * Math.PI);
-            ctx.fill();
-            ctx.fillStyle = '#172e29';
-            ctx.font = 'bold 40px system-ui, sans-serif';
-            ctx.fillText(title[0], px + 109, 169, 196);
-            ctx.fillText(title[1], px + 109, 214, 196);
-            ctx.strokeStyle = '#6b8474';
-            ctx.lineWidth = 7;
-            ctx.beginPath();
-            ctx.moveTo(px + 37, 312);
-            ctx.quadraticCurveTo(px + 102, 324 - i * 45, px + 136, 252 + i * 19);
-            ctx.lineTo(px + 182, 247);
-            ctx.stroke();
-        }
         const map = new THREE.CanvasTexture(canvas);
         map.colorSpace = THREE.SRGBColorSpace;
         const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.89, 0.95), new THREE.MeshBasicMaterial({ map }));
         map.anisotropy = 4;
+        const paint = () => {
+            const vi = window.TeleTermI18n?.currentLang === 'vi';
+            ctx.fillStyle = '#304944';
+            ctx.fillRect(0, 0, 768, 384);
+            ctx.fillStyle = '#f7e4be';
+            ctx.font = 'bold 56px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(vi ? 'Làng Sakura' : 'Sakura Village', 384, 68);
+            const destinations = vi
+                ? [['SÂN','SAKURA'], ['SÔNG','BẾN TÀU'], ['ONSEN','RỪNG TRE']]
+                : [['SAKURA','TERRACE'], ['RIVER','& PIER'], ['BAMBOO','ONSEN']];
+            const colors = ['#e6d9ba', '#cddbdd', '#e0bda9'];
+            for (const [i, title] of destinations.entries()) {
+                const px = 30 + i * 244;
+                ctx.fillStyle = colors[i];
+                ctx.fillRect(px, 98, 218, 248);
+                ctx.fillStyle = '#a65543';
+                ctx.beginPath();
+                ctx.arc(px + 109, 110, 6, 0, 2 * Math.PI);
+                ctx.fill();
+                ctx.fillStyle = '#172e29';
+                ctx.font = 'bold 40px system-ui, sans-serif';
+                ctx.fillText(title[0], px + 109, 169, 196);
+                ctx.fillText(title[1], px + 109, 214, 196);
+                ctx.strokeStyle = '#6b8474';
+                ctx.lineWidth = 7;
+                ctx.beginPath();
+                ctx.moveTo(px + 37, 312);
+                ctx.quadraticCurveTo(px + 102, 324 - i * 45, px + 136, 252 + i * 19);
+                ctx.lineTo(px + 182, 247);
+                ctx.stroke();
+            }
+            map.needsUpdate = true;
+        };
+        paint();
+        window.addEventListener('teleterm-language-changed', paint);
+        map.addEventListener('dispose', () => window.removeEventListener('teleterm-language-changed', paint));
         poster.position.set(0, 1.35, 0.053);
         boardGroup.add(poster);
         // Batching removes the original mesh. Keep only the static panel transform.
