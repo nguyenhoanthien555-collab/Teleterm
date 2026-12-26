@@ -200,8 +200,18 @@ export class KumorinPortal {
             }
         }
         for (const obj of [w.player,w.playerContactShadow,pets?.localPet?.group,w.zenFishing?.group]) {
-            if (obj) w.scene.add(obj);
+            if (obj) {
+                if (obj === w.playerContactShadow) {
+                    obj.removeFromParent();
+                    obj.matrixAutoUpdate = true;
+                }
+                w.scene.add(obj);
+            }
         }
+        w.updatePlayerContactShadow?.(0);
+        if (entering) this.weather?.syncShadow?.(w, 0);
+        else w.worldComposition?.weather?.syncSunLight?.(w.player?.position, w.dayNightCycle?.sunDirection);
+        if (w.renderer?.shadowMap) w.renderer.shadowMap.needsUpdate = true;
     }
 
     update(delta) {

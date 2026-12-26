@@ -1207,17 +1207,31 @@ class MultiplayerClient {
 
         window.openWorld3D.scene.add(group);
 
-        // 6. Nameplate DOM element
+        // 6. Nameplate DOM element (Frameless Diegetic Anime Typography matching OverheadUiSystem)
+        const playerLevel = Number(playerData.level) || 1;
+        const motifSvg = window.openWorld3D?.overheadUi?.getRankMotifForLevel?.(playerLevel, 11)
+            || `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;filter:drop-shadow(0 1px 2px rgba(8,14,12,0.92));"><circle cx="8" cy="8" r="3.5" fill="#f6deb0" fill-opacity="0.95"/><circle cx="8" cy="8" r="6" stroke="#f6deb0" stroke-width="1.2" stroke-opacity="0.65"/></svg>`;
+        const rawTitle = String(playerData.title || 'Novice').trim();
+        const shortTitle = rawTitle.length > 22 && rawTitle.includes(' & ')
+            ? rawTitle.split(' & ')[0].trim()
+            : (rawTitle.length > 24 ? rawTitle.slice(0, 23).trimEnd() + '…' : rawTitle);
         const nameplate = document.createElement('div');
-        nameplate.className = 'remote-player-nameplate';
+        nameplate.className = 'remote-player-nameplate lod-near';
         nameplate.title = playerData.username;
+        nameplate.style.display = 'none';
         nameplate.innerHTML = `
-            <div class="nameplate-title">${escapeHtml(playerData.title || 'Script Novice')}</div>
+            <div class="nameplate-meta">
+                <span class="nameplate-rank-icon" aria-hidden="true">${motifSvg}</span>
+                <span class="nameplate-title">${escapeHtml(shortTitle)}</span>
+                <span class="nameplate-sep" aria-hidden="true">·</span>
+                <span class="nameplate-lvl">Lv.${playerLevel}</span>
+            </div>
             <div class="nameplate-main">
-                <span class="nameplate-lvl">Lv.${playerData.level || 1}</span>
+                <span class="nameplate-mid-icon" aria-hidden="true">${motifSvg}</span>
                 <span class="nameplate-name full-name">${escapeHtml(playerData.username)}</span>
                 <span class="nameplate-name short-name">${escapeHtml(PeerPlateLayout.shortName(playerData.username))}</span>
             </div>
+            <div class="nameplate-hairline" aria-hidden="true"></div>
         `;
         document.body.appendChild(nameplate);
 
@@ -1688,7 +1702,7 @@ class MultiplayerClient {
         if (!camera || !this.remotePlayers.size) return;
         const world = window.openWorld3D;
         const ui = world?.overheadUi;
-        if (ui?.nametagMode === 'off' || ui?.container?.style.display === 'none') {
+        if (ui?.nametagMode === 'off' || ui?.container?.style.display === 'none' || document.body.classList.contains('photo-studio-open')) {
             for (const rp of this.remotePlayers.values()) {
                 if (rp.nameplate && rp._plateDisplay !== 'none') {
                     rp.nameplate.style.display = 'none';
@@ -1717,12 +1731,14 @@ class MultiplayerClient {
 
         const { headPos, screenCoords, vecA } = getScratchpads();
         const crowded = this.remotePlayers.size >= 12;
+        const maxFadeDist = ui?.nametagMode === 'always' ? 34 : 30;
+        const maxFadeDistSq = maxFadeDist * maxFadeDist;
         for (const rp of this.remotePlayers.values()) {
             const plate = rp.nameplate;
             if (!plate) continue;
             const distanceSq = rp.group.position.distanceToSquared(camera.position);
             let box = null;
-            if (distanceSq <= 45*45 && (!ui?.headVisible || world.kumorin?.active ||
+            if (distanceSq <= maxFadeDistSq && (!ui?.headVisible || world.kumorin?.active ||
                 ui.headVisible(vecA.copy(rp.group.position).setY(rp.group.position.y +
                     (rp.seatAnchorId ? 1.10 : 1.70)), width, height))) {
                 headPos.copy(rp.group.position);
@@ -1743,6 +1759,20 @@ class MultiplayerClient {
                 }
                 continue;
             }
+            // 3-Tier Smooth Distance LOD (0-8.5m full, 8.5-22m single line, >22m smooth fade -> 0)
+            let nextOpacityNum = 1.0;
+            if (distanceSq > 22 * 22) {
+                const dist = Math.sqrt(distanceSq);
+                const fadeSpan = maxFadeDist - 22;
+                nextOpacityNum = Math.max(0, Math.min(1, 1 - (dist - 22) / fadeSpan));
+                if (nextOpacityNum <= 0.02) {
+                    if (rp._plateDisplay !== 'none') {
+                        plate.style.display = 'none';
+                        rp._plateDisplay = 'none';
+                    }
+                    continue;
+                }
+            }
             if (rp._plateDisplay !== 'flex') {
                 plate.style.display = 'flex';
                 rp._plateDisplay = 'flex';
@@ -1752,10 +1782,22 @@ class MultiplayerClient {
                 plate.classList.toggle('name-only', nextNameOnly);
                 rp._plateNameOnly = nextNameOnly;
             }
+            const nextLod = distanceSq <= 8.5 * 8.5 ? 'near' : (distanceSq <= 22 * 22 ? 'mid' : 'far');
+            if (rp._plateLod !== nextLod) {
+                plate.classList.toggle('lod-near', nextLod === 'near');
+                plate.classList.toggle('lod-mid', nextLod === 'mid');
+                plate.classList.toggle('lod-far', nextLod === 'far');
+                rp._plateLod = nextLod;
+            }
             const nextCompact = distanceSq > 22 * 22;
             if (rp._plateCompact !== nextCompact) {
                 plate.classList.toggle('compact', nextCompact);
                 rp._plateCompact = nextCompact;
+            }
+            const nextOpacity = nextOpacityNum.toFixed(2);
+            if (rp._plateOpacity !== nextOpacity) {
+                plate.style.opacity = nextOpacity;
+                rp._plateOpacity = nextOpacity;
             }
             const nextLeft = Math.round(box.x * 2) / 2;
             const nextTop = Math.round(box.y * 2) / 2;

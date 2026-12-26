@@ -98,6 +98,7 @@ export class DayNightCycleSystem {
             }
         };
         this.sunDirection = new THREE.Vector3();
+        this.updateSunDirection();
         this.interpolatedPhase = {
             skyTop: new THREE.Color(), skyHorizon: new THREE.Color(), sunColor: new THREE.Color(),
             ambientColor: new THREE.Color(), groundColor: new THREE.Color(), lightIntensity: 0, ambientIntensity: 0, glow: 0
@@ -148,6 +149,18 @@ export class DayNightCycleSystem {
         }
         // Keep the server estimate moving between packets, even during photo mode.
         if (this.targetServerTime != null) this.targetServerTime = (this.targetServerTime + elapsed) % 24;
+        this.updateSunDirection();
+    }
+
+    updateSunDirection(t = this.time) {
+        if (!this.sunDirection) return null;
+        const angle = ((t - 6.0) / 12.0) * Math.PI;
+        const sunX = Math.cos(angle) * 180.0;
+        const sunY = Math.sin(angle) * 180.0;
+        const sunZ = 50.0;
+        const len = Math.hypot(sunX, sunY, sunZ) || 1.0;
+        this.sunDirection.set(sunX / len, sunY / len, sunZ / len);
+        return this.sunDirection;
     }
 
     update(delta, currentWeatherType = 'none') {
@@ -194,9 +207,9 @@ export class DayNightCycleSystem {
         const targetWetness = isRaining ? 0.85 : 0.0;
         this.globalAtmosphereUniforms.uWetnessIntensity.value += (targetWetness - this.globalAtmosphereUniforms.uWetnessIntensity.value) * Math.min(1.0, delta * 1.5);
 
-        // 3. Shadow Handoff: Zero shadow intensity when light is near horizon (< 10 deg)
+        // 3. Shadow Handoff: Smooth fade only right at exact horizon crossing (caster elevation is clamped >= 24 deg)
         const elevation = Math.abs(sunY) / radius; // 0 at horizon, 1 at peak
-        const shadowFade = THREE.MathUtils.clamp((elevation - 0.08) / 0.15, 0.0, 1.0);
+        const shadowFade = THREE.MathUtils.clamp((elevation - 0.04) / 0.12, 0.0, 1.0);
 
         if (this.celestialLight) {
             // Position light either as Sun (day) or Moon (night) unless governed by authoritative player-tracking shadow caster
@@ -213,7 +226,7 @@ export class DayNightCycleSystem {
 
             // Apply smooth shadow fade near horizon to prevent long shadow artifacts
             if (this.celestialLight.shadow) {
-                this.celestialLight.shadow.intensity = shadowFade;
+                this.celestialLight.shadow.intensity = sunDir.y <= 0.04 ? shadowFade * 0.62 : shadowFade;
             }
         }
 

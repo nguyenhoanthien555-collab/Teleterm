@@ -16,19 +16,19 @@ import { HUB_ENTRANCE_SIGN } from '../world/hub-layout.js';
  */
 
 export const CLIENT_RANK_TIERS = [
-    { minLevel: 100, id: 'legendary_developer', key: 'rank_legendary_developer', name: 'Legendary Developer', motif: 'radiant_crown', badgeColor: '#da7756' },
-    { minLevel: 75,  id: 'distinguished_architect', key: 'rank_distinguished_architect', name: 'Distinguished Architect', motif: 'layered_prism', badgeColor: '#d49746' },
-    { minLevel: 60,  id: 'master_builder', key: 'rank_master_builder', name: 'Master Builder', motif: 'celestial_cube', badgeColor: '#c8a882' },
-    { minLevel: 50,  id: 'systems_architect', key: 'rank_systems_architect', name: 'Systems Architect', motif: 'multi_node', badgeColor: '#bfa98e' },
-    { minLevel: 40,  id: 'principal_engineer', key: 'rank_principal_engineer', name: 'Principal Engineer', motif: 'network_matrix', badgeColor: '#b08872' },
-    { minLevel: 35,  id: 'senior_architect', key: 'rank_senior_architect', name: 'Senior Architect', motif: 'layered_geometry', badgeColor: '#9c7a6e' },
-    { minLevel: 30,  id: 'architect', key: 'rank_architect', name: 'Architect', motif: 'structural_pyramid', badgeColor: '#da7756' },
-    { minLevel: 25,  id: 'specialist', key: 'rank_specialist', name: 'Specialist', motif: 'focused_crystal', badgeColor: '#d49746' },
-    { minLevel: 20,  id: 'engineer', key: 'rank_engineer', name: 'Engineer', motif: 'circuit_glyph', badgeColor: '#c8a882' },
-    { minLevel: 15,  id: 'developer', key: 'rank_developer', name: 'Developer', motif: 'structured_node', badgeColor: '#bfa98e' },
-    { minLevel: 10,  id: 'coder', key: 'rank_coder', name: 'Coder', motif: 'terminal_prompt', badgeColor: '#da7756' },
-    { minLevel: 5,   id: 'apprentice', key: 'rank_apprentice', name: 'Apprentice', motif: 'dual_chevron', badgeColor: '#b08872' },
-    { minLevel: 1,   id: 'novice', key: 'rank_novice', name: 'Novice', motif: 'seed_dot', badgeColor: '#a39e93' }
+    { minLevel: 100, id: 'legendary_developer', key: 'rank_legendary_developer', name: 'Legendary Dev', motif: 'radiant_crown', badgeColor: '#fde68a' },
+    { minLevel: 75,  id: 'distinguished_architect', key: 'rank_distinguished_architect', name: 'Grand Architect', motif: 'layered_prism', badgeColor: '#f9e0a6' },
+    { minLevel: 60,  id: 'master_builder', key: 'rank_master_builder', name: 'Master Builder', motif: 'celestial_cube', badgeColor: '#f6deb0' },
+    { minLevel: 50,  id: 'systems_architect', key: 'rank_systems_architect', name: 'Systems Architect', motif: 'multi_node', badgeColor: '#f5dfb8' },
+    { minLevel: 40,  id: 'principal_engineer', key: 'rank_principal_engineer', name: 'Principal Eng.', motif: 'network_matrix', badgeColor: '#f2dab1' },
+    { minLevel: 35,  id: 'senior_architect', key: 'rank_senior_architect', name: 'Senior Architect', motif: 'layered_geometry', badgeColor: '#f4ddb4' },
+    { minLevel: 30,  id: 'architect', key: 'rank_architect', name: 'Architect', motif: 'structural_pyramid', badgeColor: '#f6deb0' },
+    { minLevel: 25,  id: 'specialist', key: 'rank_specialist', name: 'Specialist', motif: 'focused_crystal', badgeColor: '#f7e1b5' },
+    { minLevel: 20,  id: 'engineer', key: 'rank_engineer', name: 'Engineer', motif: 'circuit_glyph', badgeColor: '#f0e2c4' },
+    { minLevel: 15,  id: 'developer', key: 'rank_developer', name: 'Developer', motif: 'structured_node', badgeColor: '#ede3cc' },
+    { minLevel: 10,  id: 'coder', key: 'rank_coder', name: 'Coder', motif: 'terminal_prompt', badgeColor: '#f6deb0' },
+    { minLevel: 5,   id: 'apprentice', key: 'rank_apprentice', name: 'Apprentice', motif: 'dual_chevron', badgeColor: '#ebe3d3' },
+    { minLevel: 1,   id: 'novice', key: 'rank_novice', name: 'Novice', motif: 'seed_dot', badgeColor: '#e6e0d2' }
 ];
 
 export function getRankTierForLevel(level) {
@@ -43,37 +43,113 @@ export function getRankTierForLevel(level) {
  * Returns clean, lightweight, vector SVG motif markup for a rank
  * Conforms to Master Spec v4 Section 86: Zero emojis, zero OS icons.
  */
-export function getRankMotifSvg(motif, color = '#38bdf8', size = 13) {
+export function getRankMotifSvg(motif, color = '#f6deb0', size = 11) {
+    const style = 'flex-shrink:0;filter:drop-shadow(0 1px 2px rgba(8,14,12,0.92));';
     switch (motif) {
         case 'seed_dot':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><circle cx="8" cy="8" r="3.5" fill="${color}" fill-opacity="0.95"/><circle cx="8" cy="8" r="6" stroke="${color}" stroke-width="1.2" stroke-opacity="0.6"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><circle cx="8" cy="8" r="3.5" fill="${color}" fill-opacity="0.95"/><circle cx="8" cy="8" r="6" stroke="${color}" stroke-width="1.2" stroke-opacity="0.65"/></svg>`;
         case 'dual_chevron':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><path d="M4 11.5L8 7.5L12 11.5" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 7.5L8 3.5L12 7.5" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><path d="M4 11.5L8 7.5L12 11.5" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 7.5L8 3.5L12 7.5" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
         case 'terminal_prompt':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><path d="M4 4L8 8L4 12" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 12H13" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><path d="M4 4L8 8L4 12" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 12H13" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
         case 'structured_node':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><circle cx="4.5" cy="8" r="2.2" fill="${color}"/><circle cx="11.5" cy="4.5" r="2" fill="${color}"/><circle cx="11.5" cy="11.5" r="2" fill="${color}"/><path d="M4.5 8H8.5L11.5 4.5M8.5 8L11.5 11.5" stroke="${color}" stroke-width="1.3"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><circle cx="4.5" cy="8" r="2.2" fill="${color}"/><circle cx="11.5" cy="4.5" r="2" fill="${color}"/><circle cx="11.5" cy="11.5" r="2" fill="${color}"/><path d="M4.5 8H8.5L11.5 4.5M8.5 8L11.5 11.5" stroke="${color}" stroke-width="1.3"/></svg>`;
         case 'circuit_glyph':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><rect x="5" y="5" width="6" height="6" transform="rotate(45 8 8)" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.25"/><circle cx="8" cy="8" r="1.5" fill="${color}"/><path d="M8 2V4M8 12V14M2 8H4M12 8H14" stroke="${color}" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><rect x="5" y="5" width="6" height="6" transform="rotate(45 8 8)" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.25"/><circle cx="8" cy="8" r="1.5" fill="${color}"/><path d="M8 2V4M8 12V14M2 8H4M12 8H14" stroke="${color}" stroke-width="1.3" stroke-linecap="round"/></svg>`;
         case 'focused_crystal':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><polygon points="8,1.5 13.5,8 8,14.5 2.5,8" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.25"/><line x1="8" y1="1.5" x2="8" y2="14.5" stroke="${color}" stroke-width="1.1"/><line x1="2.5" y1="8" x2="13.5" y2="8" stroke="${color}" stroke-width="1.1"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><polygon points="8,1.5 13.5,8 8,14.5 2.5,8" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.25"/><line x1="8" y1="1.5" x2="8" y2="14.5" stroke="${color}" stroke-width="1.1"/><line x1="2.5" y1="8" x2="13.5" y2="8" stroke="${color}" stroke-width="1.1"/></svg>`;
         case 'structural_pyramid':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><polygon points="8,2 14.5,13.5 1.5,13.5" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.2"/><line x1="4.8" y1="8" x2="11.2" y2="8" stroke="${color}" stroke-width="1.2"/><circle cx="8" cy="5.5" r="1.4" fill="${color}"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><polygon points="8,2 14.5,13.5 1.5,13.5" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.2"/><line x1="4.8" y1="8" x2="11.2" y2="8" stroke="${color}" stroke-width="1.2"/><circle cx="8" cy="5.5" r="1.4" fill="${color}"/></svg>`;
         case 'layered_geometry':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><rect x="3.5" y="3.5" width="9" height="9" stroke="${color}" stroke-width="1.2" fill="none"/><rect x="3.5" y="3.5" width="9" height="9" transform="rotate(45 8 8)" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.25"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><rect x="3.5" y="3.5" width="9" height="9" stroke="${color}" stroke-width="1.2" fill="none"/><rect x="3.5" y="3.5" width="9" height="9" transform="rotate(45 8 8)" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.25"/></svg>`;
         case 'network_matrix':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><circle cx="8" cy="3" r="1.8" fill="${color}"/><circle cx="3" cy="11.5" r="1.8" fill="${color}"/><circle cx="13" cy="11.5" r="1.8" fill="${color}"/><circle cx="8" cy="9" r="1.8" fill="${color}"/><path d="M8 3L8 9M3 11.5L8 9M13 11.5L8 9" stroke="${color}" stroke-width="1.3"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><circle cx="8" cy="3" r="1.8" fill="${color}"/><circle cx="3" cy="11.5" r="1.8" fill="${color}"/><circle cx="13" cy="11.5" r="1.8" fill="${color}"/><circle cx="8" cy="9" r="1.8" fill="${color}"/><path d="M8 3L8 9M3 11.5L8 9M13 11.5L8 9" stroke="${color}" stroke-width="1.3"/></svg>`;
         case 'multi_node':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><rect x="2" y="2" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.3"/><rect x="9.5" y="2" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.3"/><rect x="2" y="9.5" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.3"/><rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.8"/><path d="M6.5 4.25H9.5M4.25 6.5V9.5M9.5 11.75H6.5M11.75 6.5V9.5" stroke="${color}" stroke-width="1"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><rect x="2" y="2" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.3"/><rect x="9.5" y="2" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.3"/><rect x="2" y="9.5" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.3"/><rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" stroke="${color}" stroke-width="1.2" fill="${color}" fill-opacity="0.8"/><path d="M6.5 4.25H9.5M4.25 6.5V9.5M9.5 11.75H6.5M11.75 6.5V9.5" stroke="${color}" stroke-width="1"/></svg>`;
         case 'celestial_cube':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><path d="M8 2L13.5 5.2V10.8L8 14L2.5 10.8V5.2L8 2Z" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.18"/><path d="M8 2V14M8 8L13.5 5.2M8 8L2.5 5.2" stroke="${color}" stroke-width="1.2"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><path d="M8 2L13.5 5.2V10.8L8 14L2.5 10.8V5.2L8 2Z" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.18"/><path d="M8 2V14M8 8L13.5 5.2M8 8L2.5 5.2" stroke="${color}" stroke-width="1.2"/></svg>`;
         case 'layered_prism':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><polygon points="8,1.5 14,6 8,14.5 2,6" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.25"/><polygon points="8,1.5 11,6 8,11 5,6" stroke="${color}" stroke-width="1" fill="${color}" fill-opacity="0.5"/><line x1="2" y1="6" x2="14" y2="6" stroke="${color}" stroke-width="1.2"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><polygon points="8,1.5 14,6 8,14.5 2,6" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.25"/><polygon points="8,1.5 11,6 8,11 5,6" stroke="${color}" stroke-width="1" fill="${color}" fill-opacity="0.5"/><line x1="2" y1="6" x2="14" y2="6" stroke="${color}" stroke-width="1.2"/></svg>`;
         case 'radiant_crown':
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><path d="M2.5 12.5H13.5L14 5.5L10.5 8L8 3L5.5 8L2 5.5L2.5 12.5Z" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.3"/><circle cx="8" cy="9.5" r="1.5" fill="${color}"/><circle cx="8" cy="3" r="1.2" fill="${color}"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><path d="M2.5 12.5H13.5L14 5.5L10.5 8L8 3L5.5 8L2 5.5L2.5 12.5Z" stroke="${color}" stroke-width="1.3" fill="${color}" fill-opacity="0.3"/><circle cx="8" cy="9.5" r="1.5" fill="${color}"/><circle cx="8" cy="3" r="1.2" fill="${color}"/></svg>`;
         default:
-            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><circle cx="8" cy="8" r="4" fill="${color}"/></svg>`;
+            return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" style="${style}"><circle cx="8" cy="8" r="4" fill="${color}"/></svg>`;
     }
+}
+
+const COMPACT_ROLE_MAP = {
+    'AI Architect & Researcher': 'AI Architect',
+    'Spring Priestess & UI Designer': 'Spring Priestess',
+    'Tech Scholar & Systems Hacker': 'Systems Scholar',
+    'Mechanical & Graphics Engineer': 'Graphics Engineer',
+    'Artisan Barista & Coffee Master': 'Artisan Barista',
+    'Distinguished Architect': 'Grand Architect',
+    'Legendary Developer': 'Legendary Dev',
+    'Principal Engineer': 'Principal Eng.'
+};
+
+function condenseRoleTitle(rawTitle) {
+    if (!rawTitle) return '';
+    const trimmed = String(rawTitle).trim();
+    if (COMPACT_ROLE_MAP[trimmed]) return COMPACT_ROLE_MAP[trimmed];
+    if (trimmed.length > 22 && trimmed.includes(' & ')) {
+        const primary = trimmed.split(' & ')[0].trim();
+        if (primary.length >= 4) return primary;
+    }
+    return trimmed.length > 24 ? trimmed.slice(0, 23).trimEnd() + '…' : trimmed;
+}
+
+function formatActivityWhisper(rawText, lang) {
+    if (!rawText) return '';
+    let act = String(rawText).trim();
+    if (!act) return '';
+
+    const i18n = typeof window !== 'undefined' ? window.TeleTermI18n : null;
+    if (i18n) {
+        if (act.startsWith('act_')) {
+            act = i18n.t(act);
+        } else {
+            const lowerCore = act.replace(/^\*+|\*+$/g, '').replace(/\.{2,}$/, '').trim().toLowerCase();
+            if (lowerCore === 'vibing') act = i18n.t('act_vibing');
+            else if (lowerCore === 'coding') act = i18n.t('act_coding');
+            else if (lowerCore === 'thinking') act = i18n.t('act_thinking');
+            else if (lowerCore === 'reading docs') act = i18n.t('act_reading');
+            else if (lowerCore === 'debugging' || lowerCore === 'debugging bug') act = i18n.t('act_debugging');
+            else if (lowerCore === 'walking') act = i18n.t('act_walking');
+            else if (lowerCore === 'drinking green tea') act = i18n.t('act_drinking');
+            else if (lowerCore === 'enjoying scenic vista') act = i18n.t('act_enjoying_view');
+        }
+    }
+
+    // Strip decorative markdown asterisks & noisy ellipsis tails
+    act = act.replace(/^\*+|\*+$/g, '').replace(/\s+/g, ' ').trim();
+    if (!act) return '';
+
+    if (lang === 'vi') {
+        const lower = act.toLowerCase();
+        if (lower.includes('prompting llm')) act = 'Đang trao đổi với AI';
+        else if (lower.includes('analyzing neural')) act = 'Phân tích mô hình AI';
+        else if (lower.includes('coffee lounge')) act = 'Đến quầy cà phê';
+        else if (lower.includes('sipping espresso') || lower.includes('espresso')) act = 'Nhâm nhi espresso';
+        else if (lower.includes('river vista') || lower.includes('river valley')) act = 'Ngắm thung lũng sông';
+        else if (lower.includes('dev hub')) act = 'Quay về Dev Hub';
+        else if (lower.includes('bamboo tea')) act = 'Thiền tại trà thất tre';
+        else if (lower.includes('design tokens')) act = 'Xem hệ thống thiết kế';
+        else if (lower.includes('cherry grove') || lower.includes('cherry blossoms')) act = 'Dạo dưới tán anh đào';
+        else if (lower.includes('maple')) act = 'Dạo rừng phong đỏ';
+        else if (lower.includes('coding')) act = 'Đang lập trình';
+        else if (lower.includes('thinking')) act = 'Đang suy ngẫm';
+        else if (lower.includes('walking')) act = 'Đang đi dạo';
+        else if (lower.includes('reading')) act = 'Đang đọc tài liệu';
+        else if (lower.includes('debugging')) act = 'Đang gỡ lỗi';
+        else if (lower.includes('vibing')) act = 'Thư giãn';
+    }
+
+    // Clean sentence-case capitalization for raw lowercase ASCII strings
+    if (/^[a-z]/.test(act)) {
+        act = act.charAt(0).toUpperCase() + act.slice(1);
+    }
+    return act.replace(/\.{3}$/, '').trim();
 }
 
 // Undo the CSS quarter turn before comparing screen-space HUD and world labels.
@@ -130,11 +206,19 @@ export class OverheadUiSystem {
         }
     }
 
+    getRankMotifForLevel(level, size = 11) {
+        const tier = getRankTierForLevel(level);
+        return getRankMotifSvg(tier.motif, tier.badgeColor, size);
+    }
+
     setNametagMode(mode) {
         this.nametagMode = mode || 'focus';
         if (this.nametagMode === 'off') {
             for (const [, entry] of this.entries.entries()) {
-                if (entry.badgeEl) entry.badgeEl.style.display = 'none';
+                if (entry.badgeEl) {
+                    entry.badgeEl.style.display = 'none';
+                    entry._display = 'none';
+                }
             }
         }
     }
@@ -167,99 +251,8 @@ export class OverheadUiSystem {
 
         const badgeEl = document.createElement('div');
         badgeEl.id = `overhead-badge-${id}`;
-        badgeEl.className = 'anime-overhead-badge';
-        badgeEl.style.cssText = `
-            position: absolute;
-            top: 0;
-            left: 0;
-            transform: translate(-50%, -100%);
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: 4px 10px;
-            border-radius: 6px;
-            box-sizing: border-box;
-            max-width: 175px;
-            overflow: hidden;
-            background: rgba(20, 19, 17, 0.92);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
-            color: #edeae3;
-            font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
-            text-align: center;
-            white-space: nowrap;
-            user-select: none;
-            pointer-events: none;
-            transition: opacity 0.2s ease, transform 0.05s ease-out;
-            will-change: transform, left, top;
-            gap: 1px;
-        `;
-
-        // Line 1: RANK (SVG Motif + Localized Rank Title)
-        const rankEl = document.createElement('div');
-        rankEl.className = 'badge-rank-row';
-        rankEl.style.cssText = `
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 3px;
-            font-size: 8.5px;
-            font-weight: 800;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            color: ${tier.badgeColor};
-            line-height: 1.1;
-            max-width: 165px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        `;
-
-        // Line 2: NAME
-        const nameEl = document.createElement('div');
-        nameEl.className = 'badge-name-row';
-        nameEl.style.cssText = `
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            max-width: 155px;
-            overflow: hidden;
-            white-space: nowrap;
-            text-overflow: ellipsis;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.02em;
-            color: #ffffff;
-            line-height: 1.15;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-        `;
-
-        // Line 3: LEVEL
-        const levelEl = document.createElement('div');
-        levelEl.className = 'badge-level-row';
-        levelEl.style.cssText = `
-            font-size: 9px;
-            font-weight: 600;
-            font-family: 'JetBrains Mono', monospace;
-            color: #94a3b8;
-            line-height: 1.05;
-        `;
-
-        // Line 4: ACTIVITY
-        const activityEl = document.createElement('div');
-        activityEl.className = 'badge-activity-row';
-        activityEl.style.cssText = `
-            font-size: 9px;
-            font-family: 'JetBrains Mono', monospace;
-            font-style: italic;
-            color: ${config.statusColor || '#da7756'};
-            line-height: 1.05;
-            max-width: 165px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        `;
+        badgeEl.className = 'anime-overhead-badge lod-near';
+        badgeEl.style.display = 'none';
 
         // Overhead Quest Marker: '!' (available) or '?' (claimable)
         const questMarkerEl = document.createElement('div');
@@ -274,7 +267,7 @@ export class OverheadUiSystem {
             border-radius: 4px;
             transform: rotate(45deg);
             box-shadow: 0 0 10px rgba(251, 191, 36, 0.7);
-            font-weight: 900;
+            font-weight: 700;
             font-size: 10px;
             transition: all 0.25s ease;
         `;
@@ -282,15 +275,68 @@ export class OverheadUiSystem {
         questMarkerSymbol.style.cssText = `
             transform: rotate(-45deg);
             display: inline-block;
-            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-family: var(--font-sans);
             line-height: 1;
         `;
         questMarkerEl.appendChild(questMarkerSymbol);
 
+        // Line 1: Subtle Diegetic Meta Row — [11px SVG] Rank Title · Lv.XX
+        const rankEl = document.createElement('div');
+        rankEl.className = 'badge-rank-row';
+
+        const rankIconEl = document.createElement('span');
+        rankIconEl.className = 'badge-rank-icon';
+
+        const rankTitleEl = document.createElement('span');
+        rankTitleEl.className = 'badge-rank-title';
+
+        const metaSepEl = document.createElement('span');
+        metaSepEl.className = 'badge-meta-sep';
+        metaSepEl.textContent = '·';
+        metaSepEl.setAttribute('aria-hidden', 'true');
+
+        // Level inline within top meta row (preserves .badge-level-row selector for QA)
+        const levelEl = document.createElement('span');
+        levelEl.className = 'badge-level-row';
+
+        rankEl.appendChild(rankIconEl);
+        rankEl.appendChild(rankTitleEl);
+        rankEl.appendChild(metaSepEl);
+        rankEl.appendChild(levelEl);
+
+        // Line 2: Primary Floating Name Row — ([11px SVG] in mid LOD) + Voice Indicator + Name
+        const nameEl = document.createElement('div');
+        nameEl.className = 'badge-name-row';
+
+        const midIconEl = document.createElement('span');
+        midIconEl.className = 'badge-mid-icon';
+        midIconEl.style.display = 'none';
+
+        const voiceIndicatorEl = document.createElement('span');
+        voiceIndicatorEl.className = 'overhead-voice-indicator';
+        voiceIndicatorEl.style.display = 'none';
+        voiceIndicatorEl.innerHTML = `<svg class="voice-wave-svg" width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M3 6V10M8 3V13M13 6V10" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+
+        const nameTextEl = document.createElement('span');
+        nameTextEl.className = 'badge-name-text';
+
+        nameEl.appendChild(midIconEl);
+        nameEl.appendChild(voiceIndicatorEl);
+        nameEl.appendChild(nameTextEl);
+
+        // Subtle Focus Hairline (visible only when near/focused < 8.5m)
+        const hairlineEl = document.createElement('div');
+        hairlineEl.className = 'badge-focus-hairline';
+        hairlineEl.setAttribute('aria-hidden', 'true');
+
+        // Airy Activity Whisper Pill (visible only < 7.5m and non-empty)
+        const activityEl = document.createElement('div');
+        activityEl.className = 'badge-activity-row';
+
         badgeEl.appendChild(questMarkerEl);
         badgeEl.appendChild(rankEl);
         badgeEl.appendChild(nameEl);
-        badgeEl.appendChild(levelEl);
+        badgeEl.appendChild(hairlineEl);
         badgeEl.appendChild(activityEl);
         this.container.appendChild(badgeEl);
 
@@ -301,10 +347,10 @@ export class OverheadUiSystem {
             tier: tier,
             roleTitle: config.roleTitle || null,
             roleTitleVi: config.roleTitleVi || null,
-            statusText: config.statusText || '*vibing*',
-            statusColor: config.statusColor || '#38bdf8',
+            statusText: config.statusText || '',
+            statusColor: config.statusColor || '#f6deb0',
             borderColor: config.borderColor || tier.badgeColor,
-            glowColor: config.glowColor || 'rgba(56, 189, 248, 0.3)',
+            glowColor: config.glowColor || 'rgba(246, 222, 176, 0.25)',
             rootObj: config.rootObj || null,
             headBone: config.headBone || null,
             heightOffset: config.heightOffset !== undefined ? config.heightOffset : 1.95,
@@ -312,14 +358,29 @@ export class OverheadUiSystem {
             questMarkerEl,
             questMarkerSymbol,
             rankEl,
-            nameEl,
+            rankIconEl,
+            rankTitleEl,
             levelEl,
+            nameEl,
+            midIconEl,
+            voiceIndicatorEl,
+            nameTextEl,
+            hairlineEl,
             activityEl,
-            titleEl: nameEl,    // Backwards compatibility for external callers
+            titleEl: nameEl,      // Backwards compatibility for external callers
             statusEl: activityEl, // Backwards compatibility for external callers
+            hasActivity: false,
             minDist: config.minDist || 1.5,
             maxDist: config.maxDist || 45.0,
-            isVisible: true
+            isVisible: true,
+            _display: 'none',
+            _lodTier: null,
+            _showActivity: null,
+            _left: null,
+            _top: null,
+            _transform: null,
+            _opacity: null,
+            _zIndex: null
         };
 
         if (typeof ResizeObserver !== 'undefined') {
@@ -338,61 +399,42 @@ export class OverheadUiSystem {
 
     renderBadgeContent(entry) {
         if (!entry) return;
-        const lang = (window.TeleTermI18n && window.TeleTermI18n.currentLang) || 'en';
+        const i18n = typeof window !== 'undefined' ? window.TeleTermI18n : null;
+        const lang = i18n?.currentLang || 'en';
         const tier = getRankTierForLevel(entry.level);
         entry.tier = tier;
 
-        // Line 1: RANK (Motif SVG + Localized Rank Title or Custom Role Title)
-        const rankTitle = (window.TeleTermI18n ? window.TeleTermI18n.t(tier.key) : null) || tier.name;
-        let roleDisplay = (lang === 'vi' && entry.roleTitleVi)
-            ? entry.roleTitleVi
-            : (entry.roleTitle || rankTitle);
-        // Role string compression: enforce <= 18 chars presentation budget per Argon spec
-        if (roleDisplay && roleDisplay.length > 18) {
-            roleDisplay = roleDisplay.slice(0, 17) + '…';
-        }
-        const iconSvg = getRankMotifSvg(tier.motif, tier.badgeColor, 10);
-        entry.rankEl.innerHTML = `${iconSvg}<span>${roleDisplay}</span>`;
+        // Line 1: Subtle Meta Row — [11px SVG] Concise Rank/Role Title · Lv.XX
+        const rankTitle = (i18n ? i18n.t(tier.key) : null) || tier.name;
+        const roleKey = entry.id ? `role_${entry.id}` : null;
+        const localizedNpcRole = (roleKey && i18n && i18n.t(roleKey) !== roleKey) ? i18n.t(roleKey) : null;
+
+        let roleDisplay = localizedNpcRole
+            || ((lang === 'vi' && entry.roleTitleVi) ? entry.roleTitleVi : (entry.roleTitle || rankTitle));
+        roleDisplay = condenseRoleTitle(roleDisplay);
+
+        const iconSvg = getRankMotifSvg(tier.motif, tier.badgeColor, 11);
+        entry.rankIconEl.innerHTML = iconSvg;
+        entry.midIconEl.innerHTML = iconSvg;
+        entry.rankTitleEl.textContent = roleDisplay;
         entry.rankEl.style.color = tier.badgeColor;
 
-        // Line 2: NAME
-        const isSpeaking = Boolean(entry.isSpeaking);
-        const waveSvg = `<span class="overhead-voice-indicator" style="display:${isSpeaking ? 'inline-flex' : 'none'}; flex-shrink:0; vertical-align: middle; margin-right: 4px;"><svg class="voice-wave-svg" width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M3 6V10M8 3V13M13 6V10" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/></svg></span>`;
-        const safeName = String(entry.name ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-        entry.nameEl.innerHTML = `${waveSvg}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${safeName}</span>`;
-
-        // Line 3: LEVEL
-        const levelPrefix = lang === 'vi' ? 'Cấp ' : 'Lv. ';
+        // Inline Level (e.g. Lv.32 / Cấp 32)
+        const levelPrefix = lang === 'vi' ? 'Cấp ' : 'Lv.';
         entry.levelEl.textContent = `${levelPrefix}${entry.level}`;
 
-        // Line 4: ACTIVITY (Localize common activities or display custom string)
-        let act = entry.statusText || '*vibing*';
-        if (window.TeleTermI18n) {
-            if (act.startsWith('act_')) {
-                act = window.TeleTermI18n.t(act);
-            } else if (act === '*vibing*') {
-                act = window.TeleTermI18n.t('act_vibing');
-            } else if (act === '*coding*') {
-                act = window.TeleTermI18n.t('act_coding');
-            } else if (act === '*thinking*') {
-                act = window.TeleTermI18n.t('act_thinking');
-            } else if (act.startsWith('*') && act.endsWith('*')) {
-                // If Vietnamese mode, translate standard activities
-                if (lang === 'vi') {
-                    if (act.includes('coding')) act = '*đang lập trình...*';
-                    else if (act.includes('thinking')) act = '*đang suy ngẫm...*';
-                    else if (act.includes('walking')) act = '*đang đi dạo...*';
-                    else if (act.includes('reading')) act = '*đang đọc tài liệu...*';
-                    else if (act.includes('debugging')) act = '*đang gỡ lỗi...*';
-                    else if (act.includes('vibing')) act = '*thư giãn...*';
-                }
-            }
-        }
-        entry.activityEl.textContent = act;
+        // Line 2: Primary Name
+        entry.voiceIndicatorEl.style.display = entry.isSpeaking ? 'inline-flex' : 'none';
+        entry.nameTextEl.textContent = String(entry.name ?? '');
 
-        // Update styling
-        entry.badgeEl.style.borderColor = tier.badgeColor;
-        entry.badgeEl.style.boxShadow = `0 4px 16px rgba(0, 0, 0, 0.45), 0 0 12px ${tier.badgeColor}40`;
+        // Optional Close-Up Whisper: Airy Activity Pill (no asterisks, no monospace, no dark purple)
+        const formattedActivity = formatActivityWhisper(entry.statusText, lang);
+        entry.hasActivity = formattedActivity.length > 0;
+        entry.activityEl.textContent = formattedActivity;
+        if (!entry.hasActivity) {
+            entry.activityEl.style.display = 'none';
+            entry._showActivity = false;
+        }
     }
 
     updateBadgeContent(id, text, options = {}) {
@@ -409,8 +451,8 @@ export class OverheadUiSystem {
             entry.level = Number(options.level) || 1;
         }
         if (options.statusColor) {
+            // Preserve field for callers without overriding the clean frosted whisper legibility
             entry.statusColor = options.statusColor;
-            entry.activityEl.style.color = options.statusColor;
         }
         if (options.borderColor) {
             entry.borderColor = options.borderColor;
@@ -566,6 +608,7 @@ export class OverheadUiSystem {
 
         const isModalActive = document.body.classList.contains('mode-focus') ||
             !document.body.classList.contains('mode-explore') ||
+            document.body.classList.contains('photo-studio-open') ||
             (document.getElementById('deck-terminal-screen') && getComputedStyle(document.getElementById('deck-terminal-screen')).visibility === 'visible' && getComputedStyle(document.getElementById('deck-terminal-screen')).opacity !== '0' && !document.body.classList.contains('terminal-hidden')) ||
             document.querySelector('.anime-dialogue-overlay:not(.hidden)') ||
             document.querySelector('#modal-customizer:not(.hidden)');
@@ -579,10 +622,20 @@ export class OverheadUiSystem {
 
         if (this.nametagMode === 'off') {
             for (const [, entry] of this.entries.entries()) {
-                if (entry.badgeEl) entry.badgeEl.style.display = 'none';
+                if (entry.badgeEl && entry._display !== 'none') {
+                    entry.badgeEl.style.display = 'none';
+                    entry._display = 'none';
+                }
             }
             return;
         }
+
+        const hideEntry = (entry) => {
+            if (entry._display !== 'none') {
+                entry.badgeEl.style.display = 'none';
+                entry._display = 'none';
+            }
+        };
 
         const mmoChatEl = document.getElementById('mmo-chat-container');
         const isMmoChatOpen = mmoChatEl && !mmoChatEl.classList.contains('chat-closed') && getComputedStyle(mmoChatEl).display !== 'none';
@@ -604,7 +657,7 @@ export class OverheadUiSystem {
             if (!entry.headBone) this.tempVec.y += entry.heightOffset - .35;
             // An elevated label can remain on screen after its owner has left the frame.
             if (id !== 'player' && !this.headVisible(this.tempVec, w, h)) {
-                entry.badgeEl.style.display = 'none';
+                hideEntry(entry);
                 continue;
             }
             this.tempVec.y += .35;
@@ -612,7 +665,7 @@ export class OverheadUiSystem {
             const dist = this.camera.position.distanceTo(this.tempVec);
 
             if (dist > entry.maxDist) {
-                entry.badgeEl.style.display = 'none';
+                hideEntry(entry);
                 continue;
             }
 
@@ -621,43 +674,39 @@ export class OverheadUiSystem {
             const dot = this.camDir.dot(this.toDir);
 
             if (dot <= 0.05) {
-                entry.badgeEl.style.display = 'none';
+                hideEntry(entry);
                 continue;
             }
 
             this.projected.copy(this.tempVec).project(this.camera);
 
             if (this.projected.z > 1.0 || this.projected.z < -1.0 || Math.abs(this.projected.x) > 1.05 || Math.abs(this.projected.y) > 1.1) {
-                entry.badgeEl.style.display = 'none';
+                hideEntry(entry);
                 continue;
             }
 
             if (id !== 'player' && window.openWorld3D?.collisionSystem?.labelOccluded?.(this.camera.position, this.tempVec)) {
-                entry.badgeEl.style.display = 'none';
+                hideEntry(entry);
                 continue;
             }
             let focusAlpha = 1.0;
             if (this.nametagMode === 'focus') {
                 const isPlayerSelf = (id === 'player');
-                const isCloseProximity = dist < 6.0;
+                const isCloseProximity = dist < 6.5;
                 const isFacingTarget = dot > 0.65;
 
                 if (!isFacingTarget && !isCloseProximity && !isPlayerSelf) {
-                    entry.badgeEl.style.display = 'none';
+                    hideEntry(entry);
                     continue;
                 }
 
                 const coneFactor = isFacingTarget ? THREE.MathUtils.clamp((dot - 0.65) / 0.18, 0.0, 1.0) : 0.0;
-                const proxFactor = isCloseProximity ? THREE.MathUtils.clamp((6.0 - dist) / 2.5, 0.0, 1.0) : 0.0;
+                const proxFactor = isCloseProximity ? THREE.MathUtils.clamp((6.5 - dist) / 2.5, 0.0, 1.0) : 0.0;
                 focusAlpha = Math.max(coneFactor, proxFactor);
-                if (isPlayerSelf) focusAlpha = Math.max(focusAlpha, 0.85);
-
-                if (dist > 22.0) {
-                    focusAlpha *= THREE.MathUtils.clamp(1.0 - (dist - 22.0) / 8.0, 0.0, 1.0);
-                }
+                if (isPlayerSelf) focusAlpha = Math.max(focusAlpha, 0.92);
 
                 if (focusAlpha <= 0.03) {
-                    entry.badgeEl.style.display = 'none';
+                    hideEntry(entry);
                     continue;
                 }
             }
@@ -669,47 +718,52 @@ export class OverheadUiSystem {
             let screenY = Math.max(minY, Math.min(maxY, rawScreenY));
 
             if (chatRect && screenX >= chatRect.left - 10 && screenX <= chatRect.right + 25 && screenY >= chatRect.top - 10 && screenY <= chatRect.bottom + 25) {
-                entry.badgeEl.style.display = 'none';
+                hideEntry(entry);
                 continue;
             }
 
-            // Argon 3-Tier Semantic Distance LOD State Machine:
-            // Tier 1 (Proximity < 8.0m): Full compact badge [RANK], [NAME], [LEVEL], [ACTIVITY]
-            // Tier 2 (Mid-distance 8.0m - 18.0m): Compact badge [NAME] + [LEVEL] only (hide role & activity)
-            // Tier 3 (Far distance >= 18.0m): Fade out completely / hide
-            if (dist > 18.0) {
-                entry.badgeEl.style.display = 'none';
+            // 3-Tier Smooth Distance LOD:
+            // Tier 1 (0 - 8.5m): Full 2 lines (Rank · Lv + Name) + hairline + optional activity whisper (< 7.5m)
+            // Tier 2 (8.5 - 22m): Single ultra-clean line ([11px SVG] Name)
+            // Tier 3 (> 22m): Smooth opacity fade -> 0 while respecting nametagMode
+            let opacity = focusAlpha;
+            if (dist > 22.0) {
+                const fadeSpan = this.nametagMode === 'always' ? 12.0 : 8.0;
+                opacity *= THREE.MathUtils.clamp(1.0 - (dist - 22.0) / fadeSpan, 0.0, 1.0);
+            }
+            if (opacity <= 0.02) {
+                hideEntry(entry);
                 continue;
-            } else if (dist > 8.0) {
-                entry.activityEl.style.display = 'none';
-                entry.rankEl.style.display = 'none';
-                entry.levelEl.style.display = 'block';
-                entry.nameEl.style.display = 'block';
-            } else {
-                entry.activityEl.style.display = 'block';
-                entry.rankEl.style.display = 'flex';
-                entry.levelEl.style.display = 'block';
-                entry.nameEl.style.display = 'block';
             }
 
-            // Inverse-distance scale formulation per Argon: s(d) = clamp(d_ref / d, 0.48, 0.72)
-            const scale = THREE.MathUtils.clamp(6.5 / Math.max(3.2, dist), 0.48, 0.72);
+            const nextLod = dist <= 8.5 ? 'near' : (dist <= 22.0 ? 'mid' : 'far');
+            if (entry._lodTier !== nextLod) {
+                entry._lodTier = nextLod;
+                const isNear = nextLod === 'near';
+                entry.badgeEl.classList.toggle('lod-near', isNear);
+                entry.badgeEl.classList.toggle('lod-mid', nextLod === 'mid');
+                entry.badgeEl.classList.toggle('lod-far', nextLod === 'far');
+                entry.rankEl.style.display = isNear ? 'flex' : 'none';
+                entry.hairlineEl.style.display = isNear ? 'block' : 'none';
+                entry.midIconEl.style.display = isNear ? 'none' : 'inline-flex';
+                entry.nameEl.style.display = 'flex';
+            }
+
+            const showActivity = dist < 7.5 && entry.hasActivity;
+            if (entry._showActivity !== showActivity) {
+                entry._showActivity = showActivity;
+                entry.activityEl.style.display = showActivity ? 'inline-flex' : 'none';
+            }
+
+            // Gentle perspective scale keeping typography crisp (1.0 at close range -> 0.76 at 22m+)
+            const scale = THREE.MathUtils.clamp(1.0 - Math.max(0, dist - 5.0) * 0.014, 0.76, 1.0);
             if (id !== 'player') {
                 const inset = (entry.badgeWidth || 120)*scale/2 + 4;
                 screenX = Math.max(inset, Math.min(w-inset, rawScreenX));
                 if (Math.abs(screenX-rawScreenX)>24 || rawScreenY < 0 || rawScreenY > h) {
-                    entry.badgeEl.style.display = 'none';
+                    hideEntry(entry);
                     continue;
                 }
-            }
-
-            let opacity = focusAlpha;
-            if (dist > 14.0) {
-                opacity *= THREE.MathUtils.clamp(1.0 - (dist - 14.0) / 4.0, 0.0, 1.0);
-            }
-            if (opacity <= 0.02) {
-                entry.badgeEl.style.display = 'none';
-                continue;
             }
 
             candidates.push({ entry, screenX, screenY, rawScreenY: screenY, scale, opacity, dist });
@@ -733,11 +787,15 @@ export class OverheadUiSystem {
                     const ci = candidates[i];
                     const cj = candidates[j];
                     if (cj.hidden) continue;
-                    const minSepX = (ci.dist > 8.0 ? 100 : 160) * Math.min(ci.scale, cj.scale);
+                    const wi = (ci.entry.badgeWidth || (ci.dist > 8.5 ? 96 : 168)) * ci.scale;
+                    const wj = (cj.entry.badgeWidth || (cj.dist > 8.5 ? 96 : 168)) * cj.scale;
+                    const minSepX = Math.max(88, (wi + wj) * 0.5 + 8);
+                    const hj = (cj.entry.badgeHeight || (cj.dist > 8.5 ? 20 : 62)) * cj.scale;
+                    const minSepY = Math.max(30, hj + 8);
                     const dx = Math.abs(ci.screenX - cj.screenX);
-                    const dy = Math.abs(ci.screenY - cj.screenY);
-                    if (dx < minSepX && dy < 38) {
-                        ci.screenY = cj.screenY - 42;
+                    const dy = cj.screenY - ci.screenY;
+                    if (dx < minSepX && dy > -minSepY && dy < minSepY) {
+                        ci.screenY = cj.screenY - minSepY;
                         changed = true;
                     }
                 }
@@ -786,7 +844,7 @@ export class OverheadUiSystem {
                     const refX = playerCandidate ? playerCandidate.screenX : (w * 0.5);
                     const dx = Math.abs(c.screenX - refX);
                     if (dx < 320) {
-                        c.entry.badgeEl.style.display = 'none';
+                        hideEntry(c.entry);
                         continue;
                     }
                 }
@@ -800,19 +858,42 @@ export class OverheadUiSystem {
                 c.hidden = top < 48 || this.hudOverlap(c.screenX-half, top, c.screenX+half, bottom);
             }
             if (c.hidden) {
-                c.entry.badgeEl.style.display = 'none';
+                hideEntry(c.entry);
                 continue;
             }
-            c.entry.badgeEl.style.display = 'flex';
+            if (c.entry._display !== 'flex') {
+                c.entry.badgeEl.style.display = 'flex';
+                c.entry._display = 'flex';
+            }
             c.entry.badgeX = c.screenX;
             c.entry.badgeY = c.screenY;
             c.entry.badgeScale = c.scale;
-            c.entry.badgeEl.style.left = `${c.screenX}px`;
-            c.entry.badgeEl.style.top = `${c.screenY}px`;
-            c.entry.badgeEl.style.transform = `translate(-50%, -100%) scale(${c.scale.toFixed(3)})`;
-            c.entry.badgeEl.style.opacity = c.opacity.toFixed(2);
-            // Dynamic depth sorting: closer entities strictly render in front
-            c.entry.badgeEl.style.zIndex = Math.max(1, Math.round(1000 - c.dist * 10));
+            const nextLeft = Math.round(c.screenX * 2) / 2;
+            const nextTop = Math.round(c.screenY * 2) / 2;
+            const nextTransform = `translate(-50%, -100%) scale(${c.scale.toFixed(3)})`;
+            const nextOpacity = c.opacity.toFixed(2);
+            const nextZIndex = String(Math.max(1, Math.round(1000 - c.dist * 10)));
+            if (c.entry._left !== nextLeft) {
+                c.entry.badgeEl.style.left = `${nextLeft}px`;
+                c.entry._left = nextLeft;
+            }
+            if (c.entry._top !== nextTop) {
+                c.entry.badgeEl.style.top = `${nextTop}px`;
+                c.entry._top = nextTop;
+            }
+            if (c.entry._transform !== nextTransform) {
+                c.entry.badgeEl.style.transform = nextTransform;
+                c.entry._transform = nextTransform;
+            }
+            if (c.entry._opacity !== nextOpacity) {
+                c.entry.badgeEl.style.opacity = nextOpacity;
+                c.entry._opacity = nextOpacity;
+            }
+            if (c.entry._zIndex !== nextZIndex) {
+                // Dynamic depth sorting: closer entities strictly render in front
+                c.entry.badgeEl.style.zIndex = nextZIndex;
+                c.entry._zIndex = nextZIndex;
+            }
         }
     }
 

@@ -7,6 +7,16 @@ const teaHalfSpan = TEA_PAVILION.roofRadius / Math.SQRT2;
 const cloudTint = new THREE.Color(0x8096aa);
 const stormTop = new THREE.Color(0x536979);
 const nightCloud = new THREE.Color(0x23304a);
+const MIN_SUN_ELEVATION = Math.sin(24 * Math.PI / 180); // ~0.4067 (24 deg floor for long dawn/dusk shadows inside frustum)
+const SUN_LIGHT_DISTANCE = 48.0; // Centered within shadow camera [near=1, far=95]
+const DAY_SUN_COLOR = new THREE.Color(0xfffaf0);
+const GOLDEN_SUN_COLOR = new THREE.Color(0xffba7a);
+const NIGHT_SUN_COLOR = new THREE.Color(0x7cc8f8);
+const DAY_HEMI_SKY = new THREE.Color(0xfff5eb);
+const GOLDEN_HEMI_SKY = new THREE.Color(0xffedd5);
+const NIGHT_HEMI_SKY = new THREE.Color(0x1e293b);
+const DAY_HEMI_GROUND = new THREE.Color(0xf6ede6);
+const NIGHT_HEMI_GROUND = new THREE.Color(0x0f172a);
 
 // Exclude entire columns so sloping drops cannot bleed through eaves, pergola, or brew bar overhang.
 export function underRoof(x, z) {
@@ -48,6 +58,15 @@ export class WeatherSystem {
         this.hemiLight = null;
         this.rainParticles = null;
         this.fireflies = null;
+        this.sunDirectionSource = null;
+
+        this._sunDir = new THREE.Vector3(0, 0.96, 0.27);
+        this._dayDir = new THREE.Vector3();
+        this._moonDir = new THREE.Vector3();
+        this._lightDir = new THREE.Vector3(0, 0.96, 0.27);
+        this._lightRight = new THREE.Vector3();
+        this._lightUp = new THREE.Vector3();
+        this._worldUp = new THREE.Vector3(0, 1, 0);
 
         this.initLights();
         this.initFireflies();
@@ -232,7 +251,101 @@ export class WeatherSystem {
         }
     }
 
-    update(delta, time = null, playerPos = null) {
+    _resolveSunDirection(sunDirection = null) {
+        const out = this._sunDir || (this._sunDir = new THREE.Vector3());
+        const src = sunDirection || this.sunDirectionSource;
+        if (src && Number.isFinite(src.x) && Number.isFinite(src.y) && Number.isFinite(src.z)) {
+            out.set(src.x, src.y, src.z);
+            if (out.lengthSq() > 1e-6) return out.normalize();
+        }
+        const t = Number.isFinite(this.timeOfDay) ? this.timeOfDay : 12.0;
+        const angle = ((t - 6.0) / 12.0) * Math.PI;
+        return out.set(Math.cos(angle) * 180.0, Math.sin(angle) * 180.0, 50.0).normalize();
+    }
+
+    /**
+     * Aligns sunLight strictly along single-source celestial sunDirection (or elevated night moonlight)
+     * and snaps the orthographic shadow frustum target to exact shadow-map texels in light-view space.
+     */
+    syncSunLight(playerPos = null, sunDirection = null) {
+        const sl = this.sunLight;
+        if (!sl) return null;
+
+        const sunDir = this._resolveSunDirection(sunDirection);
+        const dayDir = this._dayDir || (this._dayDir = new THREE.Vector3());
+        const moonDir = this._moonDir || (this._moonDir = new THREE.Vector3());
+        const lightDir = this._lightDir || (this._lightDir = new THREE.Vector3());
+
+        // Smooth C-infinity vertical clamp >= sin(24 deg) while preserving exact horizontal sun azimuth
+        const elevDiff = sunDir.y - MIN_SUN_ELEVATION;
+        const clampedY = Math.min(0.998, MIN_SUN_ELEVATION + 0.5 * (elevDiff + Math.sqrt(elevDiff * elevDiff + 0.0049)));
+        const hLen = Math.hypot(sunDir.x, sunDir.z);
+        if (hLen > 1e-5) {
+            const hScale = Math.sqrt(Math.max(0.0, 1.0 - clampedY * clampedY)) / hLen;
+            dayDir.set(sunDir.x * hScale, clampedY, sunDir.z * hScale).normalize();
+        } else {
+            dayDir.set(0.0, 1.0, 0.0);
+        }
+
+        // Elevated soft moonlight vector opposite subterranean sun
+        moonDir.set(
+            -sunDir.x * 0.65,
+            Math.max(0.55, Math.abs(sunDir.y) + 0.55),
+            -sunDir.z * 0.65
+        ).normalize();
+
+        if (sunDir.y > 0.04) {
+            lightDir.copy(dayDir);
+        } else {
+            const nightBlend = 1.0 - THREE.MathUtils.smoothstep(sunDir.y, -0.18, 0.04);
+            lightDir.copy(dayDir).lerp(moonDir, nightBlend).normalize();
+        }
+
+        if (playerPos && sl.target) {
+            const worldUp = this._worldUp || (this._worldUp = new THREE.Vector3(0, 1, 0));
+            const right = this._lightRight || (this._lightRight = new THREE.Vector3());
+            const up = this._lightUp || (this._lightUp = new THREE.Vector3());
+
+            if (Math.abs(lightDir.y) > 0.999) worldUp.set(0, 0, 1);
+            else worldUp.set(0, 1, 0);
+
+            right.crossVectors(worldUp, lightDir).normalize();
+            up.crossVectors(lightDir, right);
+
+            const cam = sl.shadow?.camera;
+            const mapW = sl.shadow?.mapSize?.width || 1024;
+            const mapH = sl.shadow?.mapSize?.height || mapW;
+            const texelX = cam ? (cam.right - cam.left) / mapW : 0;
+            const texelY = cam ? (cam.top - cam.bottom) / mapH : 0;
+
+            const px = playerPos.x;
+            const py = playerPos.y;
+            const pz = playerPos.z;
+            const projR = px * right.x + py * right.y + pz * right.z;
+            const projU = px * up.x + py * up.y + pz * up.z;
+            const projF = px * lightDir.x + py * lightDir.y + pz * lightDir.z;
+
+            const snappedR = texelX > 0 ? Math.round(projR / texelX) * texelX : projR;
+            const snappedU = texelY > 0 ? Math.round(projU / texelY) * texelY : projU;
+
+            sl.target.position
+                .copy(right).multiplyScalar(snappedR)
+                .addScaledVector(up, snappedU)
+                .addScaledVector(lightDir, projF);
+            sl.position
+                .copy(sl.target.position)
+                .addScaledVector(lightDir, SUN_LIGHT_DISTANCE);
+            sl.target.updateMatrixWorld();
+            sl.updateMatrixWorld();
+        } else {
+            sl.position.copy(lightDir).multiplyScalar(SUN_LIGHT_DISTANCE);
+            sl.updateMatrixWorld();
+        }
+
+        return sunDir;
+    }
+
+    update(delta, time = null, playerPos = null, sunDirection = null) {
         // Advance time of day slowly
         if (time !== null) {
             this.timeOfDay = time;
@@ -269,11 +382,9 @@ export class WeatherSystem {
 
         this.updateRain(delta, playerPos);
 
-        // Adjust Lighting based on Time of Day & Verification Weather
+        // Adjust Lighting smoothly along the single-source celestial sun/moon cycle
         if (this.sunLight && this.hemiLight) {
-            let offsetX = 32;
-            let offsetY = 48;
-            let offsetZ = -36;
+            const sunDir = this.syncSunLight(playerPos, sunDirection);
 
             if (this.verificationStatus === 'FAILED') {
                 // Soft poetic drizzle over the hub: Sky remains luminous and bright
@@ -282,53 +393,36 @@ export class WeatherSystem {
                 this.hemiLight.color.setHex(0xe2e8f0);
                 this.hemiLight.groundColor.setHex(0xf6ede6);
                 this.hemiLight.intensity = 0.65 * this.weatherDimMultiplier;
-                offsetX = 28;
-                offsetY = 42;
-                offsetZ = -32;
-            } else if (t >= 16.5 && t <= 19.5) {
-                // Golden Hour / Sunset (16:30 - 19:30)
-                this.sunLight.color.setHex(0xffba7a);
-                this.sunLight.intensity = 1.35 * this.weatherDimMultiplier;
-                this.hemiLight.color.setHex(0xffedd5);
-                this.hemiLight.groundColor.setHex(0xf6ede6);
-                this.hemiLight.intensity = 0.70 * this.weatherDimMultiplier;
-                offsetX = 42;
-                offsetY = 24;
-                offsetZ = -45;
-            } else if (t > 19.5 || t < 5.5) {
-                // Night / Cyberpunk Starlight (19:30 - 05:30)
-                this.sunLight.color.setHex(0x38bdf8);
-                this.sunLight.intensity = 0.35 * this.weatherDimMultiplier;
-                this.hemiLight.color.setHex(0x1e293b);
-                this.hemiLight.groundColor.setHex(0x0f172a);
-                this.hemiLight.intensity = 0.50 * this.weatherDimMultiplier;
-                offsetX = -25;
-                offsetY = 40;
-                offsetZ = 35;
             } else {
-                // Daytime / Morning (05:30 - 16:30) - Soft warm bounce, radiant contours without blowout
                 const isPassed = (this.verificationStatus === 'PASSED');
-                this.sunLight.color.setHex(0xfffaf0);
-                this.sunLight.intensity = (isPassed ? 1.32 : 1.25) * this.weatherDimMultiplier;
-                this.hemiLight.color.setHex(0xfff5eb);
-                this.hemiLight.groundColor.setHex(0xf6ede6);
-                this.hemiLight.intensity = (isPassed ? 0.60 : 0.52) * this.weatherDimMultiplier;
-                offsetX = 32;
-                offsetY = 48;
-                offsetZ = -36;
-            }
+                const daylight = THREE.MathUtils.smoothstep(sunDir.y, -0.06, 0.28);
+                const golden = THREE.MathUtils.smoothstep(sunDir.y, -0.04, 0.14) *
+                    (1.0 - THREE.MathUtils.smoothstep(sunDir.y, 0.18, 0.42));
 
-            if (playerPos && this.sunLight.target) {
-                this.sunLight.target.position.set(playerPos.x, playerPos.y, playerPos.z);
-                this.sunLight.position.set(
-                    playerPos.x + offsetX,
-                    playerPos.y + offsetY,
-                    playerPos.z + offsetZ
-                );
-                this.sunLight.target.updateMatrixWorld();
-                this.sunLight.updateMatrixWorld();
-            } else {
-                this.sunLight.position.set(offsetX, offsetY, offsetZ);
+                this.sunLight.color
+                    .copy(NIGHT_SUN_COLOR)
+                    .lerp(DAY_SUN_COLOR, daylight)
+                    .lerp(GOLDEN_SUN_COLOR, golden);
+                const dayIntensity = isPassed ? 1.32 : 1.25;
+                this.sunLight.intensity = THREE.MathUtils.lerp(
+                    THREE.MathUtils.lerp(0.38, dayIntensity, daylight),
+                    1.32,
+                    golden
+                ) * this.weatherDimMultiplier;
+
+                this.hemiLight.color
+                    .copy(NIGHT_HEMI_SKY)
+                    .lerp(DAY_HEMI_SKY, daylight)
+                    .lerp(GOLDEN_HEMI_SKY, golden);
+                this.hemiLight.groundColor
+                    .copy(NIGHT_HEMI_GROUND)
+                    .lerp(DAY_HEMI_GROUND, daylight);
+                const dayHemi = isPassed ? 0.60 : 0.52;
+                this.hemiLight.intensity = THREE.MathUtils.lerp(
+                    THREE.MathUtils.lerp(0.50, dayHemi, daylight),
+                    0.68,
+                    golden
+                ) * this.weatherDimMultiplier;
             }
         }
     }

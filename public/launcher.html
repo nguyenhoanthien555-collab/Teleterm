@@ -5,13 +5,29 @@
     <link rel="icon" href="/teleterm.svg" type="image/svg+xml">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TeleTerm — Official Desktop Launcher</title>
-    <!-- Fonts -->
+    <!-- Typography: Be Vietnam Pro (Primary UI & Native Vietnamese), Newsreader (Editorial Display Serif), JetBrains Mono (Terminal & Telemetry) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
     <!-- CSS -->
-    <link rel="stylesheet" href="/style.css?v=40">
+    <link rel="stylesheet" href="/style.css?v=47">
     <link rel="stylesheet" href="/css/desktop-launcher.css?v=37">
+    <style>
+        body.launcher-active,
+        body.launcher-active .standalone-launcher-window,
+        body.launcher-active .launcher-hero-subtitle,
+        body.launcher-active .btn-start-vibing,
+        body.launcher-active .launcher-modal-card,
+        body.launcher-active button,
+        body.launcher-active input,
+        body.launcher-active select {
+            font-family: var(--font-sans);
+        }
+        body.launcher-active .launcher-hero-title,
+        body.launcher-active .login-modal-title {
+            font-family: var(--font-serif);
+        }
+    </style>
     <script type="module" src="/js/ui/teleterm-icons.js?v=26"></script>
 </head>
 <body class="desktop-app launcher-active">

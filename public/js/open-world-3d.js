@@ -92,6 +92,10 @@ function addInteractionCandidate(type, data, distance, position, height, icon, a
 const _tempPromptPos = new THREE.Vector3();
 const _tempProj = new THREE.Vector3();
 const _tempFootContact = new THREE.Vector3();
+const _contactUp = new THREE.Vector3(0, 1, 0);
+const _contactNormal = new THREE.Vector3();
+const _contactTargetQuat = new THREE.Quaternion();
+const MAX_CONTACT_SLOPE = Math.tan(32 * Math.PI / 180);
 const anchorPrompts = {
     seat: ['chair', 'prompt_sit', 'Sit', 0.95],
     cafe_stool: ['coffee', 'prompt_bar_stool', 'Sit at Bar', 1.0],
@@ -434,9 +438,15 @@ export class OpenWorld3D {
             ambientLight: weatherHemi
         });
         window.dayNightCycleSystem = this.dayNightCycle;
+        const weatherSysRef = this.worldComposition?.weather || this.worldComposition?.weatherSystem;
+        if (weatherSysRef) {
+            weatherSysRef.sunDirectionSource = this.dayNightCycle.sunDirection;
+        }
         const lighting = this.worldComposition.timeOfDay;
         lighting.clock = this.dayNightCycle;
         if (lighting.isLocked) this.dayNightCycle.lockTime(lighting.time);
+        this.dayNightCycle.updateSunDirection?.();
+        weatherSysRef?.syncSunLight?.(this.player?.position, this.dayNightCycle.sunDirection);
         window.multiplayerClient?.attachWorldClock?.(this.dayNightCycle);
 
         // 3i. Group Emote Synchronization (Vibe Harmony Engine)
@@ -660,11 +670,15 @@ export class OpenWorld3D {
         const shadowMat = new THREE.MeshBasicMaterial({
             map: sTex,
             transparent: true,
-            depthWrite: false
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -2
         });
         this.playerContactShadow = new THREE.Mesh(shadowGeo, shadowMat);
-        this.playerContactShadow.position.set(startX, startY + 0.02, startZ);
+        this.playerContactShadow.position.set(startX, startY + 0.022, startZ);
         this.scene.add(this.playerContactShadow);
+        this.updatePlayerContactShadow(0);
 
         // A paper lantern marks the spawn point until the complete rig is ready.
         const fallbackBody = new THREE.Group();
@@ -842,13 +856,13 @@ export class OpenWorld3D {
         model.traverse(child => {
             if (child.isMesh) {
                 const cName = child.name || '';
-                const mName = (child.material && !Array.isArray(child.material) ? child.material.name : (child.material?.[0]?.name || '')) || '';
-                const isFacePart = cName.includes('Face') || cName.includes('Eye') || cName.includes('Brow') || cName.includes('Mouth') ||
-                                   mName.includes('Face') || mName.includes('Eye') || mName.includes('Brow') || mName.includes('Mouth');
-                const isAccessory = cName.startsWith('accessory_') || cName.startsWith('handheld_item_');
+                const mName = Array.isArray(child.material)
+                    ? child.material.map(m => m?.name || '').join(' ')
+                    : (child.material?.name || '');
+                const isFacePart = /Face|Eye|Brow|Mouth|Lash/i.test(cName) || /Face|Eye|Brow|Mouth|Lash/i.test(mName);
 
-                // 120 FPS Shadow Optimization: Anime faces & accessories do not cast shadows
-                child.castShadow = !isFacePart && !isAccessory;
+                // Full character & prop silhouette shadows: only exclude face/eyes/mouth/eyelashes so anime faces stay bright
+                child.castShadow = !isFacePart;
                 child.receiveShadow = !isFacePart;
                 if (child.isSkinnedMesh && child.boundingBox) {
                     // Allow for animated limbs, cloth, and root motion beyond the rest-pose box.
@@ -1065,11 +1079,16 @@ export class OpenWorld3D {
                 console.warn('[OpenWorld3D] NPC clone fallback:', e);
             }
 
-            // A soft contact patch keeps distant NPCs grounded between shadow updates.
+            // Smart Contact AO patch: subtle foot-sole AO under real directional shadows, full soft shadow when shadows are off/distant.
             const contact = this.playerContactShadow.clone();
+            contact.name = 'NpcContactShadow';
             contact.material = contact.material.clone();
-            contact.material.opacity = .68;
-            contact.position.set(0, .032, 0);
+            const realShadowsOn = !!(this.renderer?.shadowMap?.enabled && this.graphicsSettings?.shadowQuality !== 'off');
+            contact.material.opacity = realShadowsOn ? 0.18 : 0.55;
+            contact.scale.setScalar(realShadowsOn ? 0.58 : 0.96);
+            contact.position.set(0, .024, 0);
+            contact.quaternion.identity();
+            npcGroup.userData.contactShadow = contact;
             npcGroup.add(contact);
 
             // Register with Autonomous NPC Life System
@@ -1183,11 +1202,14 @@ export class OpenWorld3D {
         }
 
         if (accessory && targetParent) {
+            accessory.traverse(part => { if (part.isMesh) part.castShadow = true; });
             targetParent.add(accessory);
         }
 
         if (npcId === 'kaito' && npcRetargeter?.mappedBones?.Chest) {
-            npcRetargeter.mappedBones.Chest.add(this.createBaristaApron());
+            const apron = this.createBaristaApron();
+            apron.traverse(part => { if (part.isMesh) part.castShadow = true; });
+            npcRetargeter.mappedBones.Chest.add(apron);
         }
     }
 
@@ -1604,6 +1626,9 @@ export class OpenWorld3D {
             if (headBone) headBone.add(this.playerAccessory);
             else this.playerMesh.add(this.playerAccessory);
         }
+        if (this.playerAccessory) {
+            this.playerAccessory.traverse(part => { if (part.isMesh) part.castShadow = true; });
+        }
     }
 
     applyAvatarAppearance(model, presetId) {
@@ -1616,6 +1641,9 @@ export class OpenWorld3D {
 
     setHandheldItem(owner, itemDef) {
         const mesh = owner.retargeter?.mappedBones?.RightHand ? this.createHandheldItemMesh(itemDef) : null;
+        if (mesh) {
+            mesh.traverse(part => { if (part.isMesh) part.castShadow = true; });
+        }
         const profile = itemDef && GRIP_PROFILES[itemDef.gripProfile || itemDef.handPose || 'small_can'];
         attachHandheld(owner, mesh, profile);
     }
@@ -2137,7 +2165,13 @@ export class OpenWorld3D {
                         sl.shadow.map.dispose();
                         sl.shadow.map = null;
                     }
+                    weatherSys.syncSunLight?.(this.player?.position, this.dayNightCycle?.sunDirection);
                 }
+            }
+            this.kumorin?.weather?.syncShadow?.(this, 0);
+            this.updatePlayerContactShadow(0);
+            if (this.npcLifeSystem?.agents) {
+                for (const agent of this.npcLifeSystem.agents) agent.updateContactShadow?.(0);
             }
             this.renderer.shadowMap.needsUpdate = true;
         }
@@ -2363,9 +2397,7 @@ export class OpenWorld3D {
         this.player.position.y = ty;
         this.player.rotation.y = anchor.rotationY || 0;
 
-        if (this.playerContactShadow) {
-            this.playerContactShadow.position.set(seatPos.x, ty + 0.02, seatPos.z);
-        }
+        this.updatePlayerContactShadow(0);
     }
 
     sitDown(anchor) {
@@ -2558,7 +2590,7 @@ export class OpenWorld3D {
         if (exit) ({x,z} = exit);
         const position = this.player.position.set(x, this.getTerrainHeight(x, z), z);
         this.cameraFollowY = position.y;
-        this.playerContactShadow?.position.set(x, position.y + 0.02, z);
+        this.updatePlayerContactShadow(0);
         this.zenFishing?.cancelFishing();
         this.updateCamera(0);
         window.multiplayerClient?.sendMovementTick?.();
@@ -2692,6 +2724,10 @@ export class OpenWorld3D {
 
     updateCycleRig(owner, parent, rig, riding, distance, delta) {
         updateCycleRig(owner, parent, rig, this.worldComposition?.landmarks?.bikeTemplate, riding, distance, delta);
+        if (owner?.cycleVisual?.bike && !owner.cycleVisual.shadowsEnabled) {
+            owner.cycleVisual.bike.traverse(part => { if (part.isMesh) part.castShadow = true; });
+            owner.cycleVisual.shadowsEnabled = true;
+        }
     }
 
     setCycling(riding) {
@@ -3274,7 +3310,6 @@ export class OpenWorld3D {
             if (!this.thermalGovernor.shouldRenderFrame(now, this.lastRenderTime)) {
                 return;
             }
-            this.thermalGovernor.governShadows(this.player ? this.player.position : null);
         } else {
             if (document.hidden) {
                 this.lastFrameTime = performance.now();
@@ -3362,6 +3397,7 @@ export class OpenWorld3D {
             this.dayNightCycle.updateLighting(delta, curWeather);
             this.worldComposition?.weather?.applyStormLight(this.dayNightCycle);
             const { sunDirection, globalAtmosphereUniforms } = this.dayNightCycle;
+            this.worldComposition?.weather?.syncSunLight?.(this.player?.position, sunDirection);
             this.worldComposition?.beach?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
             this.worldComposition?.water?.updateLighting(sunDirection, globalAtmosphereUniforms.uSkyHorizonColor.value);
             this.worldComposition?.mountains?.updateLighting(sunDirection.y);
@@ -3377,6 +3413,17 @@ export class OpenWorld3D {
             const timeHour = this.dayNightCycle ? this.dayNightCycle.time : 12.0;
             const curWeather = this.dynamicWeather ? this.dynamicWeather.getCurrentWeather() : 'none';
             this.livingNpcSchedule.update(delta, timeHour, curWeather);
+            if (this.livingNpcSchedule.umbrellas) {
+                for (const [npcId, umbrella] of this.livingNpcSchedule.umbrellas) {
+                    if (!umbrella) continue;
+                    const agent = this.npcLifeSystem?.getAgent?.(npcId);
+                    const shouldCast = agent ? !!agent.nearShadow : true;
+                    if (umbrella.userData._castShadow !== shouldCast) {
+                        umbrella.traverse(part => { if (part.isMesh) part.castShadow = shouldCast; });
+                        umbrella.userData._castShadow = shouldCast;
+                    }
+                }
+            }
         }
 
         // 3k. Update Dynamic Quality Scaler (Performance Governor)
@@ -3422,6 +3469,36 @@ export class OpenWorld3D {
         }
         this.footfallEffects?.update(delta, this.renderer.getPixelRatio());
         if (!inForest && this.player) this.worldComposition.localLights.update(this.player.position);
+
+        // Shadow pass sync AFTER player movement, retargeter, NPC animation, and sunLight/Kumorin light updates (zero 1-frame lag)
+        if (this.thermalGovernor) {
+            this.thermalGovernor.governShadows(this.player ? this.player.position : null);
+        }
+        if (this.renderer?.shadowMap?.enabled && !cooling && (!this.thermalGovernor || this.thermalGovernor.currentState === 'ACTIVE')) {
+            const p = this.player?.position;
+            const movingOrAnimating = !!(
+                this.locomotion?.speed > 0.02 ||
+                !this.isGrounded ||
+                this.isCycling ||
+                this.playerEmote ||
+                this.isDrinkingHolding ||
+                (this.zenFishing && this.zenFishing.state !== 'IDLE')
+            );
+            const posChanged = p && (
+                this._lastShadowPx === undefined ||
+                Math.abs(p.x - this._lastShadowPx) > 1e-3 ||
+                Math.abs(p.y - this._lastShadowPy) > 1e-3 ||
+                Math.abs(p.z - this._lastShadowPz) > 1e-3
+            );
+            if (movingOrAnimating || posChanged) {
+                this.renderer.shadowMap.needsUpdate = true;
+                if (p) {
+                    this._lastShadowPx = p.x;
+                    this._lastShadowPy = p.y;
+                    this._lastShadowPz = p.z;
+                }
+            }
+        }
         const sceneUpdateMs = performance.now() - phaseStart;
 
         phaseStart = performance.now();
@@ -3443,6 +3520,79 @@ export class OpenWorld3D {
         }
     }
 
+    updatePlayerContactShadow(delta = 0) {
+        const contact = this.playerContactShadow;
+        if (!contact || !contact.material || !this.player) return;
+
+        const pos = this.player.position;
+        const px = pos.x;
+        const py = pos.y;
+        const pz = pos.z;
+        const floor = this.getTerrainHeight(px, pz);
+        const lift = Math.min(1.0, Math.max(0.0, py - floor));
+
+        const realShadowsActive = !!(this.renderer?.shadowMap?.enabled && this.graphicsSettings?.shadowQuality !== 'off');
+        const isSoaking = !!this.worldComposition?.bambooOnsen?.isPlayerSoaking;
+
+        let targetOpacity;
+        let targetScale;
+        if (realShadowsActive) {
+            if (this.isSitting || this.isCycling || isSoaking) {
+                targetOpacity = 0.0;
+                targetScale = 0.58;
+            } else {
+                const airFade = Math.max(0.0, 1.0 - lift * 2.2);
+                targetOpacity = 0.20 * airFade;
+                targetScale = 0.58 + lift * 0.12;
+            }
+        } else {
+            if (isSoaking) {
+                targetOpacity = 0.0;
+                targetScale = 0.90;
+            } else if (this.isSitting) {
+                targetOpacity = 0.36;
+                targetScale = 0.85;
+            } else if (this.isCycling) {
+                targetOpacity = 0.48;
+                targetScale = 1.05;
+            } else {
+                const airFade = Math.max(0.0, 1.0 - lift * 0.72);
+                targetOpacity = 0.58 * airFade;
+                targetScale = 1.0 + lift * 0.32;
+            }
+        }
+
+        const blend = delta > 0 ? Math.min(1.0, delta * 14.0) : 1.0;
+        contact.material.opacity += (targetOpacity - contact.material.opacity) * blend;
+        const curScale = contact.scale.x || targetScale;
+        contact.scale.setScalar(curScale + (targetScale - curScale) * blend);
+        contact.visible = contact.material.opacity > 0.004;
+
+        // 4-point slope/stair normal sampling (clamped <= 32 deg) to prevent hill/stair clipping
+        const eps = 0.18;
+        const hL = this.getTerrainHeight(px - eps, pz);
+        const hR = this.getTerrainHeight(px + eps, pz);
+        const hB = this.getTerrainHeight(px, pz - eps);
+        const hF = this.getTerrainHeight(px, pz + eps);
+        let dhdx = (hR - hL) / (2 * eps);
+        let dhdz = (hF - hB) / (2 * eps);
+        const horizLen = Math.hypot(dhdx, dhdz);
+        if (horizLen > MAX_CONTACT_SLOPE) {
+            const s = MAX_CONTACT_SLOPE / horizLen;
+            dhdx *= s;
+            dhdz *= s;
+        }
+        _contactNormal.set(-dhdx, 1.0, -dhdz).normalize();
+        _contactTargetQuat.setFromUnitVectors(_contactUp, _contactNormal);
+        if (delta > 0) contact.quaternion.slerp(_contactTargetQuat, blend);
+        else contact.quaternion.copy(_contactTargetQuat);
+
+        const avgH = (hL + hR + hB + hF) * 0.25;
+        const surfaceY = Math.min(floor + 0.04, Math.max(floor, avgH));
+        const slopeLift = Math.min(0.022, horizLen * 0.035);
+        contact.position.set(px, surfaceY + 0.022 + slopeLift, pz);
+    }
+
     updatePlayerMovement(delta) {
         if (!this.player || delta <= 0) return;
         if (this.isCycling) {
@@ -3450,12 +3600,13 @@ export class OpenWorld3D {
             rotation.y = updateBicycle(this.locomotion, position, this.keys, this.joystickVector,
                 this.cameraRotation.yaw, delta, this.collisionSystem, rotation.y);
             position.y = this.getTerrainHeight(position.x, position.z);
-            this.playerContactShadow?.position.set(position.x, position.y + 0.02, position.z);
+            this.updatePlayerContactShadow(delta);
             this.retargeter?.update(delta, false, false, { cycling: true, travelDistance: 0 });
             this.updateCycleRig(this, this.player, this.retargeter, true, this.locomotion.distance, delta);
             return;
         }
         if (this.isSitting) {
+            this.updatePlayerContactShadow(delta);
             this.retargeter?.update(delta);
             return;
         }
@@ -3485,12 +3636,7 @@ export class OpenWorld3D {
 
         const floor = this.getTerrainHeight(position.x, position.z);
         this.updatePlayerJump(delta, floor, speed);
-        this.playerContactShadow?.position.set(position.x, floor + 0.02, position.z);
-        if (this.playerContactShadow) {
-            const lift = Math.min(1, Math.max(0, position.y - floor));
-            this.playerContactShadow.material.opacity = 0.88 - lift * 0.56;
-            this.playerContactShadow.scale.setScalar(1 + lift * 0.38);
-        }
+        this.updatePlayerContactShadow(delta);
         this.retargeter?.update(delta, speed > 0.06, speed > 3.8, {
             clink,
             fishingState: this.zenFishing?.state,

@@ -391,6 +391,10 @@ export const NPC_SCHEDULES = {
 // Keep their visible skinned materials and let one head-bound volume cast instead.
 const hairShadowShape = new THREE.IcosahedronGeometry(1, 1);
 const hairShadowMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const _npcContactUp = new THREE.Vector3(0, 1, 0);
+const _npcContactNormal = new THREE.Vector3();
+const _npcContactQuat = new THREE.Quaternion();
+const MAX_NPC_CONTACT_SLOPE = Math.tan(32 * Math.PI / 180);
 
 export function attachHairShadow(group, head) {
     if (!head?.isBone) return;
@@ -417,6 +421,7 @@ export class NpcLifeAgent {
             if (part.isMesh && part.castShadow) this.shadowParts.push(part);
         });
         this.nearShadow = true;
+        this.contactShadow = npcGroup?.userData?.contactShadow || npcGroup?.getObjectByName?.('NpcContactShadow') || null;
         this.retargeter = retargeter;
         this.animationTravel = 0;
         this.sampleFloor = (x, z) => this.terrain.getTerrainHeight(x, z);
@@ -453,6 +458,64 @@ export class NpcLifeAgent {
         this.animAccumulator = 0;
         this.currentLod = 0;
         this.applyCurrentRoutineStep();
+        this.updateContactShadow(0);
+    }
+
+    updateContactShadow(delta = 0) {
+        const contact = this.contactShadow;
+        if (!contact || !contact.material) return;
+
+        const ow = typeof window !== 'undefined' ? window.openWorld3D : null;
+        const realShadowsOn = !!(ow?.renderer?.shadowMap?.enabled && ow?.graphicsSettings?.shadowQuality !== 'off');
+        const hasRealShadow = realShadowsOn && this.nearShadow;
+        const isSeated = !!this.retargeter?.isSeated;
+
+        let targetOpacity;
+        let targetScale;
+        if (hasRealShadow) {
+            targetOpacity = isSeated ? 0.0 : 0.18;
+            targetScale = 0.58;
+        } else {
+            targetOpacity = isSeated ? 0.30 : 0.55;
+            targetScale = isSeated ? 0.80 : 0.96;
+        }
+
+        const blend = delta > 0 ? Math.min(1.0, delta * 10.0) : 1.0;
+        contact.material.opacity += (targetOpacity - contact.material.opacity) * blend;
+        const curScale = contact.scale.x || targetScale;
+        contact.scale.setScalar(curScale + (targetScale - curScale) * blend);
+        contact.visible = contact.material.opacity > 0.004;
+
+        if (contact.visible && this.terrain?.getTerrainHeight && (this.currentLod === 0 || delta === 0)) {
+            const x = this.group.position.x;
+            const z = this.group.position.z;
+            const eps = 0.18;
+            const hL = this.terrain.getTerrainHeight(x - eps, z);
+            const hR = this.terrain.getTerrainHeight(x + eps, z);
+            const hB = this.terrain.getTerrainHeight(x, z - eps);
+            const hF = this.terrain.getTerrainHeight(x, z + eps);
+            let dhdx = (hR - hL) / (2 * eps);
+            let dhdz = (hF - hB) / (2 * eps);
+            const horizLen = Math.hypot(dhdx, dhdz);
+            if (horizLen > MAX_NPC_CONTACT_SLOPE) {
+                const s = MAX_NPC_CONTACT_SLOPE / horizLen;
+                dhdx *= s;
+                dhdz *= s;
+            }
+            const invLen = 1 / Math.hypot(dhdx, 1, dhdz);
+            const nx = -dhdx * invLen;
+            const ny = invLen;
+            const nz = -dhdz * invLen;
+            // Transform world terrain normal into NPC local frame (undo group.rotation.y)
+            const yaw = this.group.rotation.y || 0;
+            const c = Math.cos(yaw);
+            const s = Math.sin(yaw);
+            _npcContactNormal.set(nx * c - nz * s, ny, nx * s + nz * c).normalize();
+            _npcContactQuat.setFromUnitVectors(_npcContactUp, _npcContactNormal);
+            if (delta > 0) contact.quaternion.slerp(_npcContactQuat, Math.min(1.0, delta * 12.0));
+            else contact.quaternion.copy(_npcContactQuat);
+            contact.position.y = 0.024 + Math.min(0.02, horizLen * 0.032);
+        }
     }
 
     updateBadge(statusText) {
@@ -595,6 +658,7 @@ export class NpcLifeAgent {
             for (const part of this.shadowParts) part.castShadow = nearShadow;
             this.nearShadow = nearShadow;
         }
+        this.updateContactShadow(delta);
         // Keep the schedule and seat reservations live beyond nameplate range.
         // Use the camera so the telescope and free photo camera retain distant subjects.
         const camera = window.openWorld3D?.camera;
