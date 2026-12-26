@@ -37,7 +37,7 @@ const REALM_META = Object.freeze({
         enterBtnEn: 'Ascend to shrine',
         returnDescVi: 'Bạn sẽ xuống lại bậc cầu thang bê tông bên bờ biển phía Đông.',
         returnDescEn: 'You will descend back to the submerged concrete stairs on the eastern shore.',
-        returnPos: { x: 78.0, z: 64.5 },
+        returnPos: { x: 78.0, z: 62.5 },
         places: [
             [{ x: 0, z: -10 }, 'Cổng Torii Cầu Nắng', 'Sunshine Torii'],
             [{ x: 0, z: 17 }, 'Cửa Thang Trở Về', 'Return Stair Hatch']

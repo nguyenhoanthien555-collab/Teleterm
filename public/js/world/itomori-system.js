@@ -154,25 +154,25 @@ export class ItomoriSystem {
             }
         }
 
-        // Base approach threshold apron (u = -0.02) & summit landing apron (u = 1.02)
+        // Base approach threshold apron (u = -0.025) & summit landing apron (u = 0.992, flush at 22.40 — clear of Overlook deck!)
         const basePad = sugaStairsWorld(-0.025, 0);
         stone.box(0x888b82, width + 0.7, 0.72, 1.35, basePad.x, baseY - 0.36, basePad.z, 0, ryAlign, 0);
-        const topPad = sugaStairsWorld(1.025, 0);
-        stone.box(0x8a8d85, width + 0.9, 0.82, 1.45, topPad.x, SUGA_STAIRS.topY - 0.41, topPad.z, 0, ryAlign, 0);
+        const topPad = sugaStairsWorld(0.992, 0);
+        stone.box(0x8a8d85, width + 0.9, 0.82, 1.15, topPad.x, SUGA_STAIRS.topY - 0.41, topPad.z, 0, ryAlign, 0);
 
         // 2. Flanking Mossy Granite Retaining Walls + Coping Stones + Base/Top Gate Piers
         for (const side of [-1, 1]) {
             const wallV = side * (halfWidth + 0.24);
-            const mid = sugaStairsWorld(0.5, wallV);
-            const midY = baseY + rise * 0.5;
+            const mid = sugaStairsWorld(0.47, wallV);
+            const midY = baseY + rise * 0.47;
 
             // Sloped retaining wall body extending deep into hillside
-            stone.box(0x6e7369, 0.48, 1.65, slopeLen + 0.8, mid.x, midY - 0.18, mid.z, -slopePitch, ryAlign, 0);
+            stone.box(0x6e7369, 0.48, 1.65, slopeLen * 0.95 + 0.4, mid.x, midY - 0.18, mid.z, -slopePitch, ryAlign, 0);
             // Weathered granite coping cap along wall top
-            stone.box(0x8c8f86, 0.58, 0.14, slopeLen + 0.9, mid.x, midY + 0.68, mid.z, -slopePitch, ryAlign, 0);
+            stone.box(0x8c8f86, 0.58, 0.14, slopeLen * 0.95 + 0.5, mid.x, midY + 0.68, mid.z, -slopePitch, ryAlign, 0);
 
-            // Base and top carved stone gate piers
-            for (const [uEnd, yEnd] of [[-0.015, baseY], [1.015, SUGA_STAIRS.topY]]) {
+            // Base and top carved stone gate piers (top piers sit cleanly at u = 0.955, v = ±2.54 outside Overlook!)
+            for (const [uEnd, yEnd] of [[-0.015, baseY], [0.955, baseY + rise * 0.955]]) {
                 const pierP = sugaStairsWorld(uEnd, wallV);
                 stone.box(0x747970, 0.68, 1.55, 0.68, pierP.x, yEnd + 0.34, pierP.z, 0, ryAlign, 0);
                 stone.box(0x95988f, 0.80, 0.13, 0.80, pierP.x, yEnd + 1.15, pierP.z, 0, ryAlign, 0);
@@ -180,43 +180,44 @@ export class ItomoriSystem {
             }
         }
 
-        // 3. Iconic Crimson Tubular Steel Handrails (Left v=-2.18, Center Divider v=0, Right v=+2.18)
+        // 3. Iconic Crimson Tubular Steel Handrails (terminate strictly at u = 0.935 -> ZERO piercing of Overlook deck!)
         const crimsonBright = 0xcc2622;
         const crimsonDeep = 0xa81d1a;
         const ironFlange = 0x3a2a2a;
         const railOffsets = [-2.18, 0.0, 2.18];
+        const railEndU = 0.935;
+        const railSpanLen = slopeLen * railEndU;
 
         for (const rv of railOffsets) {
             const isCenter = rv === 0.0;
             const railCol = isCenter ? crimsonBright : crimsonDeep;
             const topH = isCenter ? 0.90 : 0.96;
             const midH = isCenter ? 0.50 : 0.54;
-            const midP = sugaStairsWorld(0.5, rv);
-            const midY = baseY + rise * 0.5;
+            const midP = sugaStairsWorld(railEndU * 0.5, rv);
+            const midY = baseY + rise * (railEndU * 0.5);
 
-            // Continuous sloped upper tubular steel handrail (oriented along Z then pitched -slopePitch)
-            const topTube = new THREE.CylinderGeometry(0.036, 0.036, slopeLen + 0.36, 8);
+            // Continuous sloped upper tubular steel handrail
+            const topTube = new THREE.CylinderGeometry(0.036, 0.036, railSpanLen + 0.18, 8);
             topTube.rotateX(Math.PI * 0.5);
             rails.put(topTube, railCol, midP.x, midY + topH, midP.z, -slopePitch, ryAlign, 0);
 
             // Continuous sloped mid-rail bar
-            const midTube = new THREE.CylinderGeometry(0.022, 0.022, slopeLen + 0.24, 6);
+            const midTube = new THREE.CylinderGeometry(0.022, 0.022, railSpanLen + 0.12, 6);
             midTube.rotateX(Math.PI * 0.5);
             rails.put(midTube, crimsonDeep, midP.x, midY + midH, midP.z, -slopePitch, ryAlign, 0);
 
-            // Vertical stanchion posts every 4 steps (13 posts per rail)
-            const postCount = 12;
+            // Vertical stanchion posts every ~4 steps up to railEndU
+            const postCount = 11;
             for (let k = 0; k <= postCount; k++) {
-                const u = k / postCount;
+                const u = (k / postCount) * railEndU;
                 const wp = sugaStairsWorld(u, rv);
                 const yFloor = baseY + u * rise;
                 rails.column(railCol, 0.026, 0.028, topH + 0.04, wp.x, yFloor + topH * 0.5, wp.z, 8);
-                // Base mounting flange collar
                 rails.column(ironFlange, 0.058, 0.068, 0.055, wp.x, yFloor + 0.025, wp.z, 8);
             }
 
-            // Rounded end return loops at base (u = -0.008) & summit (u = 1.008)
-            for (const [uCap, yCap] of [[-0.008, baseY], [1.008, SUGA_STAIRS.topY]]) {
+            // Rounded end return loops at base (u = -0.005) & before summit landing (u = railEndU)
+            for (const [uCap, yCap] of [[-0.005, baseY], [railEndU, baseY + rise * railEndU]]) {
                 const cp = sugaStairsWorld(uCap, rv);
                 rails.column(railCol, 0.038, 0.038, 0.09, cp.x, yCap + topH - 0.01, cp.z, 8);
             }
@@ -252,10 +253,13 @@ export class ItomoriSystem {
             z: oz - lx * sinY + lz * cosY
         });
 
-        // 1. Planked Cedar Overlook Platform (6.8m wide x 4.4m deep, top flush at y = 22.40)
+        // 1. Planked Cedar Overlook Platform (6.8m wide x 4.4m deep, top flush at y = 22.54)
         const plankCount = 15;
         const deckW = 6.8;
         const deckD = 4.4;
+        // Single clean cedar transition step bridging Suga stone landing (22.40) -> Elevated Overlook deck (22.54)
+        const stepP = toWorld(0, -deckD * 0.5 - 0.24);
+        timber.box(0x6c4830, 3.8, 0.14, 0.52, stepP.x, 22.40 + 0.04, stepP.z, 0, deckYaw, 0);
         const plankD = deckD / plankCount;
         const plankTones = [0x6f4b32, 0x795439, 0x67442c, 0x734e35];
         for (let i = 0; i < plankCount; i++) {
@@ -273,7 +277,11 @@ export class ItomoriSystem {
         }
         for (const lz of [-2.12, 2.12]) {
             const wp = toWorld(0, lz);
-            timber.box(0x523624, deckW + 0.14, 0.18, 0.16, wp.x, oy - 0.16, wp.z, 0, deckYaw, 0);
+            timber.box(0x523624, deckW + 0.14, 0.95, 0.22, wp.x, oy - 0.54, wp.z, 0, deckYaw, 0);
+        }
+        for (const lx of [-3.32, 3.32]) {
+            const wp = toWorld(lx, 0);
+            timber.box(0x4a3121, 0.22, 0.95, deckD + 0.10, wp.x, oy - 0.54, wp.z, 0, deckYaw, 0);
         }
 
         // 2. Front Crater-Edge Scenic Timber Rail (along lz = +2.10 facing the lake)
@@ -356,11 +364,42 @@ export class ItomoriSystem {
             stone.box(stoneTones[i % stoneTones.length], width + 0.35, h, 0.84, cx, 22.40 - h * 0.5, z);
         }
 
-        // Low granite entry bollards framing the causeway head at z = -99.8
+        // Low granite entry bollards + MONUMENTAL 6.8m Mossy Granite Torii Gate framing descent at z = -99.5!
+        const toriiZ = -99.5;
+        const toriiY = 22.40;
+        const tSpan = 2.45;
         for (const side of [-1, 1]) {
-            stone.column(0x70756c, 0.24, 0.29, 0.88, cx + side * 1.92, 22.40 + 0.42, -99.8, 8);
-            stone.column(0x90948b, 0.28, 0.25, 0.12, cx + side * 1.92, 22.40 + 0.90, -99.8, 8);
+            stone.column(0x70756c, 0.24, 0.29, 0.88, cx + side * 2.08, toriiY + 0.42, -97.8, 8);
+            stone.column(0x90948b, 0.28, 0.25, 0.12, cx + side * 2.08, toriiY + 0.90, -97.8, 8);
+            // Torii stone base plinth & inward-canted mossy granite pillar
+            stone.column(0x525951, 0.42, 0.50, 0.62, cx + side * tSpan, toriiY + 0.30, toriiZ, 10);
+            stone.column(0x747a71, 0.29, 0.36, 6.20, cx + side * (tSpan - 0.10), toriiY + 3.40, toriiZ, 12, 0, 0, side * 0.035);
+            // Tall carved stone tōrō beacons flanking the Torii gate
+            stone.lantern(cx + side * 3.35, toriiY, toriiZ + 0.55, { style: 'stone', scale: 1.08, glowColor: 0xffc66b, addHalo: true });
         }
+        // Lower nuki tie-beam + central tablet gakuzuka + curved upturned kasagi lintel
+        stone.box(0x7c8178, 6.20, 0.38, 0.32, cx, toriiY + 5.20, toriiZ);
+        stone.box(0x5e655b, 0.56, 0.96, 0.36, cx, toriiY + 5.82, toriiZ);
+        const kGeo = new THREE.BoxGeometry(7.25, 0.44, 0.58, 14, 1, 1);
+        const kp = kGeo.attributes.position;
+        for (let i = 0; i < kp.count; i++) {
+            const u = kp.getX(i) / 3.625;
+            kp.setY(i, kp.getY(i) + 0.42 * u * u * u * u);
+        }
+        kGeo.computeVertexNormals();
+        stone.put(kGeo, 0x626960, cx, toriiY + 6.45, toriiZ);
+        const cGeo = new THREE.BoxGeometry(7.55, 0.18, 0.68, 14, 1, 1);
+        const cp = cGeo.attributes.position;
+        for (let i = 0; i < cp.count; i++) {
+            const u = cp.getX(i) / 3.775;
+            cp.setY(i, cp.getY(i) + 0.44 * u * u * u * u);
+        }
+        cGeo.computeVertexNormals();
+        stone.put(cGeo, 0x454c46, cx, toriiY + 6.72, toriiZ);
+        // Braided shimenawa rope & white shide across the granite Torii
+        stone.catenaryRope([cx - 2.25, toriiY + 5.02, toriiZ], [cx + 2.25, toriiY + 5.02, toriiZ], {
+            sag: 0.38, strands: 3, radius: 0.08, color: 0xb68e56, shideCount: 5, tasselCount: 2
+        });
 
         // 2. Terraced Descent Slabs from Rim (z = -101.0, y = 22.40) down to Water Edge (z = -118.0, y = 18.05)
         const descentCount = 24;
@@ -372,13 +411,13 @@ export class ItomoriSystem {
             const yPrev = itomoriCausewayHeight(z + descentDz * 0.5);
             const pitch = Math.atan2(yPrev - yNext, descentDz);
             const slabDepth = Math.max(1.25, yTop - 16.5);
-            const wJitter = width - 0.08 + ((i % 3) - 1) * 0.06;
+            const wJitter = width + 0.24 + ((i % 3) - 1) * 0.08;
 
             stone.box(
                 stoneTones[(i * 3) % stoneTones.length],
                 wJitter,
                 slabDepth,
-                descentDz + 0.14,
+                descentDz + 0.16,
                 cx,
                 yTop - slabDepth * 0.5,
                 z,
@@ -387,10 +426,22 @@ export class ItomoriSystem {
                 0
             );
 
-            // Mossy stone curb blocks lining every second step
-            if (i % 2 === 0 && z > -116.8) {
+            // Stepped mossy granite cheek parapets lining both sides of the descent
+            if (i % 2 === 0 && z > -117.2) {
                 for (const side of [-1, 1]) {
-                    stone.box(0x636c5e, 0.28, 0.26, descentDz * 1.6, cx + side * (width * 0.5 + 0.10), yTop + 0.04, z);
+                    stone.box(0x5b6457, 0.36, 0.62, descentDz * 1.9, cx + side * (width * 0.5 + 0.24), yTop + 0.18, z);
+                    stone.box(0x7c8177, 0.42, 0.09, descentDz * 1.95, cx + side * (width * 0.5 + 0.24), yTop + 0.52, z);
+                }
+            }
+            // Warm glowing stone path lanterns every ~4.2m down the sacred descent!
+            if (i === 4 || i === 10 || i === 16 || i === 22) {
+                for (const side of [-1, 1]) {
+                    stone.lantern(cx + side * (width * 0.5 + 0.44), yTop, z, {
+                        style: 'stone',
+                        scale: 0.64,
+                        glowColor: 0xffc66b,
+                        addHalo: false
+                    });
                 }
             }
         }
@@ -508,26 +559,28 @@ export class ItomoriSystem {
                     vec3 reflDir = reflect(-viewDir, normal);
                     float reflElev = clamp(reflDir.y, 0.0, 1.0);
 
-                    // Sky reflection with Makoto Shinkai Kataware-doki cobalt -> violet -> amber enrichment
+                    // Sky reflection with Makoto Shinkai Kataware-doki cobalt -> violet -> amber enrichment + cloud sheen
                     vec3 skyRefl = mix(uSkyHorizonColor, uSkyTopColor, 1.0 - exp(-reflElev * 2.4));
-                    vec3 kataZenith = vec3(0.08, 0.16, 0.48);
-                    vec3 kataMid = vec3(0.56, 0.25, 0.58);
-                    vec3 kataHoriz = vec3(1.0, 0.54, 0.20);
+                    float cloudRefl = smoothstep(0.45, 0.85, sin(p.x * 0.14 + uTime * 0.08 + sin(p.y * 0.18) * 1.2) * 0.5 + 0.5);
+                    skyRefl = mix(skyRefl, vec3(0.92, 0.94, 0.98), cloudRefl * 0.24 * (1.0 - uKatawareFactor));
+                    vec3 kataZenith = vec3(0.06, 0.13, 0.46);
+                    vec3 kataMid = vec3(0.54, 0.22, 0.56);
+                    vec3 kataHoriz = vec3(1.0, 0.54, 0.18);
                     vec3 kataRefl = mix(kataHoriz, kataMid, smoothstep(0.0, 0.28, reflElev));
                     kataRefl = mix(kataRefl, kataZenith, smoothstep(0.24, 0.75, reflElev));
-                    skyRefl = mix(skyRefl, kataRefl, uKatawareFactor * 0.82);
+                    skyRefl = mix(skyRefl, kataRefl, uKatawareFactor * 0.88);
 
-                    // Emerald volcanic caldera depth tint (jade shallows near island & shore, deep emerald basin)
-                    float shallowIsland = 1.0 - smoothstep(uIslandRadius - 0.5, uIslandRadius + 4.8, dist);
-                    float shallowOuter = smoothstep(uLakeRadius - 5.2, uLakeRadius - 0.3, dist);
+                    // Emerald volcanic caldera depth tint (clearer turquoise shallows near island & shore)
+                    float shallowIsland = 1.0 - smoothstep(uIslandRadius - 0.5, uIslandRadius + 5.2, dist);
+                    float shallowOuter = smoothstep(uLakeRadius - 5.5, uLakeRadius - 0.3, dist);
                     float shallow = clamp(max(shallowIsland, shallowOuter), 0.0, 1.0);
-                    vec3 deepEmerald = vec3(0.045, 0.23, 0.22);
-                    vec3 jadeShallow = vec3(0.14, 0.44, 0.36);
+                    vec3 deepEmerald = vec3(0.032, 0.18, 0.22);
+                    vec3 jadeShallow = vec3(0.14, 0.48, 0.40);
                     vec3 waterBody = mix(deepEmerald, jadeShallow, shallow);
 
                     // Schlick Fresnel mirror blend (high mirror polish like Itomori's still crater lake)
                     float ndotv = max(dot(normal, viewDir), 0.0);
-                    float fresnel = clamp(0.14 + 0.82 * pow(1.0 - ndotv, 3.6), 0.0, 0.96);
+                    float fresnel = clamp(0.22 + 0.76 * pow(1.0 - ndotv, 3.1), 0.0, 0.96);
                     vec3 col = mix(waterBody, skyRefl, fresnel);
 
                     // Solar specular sparkle
@@ -603,12 +656,12 @@ export class ItomoriSystem {
         const barkMid = 0x563f2d;
         const barkMoss = 0x4b4730;
 
-        // 1. Gnarled Multi-Trunk Tapered Core & Flaring Buttress Roots (14m total silhouette)
-        // Central massive hollow-fluted cedar bole rising to 10.4m
-        tree.column(barkMid, 1.38, 1.72, 3.8, gx, gy + 1.85, gz, 12);
-        tree.column(barkDark, 1.02, 1.40, 3.6, gx + 0.06, gy + 5.25, gz - 0.05, 11, 0.04, 0, -0.03);
-        tree.column(barkMid, 0.56, 1.04, 3.4, gx - 0.04, gy + 8.45, gz + 0.04, 10, -0.05, 0, 0.04);
-        tree.column(barkDark, 0.22, 0.56, 2.8, gx + 0.02, gy + 11.2, gz - 0.02, 8);
+        // 1. Monumental ~23.5m Ancient Sacred Cedar Trunk & Flaring Buttress Roots
+        tree.column(barkMid, 1.62, 2.08, 5.2, gx, gy + 2.55, gz, 12);
+        tree.column(barkDark, 1.24, 1.65, 5.4, gx + 0.08, gy + 7.45, gz - 0.06, 11, 0.04, 0, -0.03);
+        tree.column(barkMid, 0.82, 1.26, 5.2, gx - 0.06, gy + 12.4, gz + 0.05, 10, -0.05, 0, 0.04);
+        tree.column(barkDark, 0.44, 0.82, 4.8, gx + 0.04, gy + 17.0, gz - 0.03, 9);
+        tree.column(barkMid, 0.18, 0.44, 3.6, gx - 0.02, gy + 20.8, gz + 0.02, 8);
 
         // 7 gnarled buttress roots clutching the mossy sanctuary mound + flanking twin root-ribs
         for (let i = 0; i < 7; i++) {
@@ -683,11 +736,13 @@ export class ItomoriSystem {
         // 3. Sweeping Ancient Boughs & Layered Matte Mossy/Cedar Canopy Tiers (NO glossy spheres!)
         const canopyTones = [0x26442d, 0x2f5336, 0x3b623f, 0x213b27, 0x476f45, 0x335a38];
         const boughTiers = [
-            { y: 6.4, count: 7, reach: 4.55, frondR: 2.15, frondH: 0.78, spreadTilt: 0.22 },
-            { y: 8.1, count: 8, reach: 4.10, frondR: 1.95, frondH: 0.74, spreadTilt: 0.18 },
-            { y: 9.7, count: 7, reach: 3.35, frondR: 1.75, frondH: 0.70, spreadTilt: 0.15 },
-            { y: 11.2, count: 6, reach: 2.35, frondR: 1.55, frondH: 0.68, spreadTilt: 0.12 },
-            { y: 12.6, count: 5, reach: 1.35, frondR: 1.30, frondH: 0.66, spreadTilt: 0.08 }
+            { y: 7.4, count: 7, reach: 5.4, frondR: 2.55, frondH: 0.92, spreadTilt: 0.22 },
+            { y: 9.8, count: 8, reach: 5.0, frondR: 2.35, frondH: 0.88, spreadTilt: 0.19 },
+            { y: 12.2, count: 8, reach: 4.4, frondR: 2.15, frondH: 0.84, spreadTilt: 0.16 },
+            { y: 14.5, count: 7, reach: 3.7, frondR: 1.95, frondH: 0.80, spreadTilt: 0.14 },
+            { y: 16.8, count: 6, reach: 2.9, frondR: 1.75, frondH: 0.76, spreadTilt: 0.12 },
+            { y: 19.0, count: 6, reach: 2.1, frondR: 1.55, frondH: 0.72, spreadTilt: 0.10 },
+            { y: 20.9, count: 5, reach: 1.35, frondR: 1.35, frondH: 0.68, spreadTilt: 0.08 }
         ];
 
         let toneIdx = 0;
@@ -745,9 +800,9 @@ export class ItomoriSystem {
             }
         }
 
-        // Crown spire foliage plates topping out at ~14.2m
-        tree.column(0x365d3b, 0.22, 1.85, 1.15, gx, gy + 13.45, gz, 7);
-        tree.column(0x456e44, 0.10, 1.15, 0.85, gx + 0.12, gy + 14.05, gz - 0.10, 7);
+        // Crown spire foliage plates topping out at ~23.5m
+        tree.column(0x365d3b, 0.28, 2.25, 1.35, gx, gy + 22.15, gz, 7);
+        tree.column(0x456e44, 0.12, 1.40, 1.05, gx + 0.14, gy + 23.05, gz - 0.12, 7);
 
         // 4. Sacred Stone Sanctuary Apron, Offering Slab & 4 Glowing Stone Tōrō Lanterns
         // Circular mossy stone shrine ring around the roots
@@ -758,13 +813,13 @@ export class ItomoriSystem {
         shrine.box(0x8c9087, 1.45, 0.24, 0.86, gx, gy + 0.14, gz + 3.45);
         shrine.box(0x6e746a, 1.62, 0.12, 1.02, gx, gy + 0.02, gz + 3.45);
 
-        // 4 Carved Stone Tōrō Lanterns at diagonal sanctuary points (keeping south prayer approach wide open!)
-        const lanternAngles = [Math.PI * 0.24, Math.PI * 0.76, -Math.PI * 0.24, -Math.PI * 0.76];
+        // 6 Carved Stone Tōrō Lanterns encircling the ancient sacred shrine ring (south approach wide open!)
+        const lanternAngles = [Math.PI * 0.19, Math.PI * 0.81, -Math.PI * 0.16, -Math.PI * 0.84, Math.PI * 0.02, -Math.PI * 0.50];
         this._lanternPositions = [];
         for (const ang of lanternAngles) {
-            const lx = gx + Math.cos(ang) * 4.55;
-            const lz = gz + Math.sin(ang) * 4.55;
-            shrine.lantern(lx, gy, lz, { style: 'stone', scale: 0.96, glowColor: 0xffc66b, addHalo: true });
+            const lx = gx + Math.cos(ang) * 4.65;
+            const lz = gz + Math.sin(ang) * 4.65;
+            shrine.lantern(lx, gy, lz, { style: 'stone', scale: 1.02, glowColor: 0xffc66b, addHalo: true });
             this._lanternPositions.push({ x: lx, z: lz, radius: 0.48 });
         }
 

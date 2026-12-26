@@ -92,13 +92,34 @@ export function sampleExpansionHeight(x, z, coreHeight) {
             calderaH = 14.2;
         } else if (rC < 32.5) {
             calderaH = lerp(14.2, rimH, smoothstep(25.5, 32.5, rC));
-        } else if (rC <= 40.5) {
+        } else if (rC <= 41.5) {
             calderaH = rimH;
         } else {
-            calderaH = lerp(rimH, 15.2, smoothstep(40.5, 62, rC));
+            calderaH = lerp(rimH, 15.2, smoothstep(41.5, 62, rC));
         }
         const calderaBlend = 1 - smoothstep(42, 66, rC);
         h = lerp(h, calderaH, calderaBlend);
+    }
+
+    // 4b. Smooth SW-to-S rim walk shelf (r = 30.8..39.5m) connecting Overlook (104.3,-104.3)
+    // to Causeway Head (125,-99) cleanly at y = 22.40m (zero drop/step jump).
+    if (rC >= 29.8 && rC <= 41.5 && dzC > 8.0 && dxC < 8.0) {
+        const shelfW = smoothstep(29.8, 31.2, rC) * (1 - smoothstep(38.8, 41.5, rC)) *
+            smoothstep(8.0, 14.0, dzC) * (1 - smoothstep(4.0, 8.0, dxC));
+        h = lerp(h, 22.40, shelfW);
+    }
+
+    // 4c. Recess grass strictly beneath Overlook cedar deck (104.3, -104.3) and Causeway stone rim apron
+    const rOv = Math.hypot(x - 104.3, z + 104.3);
+    if (rOv < 3.4) {
+        const ovRecess = 1 - smoothstep(2.4, 3.4, rOv);
+        h = lerp(h, 22.24, ovRecess);
+    }
+    const cwDx = Math.max(122.9 - x, x - 127.1, 0);
+    const cwDz = Math.max(-101.2 - z, z - (-96.6), 0);
+    const cwDist = Math.hypot(cwDx, cwDz);
+    if (cwDist < 1.2) {
+        h = lerp(h, 22.24, 1 - smoothstep(0.0, 1.2, cwDist));
     }
 
     // 5. Suga Stairs Hillside Ramp: (86, -86, y=15.2m) -> (103, -103, y=22.4m)

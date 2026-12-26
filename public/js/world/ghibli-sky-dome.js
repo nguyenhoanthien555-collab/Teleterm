@@ -102,42 +102,199 @@ export class GhibliSkyDome {
 
             varying vec3 vWorldPosition;
 
+            float hash21(vec2 p) {
+                p = fract(p * vec2(127.1, 311.7));
+                p += dot(p, p + 34.5);
+                return fract(p.x * p.y);
+            }
+
+            float vnoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + vec2(1.0, 0.0));
+                float c = hash21(i + vec2(0.0, 1.0));
+                float d = hash21(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+            }
+
+            float fbm(vec2 p) {
+                float v = 0.0;
+                float a = 0.5;
+                mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+                for (int i = 0; i < 5; i++) {
+                    v += a * vnoise(p);
+                    p = rot * p * 2.04 + vec2(11.3, 7.1);
+                    a *= 0.5;
+                }
+                return v;
+            }
+
+            // Seamless cylindrical coordinate from azimuth so zero seam appears at +-PI
+            vec2 seamFreeAz(float lon, float freq, float drift) {
+                float ang = lon * 6.2831853 + drift;
+                return vec2(cos(ang), sin(ang)) * freq;
+            }
+
             void main() {
                 vec3 dir = normalize(vWorldPosition - cameraPosition);
+                vec3 sunDir = normalize(uSunPosition);
                 float elevation = clamp(dir.y, 0.0, 1.0);
-                vec3 skyColor = mix(uSkyHorizonColor, uSkyTopColor, 1.0 - exp(-elevation * 2.55));
+                float lon = atan(dir.z, dir.x) * 0.1591549;
+                float daylight = smoothstep(-0.08, 0.14, sunDir.y);
+                float golden = smoothstep(-0.06, 0.12, sunDir.y) * (1.0 - smoothstep(0.18, 0.46, sunDir.y));
+                float duskGlow = clamp(max(uKatawareFactor, golden * 0.85), 0.0, 1.0);
 
-                // Kataware-doki (17:30-18:45) Makoto Shinkai twilight enrichment:
-                // deep cobalt zenith -> luminous violet-magenta mid-sky -> molten amber-gold horizon
-                if (uKatawareFactor > 0.001) {
-                    vec3 kataZenith = vec3(0.06, 0.13, 0.44);
-                    vec3 kataMid = vec3(0.50, 0.21, 0.56);
-                    vec3 kataRose = vec3(0.95, 0.34, 0.34);
-                    vec3 kataAmber = vec3(1.0, 0.56, 0.18);
+                // 1. Rich Makoto Shinkai Sky Gradient (vivid cobalt zenith -> cerulean -> pearl-aqua horizon)
+                vec3 shinkaiTop = vec3(0.04, 0.25, 0.72);
+                vec3 shinkaiMid = vec3(0.16, 0.54, 0.92);
+                vec3 shinkaiHor = vec3(0.68, 0.86, 0.96);
+                vec3 daySky = mix(shinkaiHor, shinkaiMid, smoothstep(0.0, 0.28, elevation));
+                daySky = mix(daySky, shinkaiTop, smoothstep(0.22, 0.82, elevation));
 
-                    vec3 kataSky = mix(kataAmber, kataRose, smoothstep(0.0, 0.12, elevation));
-                    kataSky = mix(kataSky, kataMid, smoothstep(0.08, 0.34, elevation));
-                    kataSky = mix(kataSky, kataZenith, smoothstep(0.30, 0.78, elevation));
-                    skyColor = mix(skyColor, kataSky, uKatawareFactor * 0.86);
+                vec3 baseSky = mix(uSkyHorizonColor, uSkyTopColor, 1.0 - exp(-elevation * 2.65));
+                vec3 skyColor = mix(baseSky, daySky, daylight * (1.0 - uNightFactor) * 0.78);
+
+                // Golden Hour & Dawn alpenglow wash
+                if (golden > 0.001 && uNightFactor < 0.85) {
+                    vec3 goldHor = vec3(1.00, 0.66, 0.36);
+                    vec3 goldMid = vec3(0.84, 0.46, 0.54);
+                    vec3 goldTop = vec3(0.14, 0.26, 0.62);
+                    vec3 gSky = mix(goldHor, goldMid, smoothstep(0.0, 0.22, elevation));
+                    gSky = mix(gSky, goldTop, smoothstep(0.20, 0.72, elevation));
+                    skyColor = mix(skyColor, gSky, golden * 0.48 * (1.0 - uKatawareFactor * 0.7));
                 }
 
+                // Kataware-doki (17:30-18:45) molten twilight gradient
+                if (uKatawareFactor > 0.001) {
+                    vec3 kataZenith = vec3(0.045, 0.095, 0.36);
+                    vec3 kataMid = vec3(0.46, 0.16, 0.52);
+                    vec3 kataRose = vec3(0.96, 0.30, 0.34);
+                    vec3 kataAmber = vec3(1.0, 0.54, 0.16);
+                    vec3 kataSky = mix(kataAmber, kataRose, smoothstep(0.0, 0.13, elevation));
+                    kataSky = mix(kataSky, kataMid, smoothstep(0.09, 0.34, elevation));
+                    kataSky = mix(kataSky, kataZenith, smoothstep(0.30, 0.78, elevation));
+                    skyColor = mix(skyColor, kataSky, uKatawareFactor * 0.90);
+                }
+
+                // Velvet starry night gradient + sweeping diagonal Milky Way nebula band
+                if (uNightFactor > 0.01 && dir.y > -0.02) {
+                    vec3 nightZenith = vec3(0.012, 0.024, 0.078);
+                    vec3 nightMid = vec3(0.028, 0.052, 0.145);
+                    vec3 nightHor = vec3(0.072, 0.105, 0.215);
+                    vec3 nSky = mix(nightHor, nightMid, smoothstep(0.0, 0.26, elevation));
+                    nSky = mix(nSky, nightZenith, smoothstep(0.22, 0.78, elevation));
+
+                    // Sweeping Milky Way band angled across the zenith
+                    vec3 mwAxis = normalize(vec3(0.42, 0.62, -0.66));
+                    float mwDist = abs(dot(dir, mwAxis));
+                    float mwBand = exp(-mwDist * mwDist * 13.5) * smoothstep(0.04, 0.26, elevation);
+                    vec2 mwUv = vec2(dot(dir, vec3(0.75, 0.15, 0.64)), dir.y) * 5.2;
+                    float mwNeb = fbm(mwUv + vec2(0.0, uTime * 0.002));
+                    float mwDust = fbm(mwUv * 2.1 + 4.3);
+                    vec3 mwCol = mix(vec3(0.09, 0.14, 0.38), vec3(0.34, 0.24, 0.58), mwNeb);
+                    mwCol = mix(mwCol, vec3(0.18, 0.52, 0.78), smoothstep(0.55, 0.85, mwNeb) * 0.65);
+                    mwCol *= smoothstep(0.26, 0.78, mwNeb) * (1.0 - smoothstep(0.58, 0.90, mwDust) * 0.55);
+                    nSky += mwCol * mwBand * 0.95;
+
+                    skyColor = mix(skyColor, nSky, uNightFactor * 0.92);
+                }
+
+                // Ground bounce below horizon
                 skyColor = mix(skyColor, uSkyGroundColor, smoothstep(0.0, 0.53, -dir.y));
 
-                float longitude = atan(dir.z, dir.x) * 0.159155;
-                vec2 cloudUv = vec2(longitude + 0.5 + uTime * 0.00040, elevation);
-                float cloud = texture2D(uCloudMask, cloudUv).r;
-                float cloudLayer = smoothstep(0.045, 0.18, elevation) * (1.0 - smoothstep(0.54, 0.91, elevation));
-                vec3 cloudTint = mix(uSkyHorizonColor * 0.72, vec3(0.88, 0.88, 0.83), 0.46);
-                vec3 kataCloudTint = mix(vec3(1.0, 0.62, 0.36), vec3(0.84, 0.44, 0.64), smoothstep(0.10, 0.42, elevation));
-                cloudTint = mix(cloudTint, kataCloudTint, uKatawareFactor * 0.80);
-                skyColor = mix(skyColor, cloudTint, cloud * cloudLayer * (0.78 - 0.51 * uNightFactor));
-
-                vec3 sunDir = normalize(uSunPosition);
+                // 2. Solar Mie Halo + Subtle Crepuscular Sunburst Rays (before cloud occlusion)
                 float cosSun = dot(dir, sunDir);
-                float daylight = smoothstep(-0.07, 0.08, sunDir.y);
-                float mieCorona = pow(max(0.0, cosSun), 24.0) * 0.24 * daylight;
-                float sunDisc = smoothstep(0.9990, 0.9997, cosSun) * 1.08 * daylight;
+                float forwardScatter = pow(max(0.0, cosSun), 8.0);
+                float rayAz = atan(dir.z - sunDir.z, dir.x - sunDir.x);
+                float crepuscular = pow(max(0.0, cos(rayAz * 9.0 + uTime * 0.04) * 0.5 + 0.5), 4.0)
+                    * pow(max(0.0, cosSun), 5.0) * (1.0 - smoothstep(0.05, 0.52, elevation)) * daylight * (0.11 + 0.14 * duskGlow);
+                skyColor += uSunGlowColor * (forwardScatter * 0.14 * daylight + crepuscular);
 
+                // 3. Towering Makoto Shinkai Cumulonimbus Cloud Castles (Nyudogumo)
+                if (dir.y > -0.02) {
+                    vec2 towerAz = seamFreeAz(lon, 2.35, uTime * 0.0045);
+                    float towerSeed = fbm(towerAz * 1.15 + vec2(3.7, -1.9));
+                    float peakSeed = fbm(towerAz * 2.55 + vec2(-2.4, 5.1));
+                    // Sculpt 4-6 monumental anvil towers around the horizon with crisp clear azure gaps between!
+                    float towerMask = smoothstep(0.36, 0.68, towerSeed);
+                    float towerTop = mix(0.075, 0.36, towerMask) + peakSeed * 0.115 * towerMask;
+                    float flatBase = 0.028 + fbm(towerAz * 3.1 + 1.2) * 0.018;
+
+                    // Vertical envelope + multi-octave billow sculpting
+                    float inVert = smoothstep(flatBase - 0.018, flatBase + 0.032, elevation)
+                        * (1.0 - smoothstep(towerTop - 0.075, towerTop + 0.012, elevation));
+                    vec2 puffUv = seamFreeAz(lon, 3.8, uTime * 0.0045) + vec2(elevation * 2.9, -elevation * 4.2);
+                    float billow = fbm(puffUv * 1.85);
+                    float detail = fbm(puffUv * 4.2 + vec2(5.4, 2.1));
+                    float cloudField = inVert * (0.58 + 0.52 * billow + 0.22 * detail);
+
+                    // Crisp painterly anime edge quantization
+                    float cloudAlpha = smoothstep(0.38, 0.56, cloudField) * (1.0 - smoothstep(0.45, 0.55, elevation));
+
+                    // Directional light estimate toward sun & crest height (gives bold 3D anime volume!)
+                    vec2 sunAzOffset = normalize(sunDir.xz + vec2(0.0001)) * 0.16;
+                    float sampleUp = fbm((puffUv + vec2(sunAzOffset.x * 0.35, 0.22)) * 1.85);
+                    float crestLight = clamp((elevation - flatBase) / max(0.08, towerTop - flatBase), 0.0, 1.0);
+                    float litFactor = clamp(0.18 + crestLight * 0.68 + (billow - sampleUp) * 1.45 + max(0.0, cosSun) * 0.28, 0.0, 1.0);
+                    float shadeStep = smoothstep(0.22, 0.62, litFactor);
+                    float brightStep = smoothstep(0.58, 0.88, litFactor);
+
+                    // Palette per time of day (kept <= 0.92 linear in midday so bloom stays selective!)
+                    vec3 dayShadow = vec3(0.40, 0.50, 0.72);
+                    vec3 dayMid = vec3(0.68, 0.75, 0.86);
+                    vec3 dayCrest = vec3(0.88, 0.89, 0.87);
+
+                    vec3 duskShadow = vec3(0.26, 0.14, 0.38);
+                    vec3 duskMid = vec3(0.76, 0.30, 0.44);
+                    vec3 duskCrest = vec3(0.96, 0.68, 0.38);
+
+                    vec3 nightShadow = vec3(0.032, 0.045, 0.10);
+                    vec3 nightMid = vec3(0.08, 0.11, 0.21);
+                    vec3 nightCrest = vec3(0.22, 0.29, 0.44);
+
+                    vec3 cShadow = mix(dayShadow, duskShadow, duskGlow);
+                    vec3 cMid = mix(dayMid, duskMid, duskGlow);
+                    vec3 cCrest = mix(dayCrest, duskCrest, duskGlow);
+
+                    cShadow = mix(cShadow, nightShadow, uNightFactor);
+                    cMid = mix(cMid, nightMid, uNightFactor);
+                    cCrest = mix(cCrest, nightCrest, uNightFactor);
+
+                    vec3 cloudCol = mix(cShadow, cMid, shadeStep);
+                    cloudCol = mix(cloudCol, cCrest, brightStep);
+
+                    // Silver lining forward scattering along thin sun-facing cloud rims
+                    float rimMask = cloudAlpha * (1.0 - smoothstep(0.48, 0.78, cloudField));
+                    vec3 rimTint = mix(vec3(0.98, 0.94, 0.86), vec3(1.0, 0.64, 0.32), duskGlow);
+                    rimTint = mix(rimTint, vec3(0.55, 0.70, 0.92), uNightFactor);
+                    cloudCol += rimTint * rimMask * (0.14 + 0.34 * pow(max(0.0, cosSun), 6.0));
+
+                    // Layer 4: High-Altitude Wind-Swept Cirrus Wisps (elev 0.24..0.88)
+                    vec2 cirrusAz = seamFreeAz(lon, 1.55, uTime * 0.0022);
+                    vec2 cPlane = cirrusAz / (0.28 + elevation * 1.15);
+                    float cStreak = fbm(vec2(cPlane.x * 2.6 + cPlane.y * 0.9, cPlane.y * 6.8 - cPlane.x * 1.1));
+                    float cirrusMask = smoothstep(0.58, 0.82, cStreak)
+                        * smoothstep(0.20, 0.36, elevation) * (1.0 - smoothstep(0.74, 0.95, elevation));
+                    vec3 cirrusTint = mix(vec3(0.84, 0.88, 0.94), vec3(0.98, 0.66, 0.56), duskGlow);
+                    cirrusTint = mix(cirrusTint, vec3(0.18, 0.25, 0.42), uNightFactor);
+                    skyColor = mix(skyColor, cirrusTint, cirrusMask * (0.42 - 0.24 * uNightFactor));
+
+                    // Blend towering cumulonimbus cloud castles smoothly over sky & cirrus
+                    float castleOpacity = cloudAlpha * mix(0.92, 0.48, uNightFactor);
+                    skyColor = mix(skyColor, cloudCol, castleOpacity);
+
+                    // Soft atmospheric veil uniting horizon base seamlessly into mountain haze
+                    float horBaseHaze = (1.0 - smoothstep(0.0, 0.065, elevation)) * 0.38;
+                    vec3 hazeCol = mix(uSkyHorizonColor, vec3(0.96, 0.64, 0.44), duskGlow * 0.6);
+                    hazeCol = mix(hazeCol, vec3(0.075, 0.11, 0.22), uNightFactor);
+                    skyColor = mix(skyColor, hazeCol, horBaseHaze);
+                }
+
+                // Sun & Moon crisp celestial discs
+                float mieCorona = pow(max(0.0, cosSun), 28.0) * 0.28 * daylight;
+                float sunDisc = smoothstep(0.9989, 0.9996, cosSun) * 1.35 * daylight;
                 vec3 finalColor = skyColor + uSunGlowColor * (mieCorona + sunDisc);
 
                 // Twin Tiamat Comet streaking directly above Itomori Crater during Kataware-doki (+0 draw calls!)
@@ -154,25 +311,22 @@ export class GhibliSkyDome {
                         float across = dot(dOff, tPerp);
                         float r2 = along * along + across * across;
 
-                        // Primary radiant cyan-white Tiamat nucleus + soft coma + diffraction star glints
                         float primaryCore = exp(-r2 * 5200.0);
                         float primaryHalo = exp(-r2 * 420.0);
-                        float starCross = exp(-abs(along) * 140.0) * exp(-abs(across) * 26.0) * 0.42
-                            + exp(-abs(across) * 140.0) * exp(-abs(along) * 26.0) * 0.42;
+                        float starCross = exp(-abs(along) * 140.0) * exp(-abs(across) * 26.0) * 0.45
+                            + exp(-abs(across) * 140.0) * exp(-abs(along) * 26.0) * 0.45;
 
-                        // Primary gracefully fanning ion/dust tail
                         float tailLen = max(0.0, along);
-                        float tailWidth = 0.0075 + tailLen * 0.078;
-                        float tailMask = smoothstep(-0.004, 0.014, along) * exp(-tailLen * 6.4);
+                        float tailWidth = 0.0075 + tailLen * 0.082;
+                        float tailMask = smoothstep(-0.004, 0.014, along) * exp(-tailLen * 6.0);
                         float tailCore = exp(-pow(across / (tailWidth * 0.42), 2.0)) * tailMask;
                         float tailDust = exp(-pow(across / tailWidth, 2.0)) * tailMask;
                         float tailShimmer = 0.88 + 0.12 * sin(tailLen * 84.0 - uTime * 2.4 + across * 40.0);
 
-                        vec3 primaryCol = vec3(0.88, 0.98, 1.0) * (primaryCore * 2.1 + starCross)
-                            + vec3(0.44, 0.84, 1.0) * (primaryHalo * 0.78 + tailCore * 1.05 * tailShimmer)
-                            + vec3(0.54, 0.62, 0.98) * (tailDust * 0.46 * tailShimmer);
+                        vec3 primaryCol = vec3(0.90, 0.99, 1.0) * (primaryCore * 2.3 + starCross)
+                            + vec3(0.42, 0.85, 1.0) * (primaryHalo * 0.84 + tailCore * 1.15 * tailShimmer)
+                            + vec3(0.56, 0.60, 1.0) * (tailDust * 0.50 * tailShimmer);
 
-                        // Splitting crimson-amber Tiamat fragment curving downward from the primary nucleus
                         vec2 fragOrigin = vec2(0.052, -0.026);
                         vec2 df = vec2(along, across) - fragOrigin;
                         float fR2 = dot(df, df);
@@ -181,28 +335,26 @@ export class GhibliSkyDome {
 
                         float splitAlong = max(0.0, df.x);
                         float splitCurve = df.y + splitAlong * 0.24 + splitAlong * splitAlong * 0.85;
-                        float splitWidth = 0.0055 + splitAlong * 0.062;
-                        float splitMask = smoothstep(-0.003, 0.012, df.x) * exp(-splitAlong * 8.2);
+                        float splitWidth = 0.0055 + splitAlong * 0.064;
+                        float splitMask = smoothstep(-0.003, 0.012, df.x) * exp(-splitAlong * 8.0);
                         float splitCore = exp(-pow(splitCurve / (splitWidth * 0.45), 2.0)) * splitMask;
                         float splitDust = exp(-pow(splitCurve / splitWidth, 2.0)) * splitMask;
 
-                        vec3 fragCol = vec3(1.0, 0.82, 0.44) * (fragCore * 1.85)
-                            + vec3(1.0, 0.34, 0.26) * (fragHalo * 0.72 + splitCore * 0.95)
-                            + vec3(0.98, 0.56, 0.24) * (splitDust * 0.48);
+                        vec3 fragCol = vec3(1.0, 0.84, 0.46) * (fragCore * 2.0)
+                            + vec3(1.0, 0.34, 0.26) * (fragHalo * 0.78 + splitCore * 1.02)
+                            + vec3(0.98, 0.56, 0.24) * (splitDust * 0.52);
 
                         float horizFade = smoothstep(0.02, 0.14, elevation);
                         finalColor += (primaryCol + fragCol) * uKatawareFactor * horizFade;
                     }
                 }
 
-                // 3. Lunar Disc & Soft Silvery Moon Halo
+                // Luminous Lunar Disc & Silvery Corona
                 vec3 moonDir = -sunDir;
                 float cosMoon = dot(dir, moonDir);
-                float moonDisc = smoothstep(0.9992, 0.9997, cosMoon) * 0.85 * uNightFactor;
-                float moonHalo = pow(max(0.0, cosMoon), 28.0) * 0.15 * uNightFactor;
-                vec3 moonTint = vec3(0.82, 0.92, 1.0);
-
-                finalColor += moonTint * (moonDisc + moonHalo);
+                float moonDisc = smoothstep(0.9991, 0.99965, cosMoon) * 1.15 * uNightFactor;
+                float moonHalo = pow(max(0.0, cosMoon), 22.0) * 0.22 * uNightFactor;
+                finalColor += vec3(0.84, 0.92, 1.0) * (moonDisc + moonHalo);
 
                 gl_FragColor = vec4(finalColor, 1.0);
                 #include <tonemapping_fragment>
@@ -225,34 +377,46 @@ export class GhibliSkyDome {
     }
 
     initStarfield() {
-        const starCount = 1200;
+        const starCount = 1800;
         const starGeo = new THREE.BufferGeometry();
 
         const positions = new Float32Array(starCount * 3);
         const twinkleFreqs = new Float32Array(starCount);
         const twinklePhases = new Float32Array(starCount);
         const starSizes = new Float32Array(starCount);
+        const starColors = new Float32Array(starCount * 3);
 
         const radius = 740;
+        const palette = [
+            [0.95, 0.97, 1.0],
+            [0.78, 0.88, 1.0],
+            [1.0, 0.91, 0.78],
+            [1.0, 0.80, 0.86],
+            [0.82, 0.96, 1.0]
+        ];
 
         for (let i = 0; i < starCount; i++) {
-            // Distribute across upper hemisphere (elevation y between 0.06 and 1.0)
-            const phi = Math.acos(THREE.MathUtils.randFloat(0.06, 0.98));
+            const phi = Math.acos(THREE.MathUtils.randFloat(0.06, 0.99));
             const theta = THREE.MathUtils.randFloat(0, Math.PI * 2);
 
             positions[i * 3 + 0] = radius * Math.sin(phi) * Math.cos(theta);
             positions[i * 3 + 1] = radius * Math.cos(phi);
             positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
 
-            twinkleFreqs[i] = THREE.MathUtils.randFloat(1.5, 4.0);
+            twinkleFreqs[i] = THREE.MathUtils.randFloat(1.3, 4.2);
             twinklePhases[i] = THREE.MathUtils.randFloat(0, Math.PI * 2);
-            starSizes[i] = THREE.MathUtils.randFloat(2.5, 5.0);
+            starSizes[i] = i < 160 ? THREE.MathUtils.randFloat(5.2, 8.2) : THREE.MathUtils.randFloat(2.0, 4.4);
+            const tint = palette[i % palette.length];
+            starColors[i * 3 + 0] = tint[0];
+            starColors[i * 3 + 1] = tint[1];
+            starColors[i * 3 + 2] = tint[2];
         }
 
         starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
         starGeo.setAttribute('aFreq', new THREE.BufferAttribute(twinkleFreqs, 1));
         starGeo.setAttribute('aPhase', new THREE.BufferAttribute(twinklePhases, 1));
         starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+        starGeo.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3));
 
         const starUniforms = {
             uTime: { value: 0.0 },
@@ -263,38 +427,38 @@ export class GhibliSkyDome {
             attribute float aFreq;
             attribute float aPhase;
             attribute float aSize;
+            attribute vec3 aColor;
 
             uniform float uTime;
             uniform float uNightFactor;
 
             varying float vAlpha;
+            varying vec3 vColor;
 
             void main() {
-                // Non-uniform harmonic twinkle: sin(t * freq + phase)
-                float twinkle = 0.65 + 0.35 * sin(uTime * aFreq + aPhase);
-                vAlpha = twinkle * uNightFactor;
+                float twinkle = 0.62 + 0.38 * sin(uTime * aFreq + aPhase);
+                vAlpha = twinkle * smoothstep(0.05, 0.65, uNightFactor);
+                vColor = aColor;
 
                 vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                gl_PointSize = aSize * (300.0 / -mvPosition.z) * (0.8 + 0.2 * twinkle);
+                gl_PointSize = aSize * (300.0 / max(1.0, -mvPosition.z)) * (0.82 + 0.18 * twinkle);
                 gl_Position = projectionMatrix * mvPosition;
             }
         `;
 
         const starFragmentShader = `
             varying float vAlpha;
+            varying vec3 vColor;
 
             void main() {
                 if (vAlpha <= 0.01) discard;
-
-                // Circular anti-aliased star point
                 vec2 coord = gl_PointCoord - vec2(0.5);
                 float dist = length(coord);
                 if (dist > 0.5) discard;
 
-                float core = smoothstep(0.5, 0.0, dist);
-                vec3 starColor = vec3(0.92, 0.96, 1.0);
-
-                gl_FragColor = vec4(starColor, core * vAlpha);
+                float core = smoothstep(0.24, 0.0, dist);
+                float halo = pow(max(0.0, 1.0 - dist * 2.0), 2.8) * 0.55;
+                gl_FragColor = vec4(vColor, (core + halo) * vAlpha);
             }
         `;
 

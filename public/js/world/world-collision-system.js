@@ -3,6 +3,7 @@ import { EXPANSION_BOUNDS } from './expansion-terrain.js';
 import { aburayaWalkableHeight, constrainAburayaBridge } from './aburaya-layout.js';
 import { itomoriWalkableHeight, constrainSugaStairs, constrainItomori } from './itomori-layout.js';
 import { umiharaWalkableHeight, constrainUmihara } from './umihara-layout.js';
+import { weatheringGateWalkableHeight, constrainWeatheringGate } from './weathering-layout.js';
 import { COTTAGES, GALLERY, pierFloor } from './landmark-layout.js';
 import { SUMMIT_SHRINE, SUMMIT_LAMPS, CEDAR_LAMPS } from './northern-layout.js';
 import {
@@ -288,6 +289,8 @@ export class WorldCollisionSystem {
         if (itomoriY !== null) return itomoriY;
         const umiharaY = umiharaWalkableHeight(x, z);
         if (umiharaY !== null) return umiharaY;
+        const weatheringY = weatheringGateWalkableHeight(x, z);
+        if (weatheringY !== null) return weatheringY;
 
         // The circular overlook follows the hillside at each gravel vertex.
         return this.terrain ? getOverlookFloor(this.terrain, x, z, rawY) : rawY;
@@ -430,6 +433,10 @@ export class WorldCollisionSystem {
         const umiharaPos = constrainUmihara(resX, resZ, radius);
         resX = umiharaPos.x;
         resZ = umiharaPos.z;
+
+        const weatheringPos = constrainWeatheringGate(resX, resZ, radius);
+        resX = weatheringPos.x;
+        resZ = weatheringPos.z;
 
         return { x: resX, z: resZ };
     }

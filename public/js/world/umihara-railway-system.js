@@ -325,10 +325,9 @@ export class UmiharaRailwaySystem {
         const deckEastY = this._groundY(cx + 3.1, cz);
         const deckSlope = Math.atan2(deckEastY - deckWestY, 6.2);
         const deckMidY = (deckWestY + deckEastY) * 0.5;
-        // Smooth concrete road crossing deck between x = 30.8..37.2 rooted cleanly into road sand
-        concrete.box(0x9a968c, 6.2, 0.14, 2.24, cx, deckMidY - 0.015, cz, 0, 0, deckSlope);
-        // Timber rail flangeway guard planks inside the crossing
-        concrete.box(0x6a533e, 6.0, 0.05, 0.92, cx, deckMidY + 0.048, cz, 0, 0, deckSlope);
+        // Smooth concrete road crossing deck + raised timber flangeway guard planks (>= 2.5cm relief)
+        concrete.box(0x9a968c, 6.2, 0.16, 2.24, cx, deckMidY - 0.005, cz, 0, 0, deckSlope);
+        concrete.box(0x6a533e, 6.0, 0.06, 0.92, cx, deckMidY + 0.088, cz, 0, 0, deckSlope);
 
         // Weathered wooden sleepers along x = 26.5..64.0 (skip inside paved deck center)
         const sleeperStep = 0.88;
@@ -350,11 +349,11 @@ export class UmiharaRailwaySystem {
             const gm = (g0 + g1) * 0.5;
             const slope = Math.atan2(g1 - g0, segLen);
             const len = Math.hypot(segLen, g1 - g0) + 0.03;
-            // Low terrain-following gravel ballast shoulder (rooted deep below sand, top flush ~0.8cm above sand)
+            // Terrain-following gravel ballast shoulder (top cleanly ~3.5cm above sand -> zero z-fighting!)
             if (xm < cx - 3.0 || xm > cx + 3.0) {
-                concrete.box(0x787166, len, 0.18, 2.08, xm, gm - 0.082, cz, 0, 0, slope);
+                concrete.box(0x787166, len, 0.22, 2.08, xm, gm - 0.075, cz, 0, 0, slope);
             }
-            const railY = gm + 0.075;
+            const railY = gm + 0.095;
             for (const side of [-1, 1]) {
                 concrete.box(0x3a4046, len, 0.085, 0.075, xm, railY, cz + side * gauge, 0, 0, slope);
             }
@@ -422,6 +421,36 @@ export class UmiharaRailwaySystem {
                 dir: post.dir
             });
         }
+
+        // Kamakura coastal stone seawall overlooking sea (x = 24..68, z = 63.2, leaving causeway opening x in [31.5, 36.5]!)
+        for (const [sx0, sx1] of [[24.0, 31.4], [36.6, 68.0]]) {
+            const swLen = sx1 - sx0;
+            const swMidX = (sx0 + sx1) * 0.5;
+            const swY = this._groundY(swMidX, 63.2);
+            concrete.box(0x88877f, swLen, 1.35, 0.55, swMidX, swY + 0.32, 63.2);
+            concrete.box(0x9e9d95, swLen + 0.1, 0.16, 0.68, swMidX, swY + 1.04, 63.2);
+            // Coastal silver guardrail along seawall crest
+            concrete.box(0xcfd4d8, swLen, 0.07, 0.07, swMidX, swY + 1.44, 63.2);
+        }
+        // Classic orange-rimmed Japanese convex road safety mirror near crossing
+        const mX = 37.9;
+        const mZ = 54.0;
+        const mY = this._groundY(mX, mZ);
+        concrete.column(0xd96b20, 0.045, 0.05, 2.9, mX, mY + 1.45, mZ, 8);
+        concrete.column(0xe85a1c, 0.36, 0.36, 0.08, mX, mY + 2.86, mZ + 0.05, 14, Math.PI * 0.5);
+        concrete.column(0xdce8ee, 0.29, 0.29, 0.09, mX, mY + 2.86, mZ + 0.06, 14, Math.PI * 0.5);
+        // Twin Kamakura wooden utility poles + crossarms + sagging powerlines
+        for (const [ux, uz] of [[28.2, 53.0], [40.8, 53.6]]) {
+            const uy = this._groundY(ux, uz);
+            concrete.column(0x524034, 0.095, 0.135, 7.6, ux, uy + 3.8, uz, 8);
+            concrete.box(0x3f332c, 0.11, 0.12, 1.85, ux, uy + 6.85, uz);
+            concrete.box(0x3f332c, 0.10, 0.10, 1.45, ux, uy + 6.15, uz);
+            for (const iz of [-0.72, 0.0, 0.72]) {
+                concrete.column(0xdedcd4, 0.04, 0.05, 0.14, ux, uy + 6.96, uz + iz, 6);
+            }
+        }
+        concrete.catenaryRope([28.2, this._groundY(28.2, 53.0) + 6.92, 52.3], [40.8, this._groundY(40.8, 53.6) + 6.92, 52.9], { sag: 0.62, strands: 1, radius: 0.018, color: 0x22262c, shideCount: 0, tasselCount: 0 });
+        concrete.catenaryRope([28.2, this._groundY(28.2, 53.0) + 6.92, 53.7], [40.8, this._groundY(40.8, 53.6) + 6.92, 54.3], { sag: 0.68, strands: 1, radius: 0.018, color: 0x22262c, shideCount: 0, tasselCount: 0 });
 
         concrete.finish();
 
@@ -889,8 +918,33 @@ export class UmiharaRailwaySystem {
             // Signature brass waist-belt trim stripe around car
             builder.box(brass, carLen + 0.04, 0.075, carW + 0.04, cx, 1.69, 0);
 
-            // Upper vintage cream window belt (y = 1.72..2.94m)
-            builder.box(cream, carLen, 1.22, carW - 0.02, cx, 2.33, 0);
+            // Upper vintage cream window belt — hollowed with real side pillars + INTERIOR CABIN DEPTH!
+            // Interior slat floor, crimson-velvet longitudinal benches, brass grab poles, warm dome ceiling lamps
+            builder.box(0x3d2c22, carLen - 0.16, 0.08, carW - 0.18, cx, 0.56, 0);
+            builder.box(0x6b4d38, carLen - 0.24, 0.08, carW - 0.24, cx, 2.90, 0);
+            for (const bSide of [-1, 1]) {
+                builder.box(0x88242a, carLen - 1.4, 0.34, 0.44, cx, 0.88, bSide * (carW * 0.5 - 0.34));
+                builder.box(0x6c1a20, carLen - 1.4, 0.38, 0.08, cx, 1.24, bSide * (carW * 0.5 - 0.14));
+                // Brass vertical grab poles & overhead hand-strap rail inside cabin
+                builder.box(brass, carLen - 1.8, 0.032, 0.032, cx, 2.38, bSide * 0.48);
+                for (const px of [-4.2, -1.2, 1.2, 4.2]) {
+                    builder.column(brass, 0.018, 0.018, 2.28, cx + px, 1.72, bSide * 0.48, 6);
+                }
+            }
+            // Warm glowing overhead interior dome lamps illuminating cabin from within!
+            for (const lx of [-4.2, -1.4, 1.4, 4.2]) {
+                builder.box(warmWindow, 0.55, 0.06, 0.26, cx + lx, 2.83, 0, 0, 0, 0, true);
+            }
+            // Solid cream corner/window piers & upper header band (leaves clear window sightlines!)
+            for (const side of [-1, 1]) {
+                const pz = side * (carW * 0.5 - 0.055);
+                builder.box(cream, carLen, 0.18, 0.11, cx, 1.81, pz);
+                builder.box(cream, carLen, 0.16, 0.11, cx, 2.86, pz);
+                for (const pillarX of [-5.88, -4.22, -2.85, -1.45, 0.0, 1.45, 2.85, 4.22, 5.88]) {
+                    const pw = Math.abs(pillarX) > 5.5 ? 0.84 : 0.28;
+                    builder.box(cream, pw, 0.90, 0.11, cx + pillarX, 2.34, pz);
+                }
+            }
 
             // Crimson upper cornice band + arched multi-tier roof (y = 2.94..3.58m)
             builder.box(crimson, carLen + 0.02, 0.16, carW + 0.02, cx, 3.01, 0);
@@ -906,12 +960,10 @@ export class UmiharaRailwaySystem {
             // Side passenger doors (2 double-leaf sliding doors per side) & 6 warm glowing amber windows per side
             for (const side of [-1, 1]) {
                 const wz = side * (carW * 0.5 + 0.015);
-                // 6 glowing panoramic cabin windows with brass frames
+                // 6 panoramic cabin window frames (glass panes added to translucent TwilightTrain_Glass batch!)
                 const winXs = [-4.9, -3.55, -0.75, 0.75, 3.55, 4.9];
                 for (const wx of winXs) {
-                    // Glowing amber interior cabin glass (merged into TwilightTrain_Light)
-                    builder.box(warmWindow, 1.08, 0.84, 0.04, cx + wx, 2.34, wz, 0, 0, 0, true);
-                    // Crisp brass window sill & top/side mullions
+                    // Crisp brass window sill & top/side mullions framing the open interior view
                     builder.box(brass, 1.16, 0.055, 0.075, cx + wx, 1.90, wz);
                     builder.box(brass, 1.16, 0.045, 0.075, cx + wx, 2.78, wz);
                     builder.box(0x5b3b28, 0.04, 0.86, 0.06, cx + wx, 2.34, wz + side * 0.015);
@@ -1002,6 +1054,38 @@ export class UmiharaRailwaySystem {
         const trainMeshes = builder.finish();
         // Allow dynamic movement of the parent trainGroup (child meshes stay local-static!)
         this.trainLightMesh = trainMeshes.lightMesh;
+
+        // Translucent warm amber-tinted cabin glass panes (1 draw call -> see straight into the lit interior!)
+        const glassMat = new THREE.MeshStandardMaterial({
+            color: 0xffe4ad,
+            emissive: 0xffba5c,
+            emissiveIntensity: 0.35,
+            transparent: true,
+            opacity: 0.34,
+            roughness: 0.14,
+            metalness: 0.08,
+            depthWrite: false,
+            side: THREE.DoubleSide
+        });
+        const glassGeo = new THREE.PlaneGeometry(1.08, 0.84);
+        // Merge panes into 1 single draw call via InstancedMesh
+        const glassInst = new THREE.InstancedMesh(glassGeo, glassMat, carCenters.length * 2 * 6);
+        glassInst.name = 'TwilightTrain_Glass';
+        glassInst.userData.isDynamic = true;
+        const gMat = new THREE.Matrix4();
+        let gIdx = 0;
+        for (const cx of carCenters) {
+            for (const side of [-1, 1]) {
+                const gz = side * (carW * 0.5 + 0.008);
+                for (const wx of [-4.9, -3.55, -0.75, 0.75, 3.55, 4.9]) {
+                    gMat.makeTranslation(cx + wx, 2.34, gz);
+                    glassInst.setMatrixAt(gIdx++, gMat);
+                }
+            }
+        }
+        glassInst.instanceMatrix.needsUpdate = true;
+        this.trainGlassMesh = glassInst;
+        this.trainGroup.add(glassInst);
 
         // Draw Call 3: Animated Translucent V-Wake Water Spray Planes (y = -0.24m) + Soft Headlight Beam
         const wakeParts = [];

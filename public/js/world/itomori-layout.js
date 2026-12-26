@@ -70,9 +70,9 @@ export const GOSHINBOKU_SHRINE = Object.freeze({
 });
 
 export const ITOMORI_OVERLOOK = Object.freeze({
-    x: 103.0,
-    y: 22.40,
-    z: -103.0,
+    x: 104.3,
+    y: 22.54,
+    z: -104.3,
     radius: 3.6
 });
 
@@ -202,7 +202,11 @@ export function isOnItomoriOverlook(x, z) {
  */
 export function itomoriWalkableHeight(x, z) {
     const stairY = sugaStairsHeight(x, z);
-    if (stairY !== null) return stairY;
+    if (stairY !== null) {
+        const { u } = sugaStairsLocal(x, z);
+        if (u >= 0.99 && isOnItomoriOverlook(x, z)) return ITOMORI_OVERLOOK.y;
+        return stairY;
+    }
 
     if (isOnItomoriIsland(x, z)) {
         return ITOMORI_CRATER.islandY;
@@ -255,26 +259,29 @@ export function constrainItomori(x, z, r = 0.28) {
     const outerSafeR = ITOMORI_CRATER.lakeRadius + r;
     const innerSafeR = Math.max(0.5, ITOMORI_CRATER.islandRadius - r);
 
-    // Safe outside the caldera lake or safely inside Goshinboku Island
-    if (dist >= outerSafeR || dist <= innerSafeR) {
-        return { x: px, z: pz };
-    }
-
-    // Check south stepping-stone causeway corridor
+    // Check south stepping-stone causeway corridor FIRST so there is zero rim barrier gap
+    // between outerSafeR (z = -100.22) and the rim threshold apron (z = -97.0).
     const minCauseX = ITOMORI_CAUSEWAY.minX + r;
     const maxCauseX = ITOMORI_CAUSEWAY.maxX - r;
-    const inCausewayZ = pz >= ITOMORI_CAUSEWAY.minZ - 0.35 && pz <= ITOMORI_CAUSEWAY.maxZ + 0.65;
+    const inCausewayZ = pz >= ITOMORI_CAUSEWAY.minZ - 0.60 && pz <= ITOMORI_CAUSEWAY.rimHeadMaxZ + 0.50;
 
     if (inCausewayZ && px >= minCauseX && px <= maxCauseX) {
         return { x: px, z: pz };
     }
 
-    // If stepping off the left/right edge of the causeway, clamp neatly onto the stepping stones
-    if (inCausewayZ && Math.abs(px - ITOMORI_CAUSEWAY.cx) <= ITOMORI_CAUSEWAY.width * 0.5 + 1.65) {
+    // Guide players approaching near the causeway head or stepping near the flanks onto the stones
+    const inRimFunnel = pz >= -102.0 && pz <= ITOMORI_CAUSEWAY.rimHeadMaxZ + 0.50;
+    const funnelHalf = ITOMORI_CAUSEWAY.width * 0.5 + (inRimFunnel ? 2.2 : 1.65);
+    if (inCausewayZ && dist < outerSafeR + (inRimFunnel ? 1.5 : 0) && Math.abs(px - ITOMORI_CAUSEWAY.cx) <= funnelHalf) {
         return {
             x: clamp(px, minCauseX, maxCauseX),
             z: pz
         };
+    }
+
+    // Safe outside the caldera lake or safely inside Goshinboku Island
+    if (dist >= outerSafeR || dist <= innerSafeR) {
+        return { x: px, z: pz };
     }
 
     // Otherwise push radially back to whichever dry shoreline is closer (island vs outer rim)

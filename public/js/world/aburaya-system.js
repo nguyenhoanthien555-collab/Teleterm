@@ -164,6 +164,8 @@ export class AburayaSystem {
         this.haloPoints = null;
         this.norenMesh = null;
         this.creekMaterial = null;
+        this.waterfallMaterial = null;
+        this.timberLightMesh = null;
         this.steamPoints = null;
         this.steamMaterial = null;
         this.steamData = null;
@@ -231,16 +233,19 @@ export class AburayaSystem {
         });
 
         this.buildRedBridge(timber, stone);
+        this.buildLanternAlley(timber, stone, roofs);
         this.buildSteamingTerrace(timber, stone);
         this.buildBathhouseFacade(timber, stone, roofs);
 
         const timberResult = timber.finish();
         this.haloPoints = timberResult.haloPoints;
+        this.timberLightMesh = timberResult.lightMesh;
         stone.finish();
         roofs.finish();
 
         this.buildNorenCurtain();
         this.buildSteamingCreek();
+        this.buildGorgeWaterfall(stone);
         this.buildSteamPlumes();
     }
 
@@ -388,10 +393,10 @@ export class AburayaSystem {
         stone.box(slate, w + 0.6, 4.6, d + 0.6, cx, y - 2.32, cz);
         stone.box(flagstone, w + 0.1, 0.20, d + 0.1, cx, y - 0.10, cz);
 
-        // Decorative central approach flagstone runner from bridge (-80, -46) to Bathhouse entrance (-94, -46)
+        // Decorative central approach flagstone runner (top at y + 0.025m -> zero z-fighting!)
         for (let i = 0; i < 7; i++) {
             const sx = maxX - 1.0 - i * 1.92;
-            stone.box(i % 2 ? warmFlag : 0x6b7068, 1.76, 0.035, 4.15, sx, y - 0.008, -46.0);
+            stone.box(i % 2 ? warmFlag : 0x6b7068, 1.76, 0.05, 4.15, sx, y, -46.0);
         }
         // Subtle border kerb stones around the terrace perimeter
         stone.box(mossCurb, w + 0.35, 0.14, 0.42, cx, y + 0.04, minZ + 0.16);
@@ -889,14 +894,18 @@ export class AburayaSystem {
                     float w2 = sin(flow * 1.9 - vUv.x * 13.0 + uTime * 0.85);
                     float shimmer = smoothstep(0.35, 0.95, 0.5 + 0.3 * w1 + 0.2 * w2);
 
-                    // Mineral thermal creek turquoise + warm bridge lantern reflection under center
-                    vec3 deepCol = vec3(0.11, 0.29, 0.34);
+                    // Mineral thermal creek turquoise + dramatic golden bathhouse & red bridge reflections
+                    vec3 deepCol = vec3(0.10, 0.28, 0.34);
                     vec3 foamCol = vec3(0.55, 0.79, 0.82);
-                    vec3 lanternRefl = vec3(0.96, 0.48, 0.24);
+                    vec3 lanternRefl = vec3(1.05, 0.54, 0.26);
+                    vec3 goldFacade = vec3(1.00, 0.78, 0.38);
 
-                    float underBridge = exp(-pow((vUv.y - 0.52) * 5.2, 2.0));
-                    vec3 col = mix(deepCol, foamCol, shimmer * 0.42);
-                    col += lanternRefl * underBridge * (0.28 + 0.22 * shimmer) * uWarmGlow;
+                    float underBridge = exp(-pow((vUv.y - 0.52) * 4.6, 2.0));
+                    float cascadeFoam = exp(-pow((1.0 - vUv.y) * 5.0, 2.0)) * 0.52;
+                    float windowBands = (0.5 + 0.5 * sin(vUv.y * 28.0 + uTime * 0.9)) * smoothstep(0.0, 0.65, 1.0 - vUv.x);
+                    vec3 col = mix(deepCol, foamCol, clamp(shimmer * 0.42 + cascadeFoam, 0.0, 0.85));
+                    col += lanternRefl * underBridge * (0.42 + 0.34 * shimmer) * uWarmGlow;
+                    col += goldFacade * windowBands * (0.28 + 0.22 * shimmer) * uWarmGlow;
 
                     float alpha = edgeX * edgeZ * (0.72 + 0.14 * shimmer);
                     gl_FragColor = vec4(col, alpha);
@@ -911,6 +920,175 @@ export class AburayaSystem {
         mesh.matrixAutoUpdate = false;
         mesh.updateMatrix();
         this.creekMaterial = mat;
+        this.group.add(mesh);
+    }
+
+    /**
+     * 1b. Spirit Bathhouse Lantern Alley flanking East approach (x = -52.5..-42.0),
+     * keeping the 4.6m central walkway (z in [-48.3, -43.7]) 100% open & collision-free!
+     */
+    buildLanternAlley(timber, stone, roofs) {
+        const baseY = ABURAYA_BRIDGE.eastY; // 6.27m
+        const cz = ABURAYA_BRIDGE.z;        // -46.0
+        const darkCedar = 0x352019;
+        const warmCedar = 0x5c3626;
+        const crimson = 0xa8231c;
+        const brass = 0xd9aa50;
+        const slate = 0x454a4d;
+        const jadeTile = 0x31544b;
+
+        // Flanking wooden spirit-market stall facades (strictly outside z in [-49.2, -42.8])
+        for (const s of [-1, 1]) {
+            const stallZ = cz + s * 4.55;
+            for (let i = 0; i < 3; i++) {
+                const sx = -51.4 + i * 3.85;
+                const gY = baseY - 0.25 - i * 0.14;
+                // Deep masonry foundation plinth sinking into hillside so zero corner ever floats
+                stone.box(slate, 3.25, 1.85, 2.05, sx, gY - 0.85, stallZ + s * 0.08);
+                // Timber corner posts & counter facade
+                for (const ox of [-1.45, 1.45]) {
+                    timber.box(darkCedar, 0.16, 3.45, 0.16, sx + ox, gY + 1.45, stallZ - s * 1.05);
+                    timber.box(darkCedar, 0.16, 4.05, 0.16, sx + ox, gY + 1.75, stallZ + s * 0.95);
+                }
+                timber.box(warmCedar, 3.05, 1.05, 0.18, sx, gY + 0.55, stallZ - s * 1.05);
+                timber.box(darkCedar, 3.15, 2.25, 1.85, sx, gY + 1.35, stallZ + s * 0.12);
+                // Warm recessed stall glowing window
+                timber.kumikoWindow(sx, gY + 2.02, stallZ - s * 0.85, 2.25, 1.15, {
+                    frameColor: darkCedar,
+                    glowColor: i === 1 ? 0xffb852 : 0xffa642,
+                    cols: 4,
+                    rows: 2,
+                    ry: s > 0 ? Math.PI : 0,
+                    depth: 0.14,
+                    addHalo: i === 0 || i === 2
+                });
+                // Sloped tiled stall eave jutting toward walkway
+                roofs.box(jadeTile, 3.45, 0.16, 2.65, sx, gY + 3.28, stallZ - s * 0.15, s * 0.26, 0, 0);
+                roofs.box(brass, 3.55, 0.08, 0.14, sx, gY + 2.98, stallZ - s * 1.42);
+                // Hanging crimson & gold chochin lanterns beneath eaves
+                for (const ox of [-1.05, 0.0, 1.05]) {
+                    timber.lantern(sx + ox, gY + 2.86, stallZ - s * 1.32, {
+                        style: 'hanging',
+                        scale: ox === 0 ? 0.64 : 0.52,
+                        glowColor: ox === 0 ? 0xff6238 : 0xffba54,
+                        addHalo: ox === 0
+                    });
+                }
+            }
+        }
+
+        // Tall ornate stone guardian lantern beacons framing the east bridgehead (deep plinths rooted into hill!)
+        for (const s of [-1, 1]) {
+            const bx = -53.2;
+            const bz = cz + s * 2.92;
+            stone.box(slate, 1.25, 1.95, 1.25, bx, baseY - 0.58, bz);
+            stone.box(0x6d7269, 0.92, 0.85, 0.92, bx, baseY + 0.78, bz);
+            stone.column(0x767c72, 0.26, 0.34, 1.45, bx, baseY + 1.88, bz, 8);
+            stone.box(slate, 0.86, 0.14, 0.86, bx, baseY + 2.68, bz);
+            timber.box(0xffc966, 0.50, 0.52, 0.50, bx, baseY + 2.98, bz, 0, 0, 0, true);
+            timber.halos.push(bx, baseY + 3.00, bz);
+            stone.column(0x5a6849, 0.12, 0.62, 0.42, bx, baseY + 3.44, bz, 8);
+            stone.column(brass, 0.05, 0.12, 0.18, bx, baseY + 3.72, bz, 8);
+        }
+
+        // Overhead catenary strings of glowing chochin lanterns arching across the alley
+        for (const [ax, topY] of [[-51.6, baseY + 4.45], [-47.8, baseY + 4.25], [-44.2, baseY + 4.05]]) {
+            const p0 = [ax, topY, cz - 3.35];
+            const p1 = [ax, topY, cz + 3.35];
+            timber.catenaryRope(p0, p1, { sag: 0.55, strands: 1, radius: 0.025, color: 0x2a1d17, shideCount: 0, tasselCount: 0 });
+            for (const f of [0.22, 0.36, 0.50, 0.64, 0.78]) {
+                const lz = cz - 3.35 + f * 6.70;
+                const ly = topY - 4 * 0.55 * f * (1 - f) - 0.12;
+                timber.lantern(ax, ly, lz, {
+                    style: 'hanging',
+                    scale: f === 0.50 ? 0.66 : 0.50,
+                    glowColor: Math.abs(f - 0.5) < 0.05 ? 0xffaa44 : 0xff5432,
+                    addHalo: f === 0.50
+                });
+            }
+        }
+
+        // Extra hanging lantern trim across Tier 2 balcony edge
+        for (let i = 0; i < 9; i++) {
+            const lz = -61.8 + i * 3.95;
+            timber.lantern(-94.15, 16.05, lz, {
+                style: 'hanging',
+                scale: 0.56,
+                glowColor: i % 2 === 0 ? 0xff6238 : 0xffbd59,
+                addHalo: i % 2 === 0
+            });
+        }
+
+        // Entrance alley carved crimson wooden archway beam
+        timber.box(crimson, 0.34, 0.36, 7.6, -52.9, baseY + 4.55, cz);
+        timber.box(brass, 0.42, 0.12, 7.9, -52.9, baseY + 4.74, cz);
+    }
+
+    /**
+     * 5b. Multi-tier foaming silver Gorge Waterfall plunging 15.2m down the northern basalt wall
+     * into the steaming creek — clearly visible from Cau Do Aburaya! (+1 draw call)
+     */
+    buildGorgeWaterfall() {
+        const wfGeo = new THREE.PlaneGeometry(7.2, 15.8, 8, 22);
+        const pos = wfGeo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const y = pos.getY(i); // -7.9 .. +7.9
+            const t = (7.9 - y) / 15.8; // 0 crest -> 1 plunge pool
+            // Gentle stepped rock ledge curve plunging outward toward the creek
+            const ledge = Math.sin(t * Math.PI * 2.0) * 0.32;
+            const zCurve = t * t * 2.45 + ledge + Math.cos((x / 3.6) * Math.PI * 0.5) * 0.42;
+            pos.setZ(i, zCurve);
+        }
+        wfGeo.computeVertexNormals();
+
+        const wfMat = new THREE.ShaderMaterial({
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            uniforms: {
+                uTime: { value: 0 },
+                uWarmGlow: { value: 0.5 }
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform float uTime;
+                uniform float uWarmGlow;
+                varying vec2 vUv;
+                void main() {
+                    float edgeX = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
+                    float edgeY = smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.90, vUv.y);
+                    float v1 = vUv.y * 5.0 + uTime * 1.45;
+                    float v2 = vUv.y * 9.5 + uTime * 2.35;
+                    float s1 = sin(vUv.x * 26.0 + sin(v1 * 1.3) * 1.2) * 0.5 + 0.5;
+                    float s2 = sin(vUv.x * 44.0 - v2 * 0.9) * 0.5 + 0.5;
+                    float streaks = smoothstep(0.28, 0.92, s1 * 0.58 + s2 * 0.42);
+                    // Mid-drop white splash shelf & roaring plunge pool foam
+                    float midSplash = exp(-pow((vUv.y - 0.52) * 14.0, 2.0)) * 0.55;
+                    float bottomFoam = exp(-pow(vUv.y * 6.5, 2.0)) * 0.85;
+                    vec3 waterCol = vec3(0.46, 0.74, 0.82);
+                    vec3 foamCol = vec3(0.94, 0.98, 1.0);
+                    vec3 warmBounce = vec3(1.0, 0.58, 0.30) * (0.28 * uWarmGlow * (1.0 - vUv.y * 0.7));
+                    vec3 col = mix(waterCol, foamCol, clamp(streaks * 0.75 + midSplash + bottomFoam, 0.0, 1.0)) + warmBounce;
+                    float alpha = edgeX * edgeY * clamp(0.48 + streaks * 0.34 + bottomFoam * 0.42, 0.0, 0.92);
+                    if (alpha < 0.01) discard;
+                    gl_FragColor = vec4(col, alpha);
+                }
+            `
+        });
+
+        const mesh = new THREE.Mesh(wfGeo, wfMat);
+        mesh.name = 'AburayaWaterfall';
+        mesh.userData.isDynamic = true;
+        mesh.position.set(-73.0, 10.6, -60.2);
+        mesh.renderOrder = 4;
+        this.waterfallMaterial = wfMat;
         this.group.add(mesh);
     }
 
@@ -1088,14 +1266,22 @@ export class AburayaSystem {
 
         if (this.haloPoints?.material) {
             const pulse = 0.92 + 0.08 * Math.sin(this.elapsed * 2.2);
-            this.haloPoints.material.opacity = (0.24 + 0.30 * nightFactor) * pulse;
+            this.haloPoints.material.opacity = (0.28 + 0.36 * nightFactor) * pulse;
+        }
+        if (this.timberLightMesh?.material) {
+            const hdrBoost = 1.05 + 0.72 * nightFactor;
+            this.timberLightMesh.material.color.setRGB(hdrBoost, hdrBoost * 0.94, hdrBoost * 0.82);
         }
 
         if (!near) return;
 
         if (this.creekMaterial) {
             this.creekMaterial.uniforms.uTime.value = this.elapsed;
-            this.creekMaterial.uniforms.uWarmGlow.value = 0.35 + 0.65 * nightFactor;
+            this.creekMaterial.uniforms.uWarmGlow.value = 0.42 + 0.85 * nightFactor;
+        }
+        if (this.waterfallMaterial) {
+            this.waterfallMaterial.uniforms.uTime.value = this.elapsed;
+            this.waterfallMaterial.uniforms.uWarmGlow.value = 0.38 + 0.78 * nightFactor;
         }
 
         if (this.norenMesh) {

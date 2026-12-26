@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { createCraftBuilder, weatheredConcrete, graniteMoss } from './kumorin-craft.js';
+import {
+    WEATHERING_GATE_POS,
+    WEATHERING_BOARDWALK,
+    WEATHERING_STAIRS,
+    WEATHERING_LANDING
+} from './weathering-layout.js';
 
-export const WEATHERING_GATE_POS = Object.freeze({ x: 78.0, y: -0.20, z: 68.0 });
+export { WEATHERING_GATE_POS };
 export const SKY_SHRINE_BOUNDS = Object.freeze({
     minX: -48, maxX: 48,
     minY: -5, maxY: 60,
@@ -111,18 +117,45 @@ export function buildWeatheringValleyGate(scene, collisionSystem) {
     const ironDark = 0x33393e;
     const glowWarm = 0xffe4a0;
 
-    // 1. Submerged concrete stairwell rising from coastal tide (z = 64.6, y = -0.20 -> z = 68.6, y = 2.80)
-    const steps = 12;
-    for (let i = 0; i < steps; i++) {
-        const t = i / (steps - 1);
-        const topY = gy + t * 3.0; // -0.20 -> 2.80
-        const sz = gz - 3.2 + t * 3.4;
-        const blockH = Math.max(0.45, topY - (gy - 1.1));
-        builder.box(i % 3 === 0 ? concreteDamp : concrete, 2.75, blockH, 0.36, gx, (gy - 1.1) + blockH * 0.5, sz);
+    // 0. Weathered coastal timber approach boardwalk (z = 59.5..64.6, dry y = 0.18m)
+    const bwLen = WEATHERING_BOARDWALK.maxZ - WEATHERING_BOARDWALK.minZ;
+    const bwMidZ = (WEATHERING_BOARDWALK.minZ + WEATHERING_BOARDWALK.maxZ) * 0.5;
+    const bwY = WEATHERING_BOARDWALK.y;
+    for (let i = 0; i < 16; i++) {
+        const pz = WEATHERING_BOARDWALK.minZ + (i + 0.5) * (bwLen / 16);
+        builder.box(i % 2 ? 0x6a4f3a : 0x5c4331, 2.55, 0.09, bwLen / 16 - 0.025, gx, bwY - 0.045, pz);
     }
-    // Top ruined rooftop landing platform at y = 2.80
-    builder.box(concrete, 3.85, 4.05, 3.10, gx, gy + 0.78, gz + 1.55);
-    builder.box(concreteDamp, 4.10, 0.16, 3.32, gx, gy + 2.84, gz + 1.55);
+    for (const side of [-1, 1]) {
+        builder.box(0x473326, 0.14, 0.18, bwLen, gx + side * 1.18, bwY - 0.12, bwMidZ);
+        for (const pz of [60.2, 62.0, 63.8]) {
+            builder.box(0x3f2d22, 0.14, 0.95, 0.14, gx + side * 1.12, bwY - 0.45, pz);
+        }
+    }
+
+    // 1. Concrete stairwell rising cleanly from boardwalk (z = 64.6, y = 0.18 -> z = 68.2, y = 2.92)
+    const steps = WEATHERING_STAIRS.steps;
+    const sDz = WEATHERING_STAIRS.endZ - WEATHERING_STAIRS.startZ;
+    const sDy = WEATHERING_STAIRS.endY - WEATHERING_STAIRS.startY;
+    for (let i = 0; i < steps; i++) {
+        const t = (i + 1) / steps;
+        const topY = WEATHERING_STAIRS.startY + t * sDy;
+        const sz = WEATHERING_STAIRS.startZ + (i + 0.5) * (sDz / steps);
+        const blockH = Math.max(0.45, topY - (gy - 1.1));
+        builder.box(i % 3 === 0 ? concreteDamp : concrete, 2.68, blockH, sDz / steps + 0.04, gx, (gy - 1.1) + blockH * 0.5, sz);
+    }
+    // Top ruined rooftop landing platform flush at y = WEATHERING_LANDING.y (2.92m)
+    const lD = WEATHERING_LANDING.maxZ - WEATHERING_LANDING.minZ;
+    const lMidZ = (WEATHERING_LANDING.minZ + WEATHERING_LANDING.maxZ) * 0.5;
+    builder.box(concrete, 3.85, 4.08, lD, gx, WEATHERING_LANDING.y - 2.04, lMidZ);
+    builder.box(concreteDamp, 4.06, 0.16, lD + 0.18, gx, WEATHERING_LANDING.y - 0.08, lMidZ);
+
+    // Ruined concrete corner columns & exposed rusted rebar silhouettes flanking rooftop
+    for (const side of [-1, 1]) {
+        const px = gx + side * 1.82;
+        builder.box(concreteDamp, 0.34, 2.4, 0.34, px, WEATHERING_LANDING.y + 1.2, WEATHERING_LANDING.maxZ - 0.18);
+        builder.box(ironRust, 0.045, 0.95, 0.045, px - 0.06, WEATHERING_LANDING.y + 2.65, WEATHERING_LANDING.maxZ - 0.18, 0.12, 0, -0.08);
+        builder.box(ironRust, 0.04, 0.72, 0.04, px + 0.07, WEATHERING_LANDING.y + 2.55, WEATHERING_LANDING.maxZ - 0.12, -0.08, 0, 0.14);
+    }
 
     // Concrete side parapet cheek walls cleanly matching stair slope + flush rusted handrails
     const zA = gz - 3.38;
@@ -192,9 +225,9 @@ export function buildWeatheringValleyGate(scene, collisionSystem) {
         }
     }
 
-    // 2. Weathered rooftop iron doorframe at top landing (y = 2.80, z = gz + 0.35)
-    const frameY = gy + 2.92;
-    const frameZ = gz + 0.38;
+    // 2. Weathered rooftop iron doorframe at top landing (y = 2.92, z = gz + 0.42)
+    const frameY = WEATHERING_LANDING.y;
+    const frameZ = gz + 0.42;
     builder.box(ironDark, 0.12, 2.38, 0.16, gx - 0.76, frameY + 1.19, frameZ);
     builder.box(ironDark, 0.12, 2.38, 0.16, gx + 0.76, frameY + 1.19, frameZ);
     builder.box(ironDark, 1.68, 0.14, 0.20, gx, frameY + 2.36, frameZ);
@@ -204,12 +237,12 @@ export function buildWeatheringValleyGate(scene, collisionSystem) {
     builder.box(glowWarm, 0.24, 0.14, 0.14, gx, frameY + 2.16, frameZ - 0.10, 0, 0, 0, true);
 
     // 3. Miniature Vermilion Sky Torii crowning the top landing behind the iron doorframe
-    addMiniTorii(builder, gx, gy + 2.92, gz + 1.88, 0.62, 0, true);
+    addMiniTorii(builder, gx, WEATHERING_LANDING.y, gz + 1.88, 0.62, 0, true);
 
     builder.finish(); // Draw calls 1 & 2 (solid + bulkhead light)
 
     // 4. Ascending luminous water-motes (Draw call 3)
-    const moteCount = 84;
+    const moteCount = 128;
     const mPos = new Float32Array(moteCount * 3);
     const mSeeds = new Float32Array(moteCount);
     let seed = 419821;
@@ -226,10 +259,10 @@ export function buildWeatheringValleyGate(scene, collisionSystem) {
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
     const moteMat = new THREE.PointsMaterial({
-        color: 0xaeeeff,
-        size: 0.26,
+        color: 0xb8f3ff,
+        size: 0.32,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.85,
         depthWrite: false,
         blending: THREE.AdditiveBlending
     });

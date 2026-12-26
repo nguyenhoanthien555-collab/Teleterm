@@ -31,8 +31,9 @@ import { ValleyLightPool } from './valley-light-pool.js';
 import { AburayaSystem } from './aburaya-system.js';
 import { ItomoriSystem } from './itomori-system.js';
 import { UmiharaRailwaySystem } from './umihara-railway-system.js';
+import { ExpansionBiomeSystem } from './expansion-biome-system.js';
 
-const DYNAMIC_EXPANSION_NAMES = /^(AburayaNoren|AburayaSteam|AburayaTimber_Halos|AburayaCreek|ItomoriCalderaLake|GoshinbokuShrine_Halos|GoshinbokuPrayerMotes|WisteriaBlossomRacemes|WisteriaRainPond|TwilightSeaTrain|FumikiriBarriers|FumikiriLamps|SixthStation_Halo|SuzumeGatePortal|SuzumeGateWater|WeatheringGateMotes)$/;
+const DYNAMIC_EXPANSION_NAMES = /^(AburayaNoren|AburayaSteam|AburayaTimber_Halos|AburayaCreek|AburayaWaterfall|ItomoriCalderaLake|GoshinbokuShrine_Halos|GoshinbokuPrayerMotes|WisteriaBlossomRacemes|WisteriaRainPond|TwilightSeaTrain|TwilightTrain_Glass|FumikiriBarriers|FumikiriLamps|SixthStation_Halo|SuzumeGatePortal|SuzumeGateWater|SuzumeGateGodRays|WeatheringGateMotes|ExpansionSusuki|ExpansionMist)$/;
 
 /**
  * WORLD COMPOSITION ORCHESTRATOR (MASTER SPEC V3 ENGINE)
@@ -110,6 +111,7 @@ export class WorldComposition {
         this.aburaya = null;
         this.itomori = null;
         this.umihara = null;
+        this.expansionBiome = null;
         this.collisionSystem = null;
         this.vegetation = null;
         this._expansionVisLayers = [];
@@ -196,6 +198,7 @@ export class WorldComposition {
         this.aburaya = new AburayaSystem(this.scene, this.collisionSystem);
         this.itomori = new ItomoriSystem(this.scene, this.collisionSystem);
         this.umihara = new UmiharaRailwaySystem(this.scene, this.collisionSystem || { terrain: this.terrain });
+        this.expansionBiome = new ExpansionBiomeSystem(this.scene, this.terrain);
         if (this.collisionSystem) {
             this.attachCollisionSystem(this.collisionSystem);
         }
@@ -344,14 +347,14 @@ export class WorldComposition {
         // Keep iconic distant silhouettes visible from Hub while culling secondary & far detail layers
         // so Hub follow-cam draw calls remain safely <= 360.
         if (this.aburaya?.group) {
-            for (const name of ['AburayaTimber_Halos', 'AburayaNoren', 'AburayaCreek', 'AburayaSteam']) {
+            for (const name of ['AburayaTimber_Halos', 'AburayaNoren', 'AburayaCreek', 'AburayaSteam', 'AburayaWaterfall']) {
                 addLayer(this.aburaya.group.getObjectByName(name), -84, -46, 72, 80);
             }
         }
         if (this.itomori?.group) {
             addLayer(this.itomori.group.getObjectByName('SugaStairsStone_Solid'), 94.5, -94.5, 84, 92);
             addLayer(this.itomori.group.getObjectByName('SugaStairsRails_Solid'), 94.5, -94.5, 80, 88);
-            addLayer(this.itomori.group.getObjectByName('ItomoriRimTimber_Solid'), 103, -103, 88, 96);
+            addLayer(this.itomori.group.getObjectByName('ItomoriRimTimber_Solid'), 104.3, -104.3, 88, 96);
             for (const name of [
                 'ItomoriCauseway_Solid',
                 'ItomoriCalderaLake',
@@ -550,6 +553,13 @@ export class WorldComposition {
         }
         if (this.umihara) {
             this.umihara.update(delta, timeHour, playerPos, game);
+        }
+        if (this.expansionBiome) {
+            const kataware = atmosphereUniforms?.uKatawareFactor?.value ?? (
+                THREE.MathUtils.smoothstep(timeHour, 17.5, 17.95) *
+                (1.0 - THREE.MathUtils.smoothstep(timeHour, 18.4, 18.75))
+            );
+            this.expansionBiome.update(delta, viewPos, timeHour, kataware);
         }
 
         // Bamboo and maple forest leaf simulations

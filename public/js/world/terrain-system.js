@@ -6,7 +6,7 @@ import { sampleExpansionHeight } from './expansion-terrain.js';
 // Each patch references the same positions, UVs and normals as its neighbours.
 // Index ranges are split by grid cell so the frustum can reject distant hills
 // without changing a triangle or any height sampled by gameplay.
-export function terrainPatches(grid, material, cols, rows, stride = 60) {
+export function terrainPatches(grid, material, cols, rows, stride = 96) {
     const group = new THREE.Group();
     group.name = 'WorldTerrain';
     const point = new THREE.Vector3();

@@ -435,11 +435,26 @@ export function buildSuzumeValleyGate(scene, collisionSystem) {
         }
     }
 
-    // Grounded fallen mossy stone lintel & broken masonry fragments resting solidly on the basin floor
+    // Grounded fallen mossy stone lintel, broken bathhouse tiled eaves & hanging emerald ivy curtains
     builder.box(stoneMoss, 2.15, 0.36, 0.54, gx - 2.35, gy + 0.12, gz - 4.75, 0.04, 0.42, 0.03);
     builder.box(brickOld, 0.82, 0.26, 0.58, gx - 3.65, gy + 0.08, gz - 4.15, 0, -0.35, 0);
     builder.box(stoneMoss, 1.35, 0.30, 0.48, gx + 2.45, gy + 0.10, gz - 4.65, -0.03, -0.52, 0.02);
     builder.box(plaster, 0.68, 0.22, 0.52, gx + 3.45, gy + 0.07, gz - 3.95, 0, 0.28, 0);
+
+    // Overhead ruined connecting beams & tilted mossy kawara tiled eave fragments framing backdrop columns
+    builder.box(stoneDark, 4.6, 0.36, 0.52, gx - 2.2, gy + 3.45, gz - 5.15, 0, 0.42, -0.06);
+    builder.box(0x36443d, 4.8, 0.18, 1.85, gx - 2.3, gy + 3.68, gz - 5.35, 0.28, 0.42, -0.08);
+    builder.box(stoneDark, 4.2, 0.34, 0.50, gx + 2.3, gy + 3.25, gz - 5.10, 0, -0.44, 0.05);
+    builder.box(0x324038, 4.4, 0.18, 1.72, gx + 2.4, gy + 3.48, gz - 5.25, 0.26, -0.44, 0.07);
+    // Draped mossy vines/ivy curtains hanging from broken eaves toward mirror pool
+    const vineGreen = 0x3b5c3b;
+    for (let v = 0; v < 12; v++) {
+        const ang = -Math.PI * 0.80 + (v / 11) * Math.PI * 0.60;
+        const vx = gx + Math.cos(ang) * 5.45;
+        const vz = gz + Math.sin(ang) * 5.45;
+        const vLen = 1.15 + (v % 4) * 0.45;
+        builder.box(v % 2 ? vineGreen : 0x2d4b31, 0.14, vLen, 0.10, vx, gy + 3.15 - vLen * 0.5, vz, 0, -ang, 0.06);
+    }
 
     // Scattered mossy stone stepping slabs leading from +Z approach toward the door
     for (let s = 0; s < 4; s++) {
@@ -493,16 +508,66 @@ export function buildSuzumeValleyGate(scene, collisionSystem) {
     portalMesh.updateMatrix();
     group.add(portalMesh);
 
+    // 5b. 3 Delicate Angled Volumetric Sunbeam God-Ray Shafts piercing onto the White Door!
+    const rayGeo = new THREE.ConeGeometry(2.35, 11.5, 16, 1, true);
+    rayGeo.translate(0, -5.75, 0);
+    const rayMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 } },
+        vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewDir;
+            void main() {
+                vUv = uv;
+                vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+                vNormal = normalize(normalMatrix * normal);
+                vViewDir = normalize(-mvPos.xyz);
+                gl_Position = projectionMatrix * mvPos;
+            }
+        `,
+        fragmentShader: /* glsl */ `
+            uniform float uTime;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewDir;
+            void main() {
+                float vert = smoothstep(0.02, 0.32, vUv.y) * smoothstep(1.0, 0.65, vUv.y);
+                float edge = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 2.2);
+                float shimmer = 0.85 + 0.15 * sin(uTime * 0.9 + vUv.x * 12.0);
+                vec3 col = mix(vec3(1.0, 0.88, 0.94), vec3(1.0, 0.96, 0.82), vUv.y);
+                float a = vert * edge * shimmer * 0.14;
+                if (a < 0.002) discard;
+                gl_FragColor = vec4(col, a);
+            }
+        `
+    });
+    const godRays = new THREE.Group();
+    godRays.name = 'SuzumeGateGodRays';
+    godRays.userData.isDynamic = true;
+    for (const [ox, oz, rx, rz, sc] of [[0.0, 0.2, 0.18, -0.34, 1.0], [-1.35, -0.5, 0.22, -0.28, 0.78], [1.15, 0.8, 0.14, -0.38, 0.72]]) {
+        const cone = new THREE.Mesh(rayGeo, rayMat);
+        cone.position.set(gx + ox - 2.6, gy + 10.6, gz + oz);
+        cone.rotation.set(rx, 0, rz);
+        cone.scale.setScalar(sc);
+        godRays.add(cone);
+    }
+    group.add(godRays);
+
     scene.add(group);
 
     return {
         group,
         portalMaterial: portalMat,
         waterMaterial: waterMat,
-        drawCalls: 3,
+        drawCalls: 4,
         update(delta) {
             portalMat.uniforms.uTime.value += delta;
             waterMat.uniforms.uTime.value += delta;
+            rayMat.uniforms.uTime.value += delta;
         }
     };
 }
@@ -635,7 +700,13 @@ export class SuzumeRealm {
                     float n1 = fbm(hemiUv * 4.8 + vec2(uTime * 0.008, 0.0) + vec2(11.3, 7.1));
                     float n2 = fbm(hemiUv * 9.6 - vec2(0.0, uTime * 0.01) + vec2(3.7, 19.4));
                     vec3 mwTint = mix(vec3(0.62, 0.28, 0.88), vec3(1.00, 0.58, 0.68), n2);
-                    col += mwTint * mwCore * smoothstep(0.28, 0.82, n1) * 0.88;
+                    col += mwTint * mwCore * smoothstep(0.28, 0.82, n1) * 0.92;
+
+                    // Sweeping crimson-violet starlight aurora curtains
+                    float aurWave = sin(rd.x * 5.2 + uTime * 0.18 + n1 * 2.4) * 0.08;
+                    float aurBand = exp(-pow((elev - 0.34 + aurWave) * 10.0, 2.0));
+                    vec3 aurCol = mix(vec3(0.92, 0.36, 0.68), vec3(0.46, 0.78, 1.0), smoothstep(0.25, 0.75, n2));
+                    col += aurCol * aurBand * smoothstep(0.30, 0.85, n1) * 0.28;
 
                     // Dense twinkling starfield on seamless hemispherical UV with circular radial falloff on BOTH layers
                     vec2 g1Coord = hemiUv * 76.0 + vec2(13.7, 29.3);

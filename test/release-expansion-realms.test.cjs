@@ -329,10 +329,10 @@ test('core Valley invariants remain intact with all Phase 1-5 expansion systems 
         root.traverse(o => { if (o.isMesh || o.isPoints || o.isLine) count++; });
         return count;
     };
-    assert.ok(countDraws(aburaya.group) <= 8, 'Aburaya <= 8 DCs');
-    assert.ok(countDraws(itomori.group) <= 10, 'Itomori <= 10 DCs');
-    assert.ok(countDraws(umihara.group) <= 11, 'Umihara <= 11 DCs');
-    assert.equal(suzumeGate.drawCalls, 3);
+    assert.ok(countDraws(aburaya.group) <= 9, 'Aburaya <= 9 DCs (includes animated waterfall)');
+    assert.ok(countDraws(itomori.group) <= 12, 'Itomori <= 12 DCs (includes Torii lanterns)');
+    assert.ok(countDraws(umihara.group) <= 12, 'Umihara <= 12 DCs (includes translucent train glass)');
+    assert.equal(suzumeGate.drawCalls, 4);
     assert.equal(weatheringGate.drawCalls, 3);
 
     // Verify InteractionManager base anchors (36 base + 3 campfire + 2 notice boards + 1 pomodoro = 42, seats = 25)

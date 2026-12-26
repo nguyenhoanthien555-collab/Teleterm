@@ -202,16 +202,30 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 float sssFactor = sssBacklight * sssCrest * 1.4;
                 vec3 sssColor = uSssGlowColor * sssFactor;
 
-                // Final Surface Composition
-                vec3 surfaceColor = (waterColor + sssColor * uDaylight) * mix(0.21, 1.0, uDaylight);
-                vec3 reflectedColor = mix(uSkyColor, uSunColor, totalSpecular * 0.35);
+                // Final Surface Composition — Shinkai Sky-Mirror Sea (especially glassy past z > 78 around Umihara Railway)
+                vec3 surfaceColor = (waterColor + sssColor * uDaylight) * mix(0.24, 1.0, uDaylight);
+                float mirrorZone = smoothstep(76.0, 108.0, vWorldPosition.z);
+                vec3 reflDir = reflect(-viewDir, perturbedNormal);
+                float reflElev = clamp(reflDir.y, 0.0, 1.0);
+                float duskMask = clamp(1.0 - smoothstep(0.06, 0.36, sunDir.y), 0.0, 1.0) * smoothstep(-0.08, 0.02, sunDir.y);
+                vec3 skyZenithRefl = mix(vec3(0.06, 0.26, 0.68), vec3(0.22, 0.16, 0.46), duskMask);
+                skyZenithRefl = mix(skyZenithRefl, vec3(0.04, 0.08, 0.19), 1.0 - uDaylight);
+                vec3 mirrorSky = mix(uSkyColor, skyZenithRefl, smoothstep(0.04, 0.62, reflElev));
+                // Subtle drifting cumulus cloud luminance reflection on the glassy sea
+                float reflCloud = smoothstep(0.46, 0.82,
+                    sin(vWorldPosition.x * 0.028 + uTime * 0.022 + sin(vWorldPosition.z * 0.036) * 1.4) * 0.5 + 0.5);
+                vec3 reflCloudTint = mix(vec3(0.95, 0.96, 0.98), vec3(1.0, 0.62, 0.42), duskMask * 0.85);
+                reflCloudTint = mix(reflCloudTint, vec3(0.26, 0.34, 0.52), 1.0 - uDaylight);
+                mirrorSky = mix(mirrorSky, reflCloudTint, reflCloud * mirrorZone * 0.34 * (1.0 - smoothstep(0.32, 0.72, reflElev)));
+                vec3 reflectedColor = mix(mirrorSky, uSunColor, totalSpecular * 0.45);
                 // Narrow bands of skylight on the windward faces, fading before the horizon.
-                float glints = smoothstep(0.52, 0.93, n1.y + n2.x * 0.32)
-                    * smoothstep(0.28, 0.68, depthFactor) * (1.0 - smoothstep(22.0, 64.0, camDist));
-                vec3 finalSurface = mix(surfaceColor, reflectedColor, fresnel * 0.44 + glints * 0.15);
-                finalSurface += uSunColor * totalSpecular;
-                vec3 foamTint = mix(vec3(0.041, 0.074, 0.09), uFoamColor, uDaylight);
-                finalSurface = mix(finalSurface, foamTint, foam * 0.84);
+                float glints = smoothstep(0.50, 0.92, n1.y + n2.x * 0.32)
+                    * smoothstep(0.25, 0.65, depthFactor) * (1.0 - smoothstep(26.0, 76.0, camDist));
+                float reflMix = clamp(fresnel * mix(0.46, 0.84, mirrorZone) + mirrorZone * 0.26 + glints * 0.18, 0.0, 0.92);
+                vec3 finalSurface = mix(surfaceColor, reflectedColor, reflMix);
+                finalSurface += uSunColor * totalSpecular * (1.0 + mirrorZone * 0.45);
+                vec3 foamTint = mix(vec3(0.055, 0.095, 0.14), uFoamColor, uDaylight);
+                finalSurface = mix(finalSurface, foamTint, foam * (0.84 - mirrorZone * 0.30));
 
                 // Horizon distance blend for seamless atmospheric integration (Argon spec)
                 float horizonFog = smoothstep(135.0, 215.0, camDist);

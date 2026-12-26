@@ -125,9 +125,9 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.23;
-                    this.bloomPass.radius = 0.37;
-                    this.bloomPass.threshold = 1.05;
+                    this.bloomPass.strength = 0.34;
+                    this.bloomPass.radius = 0.48;
+                    this.bloomPass.threshold = 0.84;
                 }
 
                 // Subpixel Morphological Anti-Aliasing for crisp anime outlines (HDR linear)
@@ -145,9 +145,9 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.21;
-                    this.bloomPass.radius = 0.34;
-                    this.bloomPass.threshold = 0.98;
+                    this.bloomPass.strength = 0.30;
+                    this.bloomPass.radius = 0.44;
+                    this.bloomPass.threshold = 0.84;
                 }
                 this._setupFXAA();
                 break;
@@ -156,9 +156,9 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.22;
-                    this.bloomPass.radius = 0.36;
-                    this.bloomPass.threshold = 0.88;
+                    this.bloomPass.strength = 0.26;
+                    this.bloomPass.radius = 0.40;
+                    this.bloomPass.threshold = 0.86;
                 }
                 this._setupFXAA();
                 break;

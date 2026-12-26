@@ -2693,12 +2693,12 @@ export class OpenWorld3D {
             (pose != null && Object.hasOwn(EMOTE_DURATION, pose));
     }
 
-    cancelPlayerAction() {
+    cancelPlayerAction({ keepVehicle = false } = {}) {
         if (!this.canCancelPlayerAction()) return false;
 
         const wasDrinking = this.isDrinkingHolding || !!this.retargeter?.drinkAnimState;
         if (this.keys.autoRun) this.setAutoRun(false);
-        if (this.isCycling) this.setCycling(false);
+        if (this.isCycling && !keepVehicle) this.setCycling(false);
         if (this.isDrinkingHolding) this.stopDrinkingHold();
         if (this.retargeter?.drinkAnimState) this.retargeter.drinkAnimState = null;
         if (this.isSitting && !wasDrinking) this.standUp();
@@ -3178,7 +3178,7 @@ export class OpenWorld3D {
             if (movement) {
                 if (movement !== 'sprint' && movement !== 'walk') {
                     this.setAutoRun(false);
-                    this.cancelPlayerAction();
+                    this.cancelPlayerAction({ keepVehicle: true });
                 }
                 this.pressedMovementKeys.add(code);
                 this.keys[movement] = true;
@@ -3293,7 +3293,7 @@ export class OpenWorld3D {
                     stick.style.transform = `translate(${dx}px, ${dy}px)`;
                     this.joystickVector.x = dx / maxDist;
                     this.joystickVector.y = -dy / maxDist;
-                    if (dist / maxDist > 0.14) this.cancelPlayerAction();
+                    if (dist / maxDist > 0.14) this.cancelPlayerAction({ keepVehicle: true });
                     break;
                 }
             }
