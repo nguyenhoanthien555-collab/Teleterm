@@ -28,6 +28,11 @@ import { CampfireSocialSystem } from './campfire-social-system.js?v=42';
 import { ModularDeskDecorSystem } from './modular-desk-decor-system.js?v=42';
 import { worldContext } from './world-context.js?v=36';
 import { ValleyLightPool } from './valley-light-pool.js';
+import { AburayaSystem } from './aburaya-system.js';
+import { ItomoriSystem } from './itomori-system.js';
+import { UmiharaRailwaySystem } from './umihara-railway-system.js';
+
+const DYNAMIC_EXPANSION_NAMES = /^(AburayaNoren|AburayaSteam|AburayaTimber_Halos|AburayaCreek|ItomoriCalderaLake|GoshinbokuShrine_Halos|GoshinbokuPrayerMotes|WisteriaBlossomRacemes|WisteriaRainPond|TwilightSeaTrain|FumikiriBarriers|FumikiriLamps|SixthStation_Halo|SuzumeGatePortal|SuzumeGateWater|WeatheringGateMotes)$/;
 
 /**
  * WORLD COMPOSITION ORCHESTRATOR (MASTER SPEC V3 ENGINE)
@@ -102,7 +107,13 @@ export class WorldComposition {
             }
         });
         this.deskDecorSystem = this.deskDecor;
+        this.aburaya = null;
+        this.itomori = null;
+        this.umihara = null;
+        this.collisionSystem = null;
         this.vegetation = null;
+        this._expansionVisLayers = [];
+        this._lastExpansionVisPos = new THREE.Vector3(Infinity, 0, Infinity);
 
         worldContext.bind(this);
 
@@ -181,6 +192,16 @@ export class WorldComposition {
         // Pass 11b: Living Wildlife Ecosystem (Flocking Birds, Perching Birds & Diurnal Insects)
         if (this.wildlife) this.wildlife.build();
 
+        // Pass 11c: Seamless Expansion Ring Landmarks (Aburaya Sanctuary, Itomori Crater, Umihara Sea Railway)
+        this.aburaya = new AburayaSystem(this.scene, this.collisionSystem);
+        this.itomori = new ItomoriSystem(this.scene, this.collisionSystem);
+        this.umihara = new UmiharaRailwaySystem(this.scene, this.collisionSystem || { terrain: this.terrain });
+        if (this.collisionSystem) {
+            this.attachCollisionSystem(this.collisionSystem);
+        }
+        this._tagDynamicExpansionMeshes();
+        this._setupExpansionVisibilityLayers();
+
         // Pass 12: Hook World Weather to Verification Engine state
         if (typeof window !== 'undefined') {
             window.addEventListener('teleterm:verification-status', (e) => {
@@ -217,7 +238,8 @@ export class WorldComposition {
         let prunedShadowCasters = 0;
 
         const optimize = obj => {
-            const isDynamic = obj.userData?.isDynamic || obj.userData?.isAvatar || obj.userData?.isNpc;
+            const isDynamic = obj.userData?.isDynamic || obj.userData?.isAvatar || obj.userData?.isNpc ||
+                (obj.name && DYNAMIC_EXPANSION_NAMES.test(obj.name));
             if (isDynamic || obj.isCamera || obj.isLight) return;
 
             // 1. Static Matrix Freeze across all static meshes, groups and Object3D
@@ -263,7 +285,7 @@ export class WorldComposition {
                 if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
                 const sphere = obj.geometry.boundingSphere.clone().applyMatrix4(obj.matrixWorld);
                 if (sphere.radius < 1.25) {
-                    const range = 18 + sphere.radius * 31;
+                    const range = 16 + sphere.radius * 18;
                     this.details.push({ mesh: obj, center: sphere.center, nearSq: range ** 2, farSq: (range + 3) ** 2 });
                 }
             }
@@ -278,6 +300,127 @@ export class WorldComposition {
         this.scene.updateMatrixWorld(true);
 
         console.log(`[GPU Optimization] Matrix frozen: ${frozenMeshes} meshes, ${frozenGroups} groups. Instanced cached: ${instancedOptimized}. Pruned shadow casters: ${prunedShadowCasters}.`);
+    }
+
+    attachCollisionSystem(collisionSystem) {
+        if (!collisionSystem) return;
+        this.collision = collisionSystem;
+        this.collisionSystem = collisionSystem;
+        if (this.umihara) this.umihara.collisionSystem = collisionSystem;
+        this.aburaya?.registerColliders?.(collisionSystem);
+        this.itomori?.registerColliders?.(collisionSystem);
+        this.umihara?.registerColliders?.(collisionSystem);
+    }
+
+    _tagDynamicExpansionMeshes() {
+        const dynamicObjects = [
+            this.aburaya?.norenMesh,
+            this.aburaya?.steamPoints,
+            this.aburaya?.haloPoints,
+            this.itomori?.motePoints,
+            this.itomori?.haloPoints,
+            this.umihara?.trainGroup,
+            this.umihara?.barrierInstanced,
+            this.umihara?.lampInstanced,
+            this.umihara?.stationHaloPoints
+        ];
+        for (const obj of dynamicObjects) {
+            if (!obj) continue;
+            obj.userData ||= {};
+            obj.userData.isDynamic = true;
+        }
+    }
+
+    _setupExpansionVisibilityLayers() {
+        this._expansionVisLayers = [];
+        this._suzumeVisBound = false;
+        this._weatheringVisBound = false;
+        const addLayer = (obj, x, z, showDist, hideDist = showDist + 8) => {
+            if (!obj) return;
+            this._expansionVisLayers.push({ obj, x, z, showSq: showDist * showDist, hideSq: hideDist * hideDist });
+        };
+        this._addExpansionVisLayer = addLayer;
+
+        // Keep iconic distant silhouettes visible from Hub while culling secondary & far detail layers
+        // so Hub follow-cam draw calls remain safely <= 360.
+        if (this.aburaya?.group) {
+            for (const name of ['AburayaTimber_Halos', 'AburayaNoren', 'AburayaCreek', 'AburayaSteam']) {
+                addLayer(this.aburaya.group.getObjectByName(name), -84, -46, 72, 80);
+            }
+        }
+        if (this.itomori?.group) {
+            addLayer(this.itomori.group.getObjectByName('SugaStairsStone_Solid'), 94.5, -94.5, 84, 92);
+            addLayer(this.itomori.group.getObjectByName('SugaStairsRails_Solid'), 94.5, -94.5, 80, 88);
+            addLayer(this.itomori.group.getObjectByName('ItomoriRimTimber_Solid'), 103, -103, 88, 96);
+            for (const name of [
+                'ItomoriCauseway_Solid',
+                'ItomoriCalderaLake',
+                'GoshinbokuShrine_Solid',
+                'GoshinbokuShrine_Light',
+                'GoshinbokuShrine_Halos',
+                'GoshinbokuPrayerMotes'
+            ]) {
+                addLayer(this.itomori.group.getObjectByName(name), 125, -130, 88, 96);
+            }
+        }
+        if (this.umihara?.group) {
+            addLayer(this.umihara.group.getObjectByName('KamakuraFumikiri'), 34, 56, 50, 56);
+            addLayer(this.umihara.group.getObjectByName('UmiharaTracks_Solid'), 34, 116.5, 82, 90);
+            addLayer(this.umihara.group.getObjectByName('UmiharaCatenary_Solid'), 34, 116.5, 86, 94);
+            addLayer(this.umihara.group.getObjectByName('SixthStationPlatform'), 34, 112.5, 90, 98);
+            addLayer(this.umihara.group.getObjectByName('SixthStation_Sign'), 34, 112.5, 74, 82);
+            addLayer(this.umihara.group.getObjectByName('SixthStation_Halo'), 34, 112.5, 82, 90);
+            addLayer(this.umihara.group.getObjectByName('TwilightTrain_Wake'), 34, 116.5, 88, 96);
+        }
+        if (this.landmarks?.wisteriaPavilion?.group) {
+            addLayer(this.landmarks.wisteriaPavilion.group, -22, -25, 36, 41);
+        }
+        if (this.bambooOnsen?.group) {
+            addLayer(this.bambooOnsen.group, -36, -38, 48, 54);
+        }
+        if (this.campfireSocial?.group) {
+            addLayer(this.campfireSocial.group, 14, 18.5, 48, 56);
+        }
+    }
+
+    _bindPortalGateVisibilityLayers() {
+        if ((this._suzumeVisBound && this._weatheringVisBound) || !this.scene || !this._addExpansionVisLayer) return false;
+        let boundNew = false;
+        if (!this._suzumeVisBound) {
+            const suzume = this.scene.getObjectByName('SuzumeValleyGate');
+            if (suzume) {
+                this._addExpansionVisLayer(suzume, 84, -76, 78, 86);
+                this._addExpansionVisLayer(suzume.getObjectByName('SuzumeGateWater'), 84, -76, 66, 74);
+                this._addExpansionVisLayer(suzume.getObjectByName('SuzumeGatePortal'), 84, -76, 66, 74);
+                this._suzumeVisBound = true;
+                boundNew = true;
+            }
+        }
+        if (!this._weatheringVisBound) {
+            const weathering = this.scene.getObjectByName('WeatheringValleyGate');
+            if (weathering) {
+                this._addExpansionVisLayer(weathering, 78, 68, 78, 86);
+                this._addExpansionVisLayer(weathering.getObjectByName('WeatheringGateMotes'), 78, 68, 64, 72);
+                this._weatheringVisBound = true;
+                boundNew = true;
+            }
+        }
+        return boundNew;
+    }
+
+    updateExpansionVisibility(viewPos) {
+        if (!viewPos || !this._expansionVisLayers.length) return;
+        const boundNew = this._bindPortalGateVisibilityLayers();
+        if (!boundNew && this._lastExpansionVisPos.distanceToSquared(viewPos) < 4.0) return;
+        this._lastExpansionVisPos.copy(viewPos);
+        const vx = viewPos.x;
+        const vz = viewPos.z;
+        for (const layer of this._expansionVisLayers) {
+            const dx = vx - layer.x;
+            const dz = vz - layer.z;
+            const dSq = dx * dx + dz * dz;
+            layer.obj.visible = dSq < (layer.obj.visible ? layer.hideSq : layer.showSq);
+        }
     }
 
     setVerificationStatus(status) {
@@ -341,8 +484,14 @@ export class WorldComposition {
         this.scene.add(this.petals);
     }
 
-    update(delta, playerPos = null, viewPos = playerPos) {
+    update(delta, playerPos = null, viewPos = playerPos, options = null) {
+        let opts = options;
+        if (viewPos && typeof viewPos.x !== 'number') {
+            opts = viewPos;
+            viewPos = playerPos;
+        }
         this.vegetation?.updateView(viewPos);
+        this.updateExpansionVisibility(viewPos);
         if (viewPos && this.details && this.lastDetailView.distanceToSquared(viewPos) > 2.25) {
             this.lastDetailView.copy(viewPos);
             for (const { mesh, center, nearSq, farSq } of this.details) {
@@ -375,8 +524,32 @@ export class WorldComposition {
         }
 
         // Landmarks & campfire/lantern lighting
+        const elapsedSec = (performance.now() - this.startTime) / 1000;
+        const timeHour = this.timeOfDay ? this.timeOfDay.time : 12;
+        const atmosphereUniforms = opts?.atmosphereUniforms ?? this.timeOfDay?.clock?.globalAtmosphereUniforms ?? null;
+        const game = opts?.game ?? (typeof window !== 'undefined' ? window.openWorld3D : null);
+
         if (this.landmarks && this.landmarks.update) {
-            this.landmarks.update((performance.now() - this.startTime) / 1000, this.timeOfDay, viewPos);
+            this.landmarks.update(elapsedSec, this.timeOfDay, viewPos);
+        }
+        if (this.landmarks?.wisteriaPavilion) {
+            const rainOpacity = Math.max(
+                this.weather?.rainParticles?.material?.opacity ?? 0,
+                atmosphereUniforms?.uWetnessIntensity?.value ?? 0,
+                game?.dynamicWeather?.rainIntensity ?? 0
+            );
+            this.landmarks.wisteriaPavilion.update(delta, rainOpacity, elapsedSec);
+        }
+
+        // Seamless expansion landmarks (Aburaya Sanctuary, Itomori Crater, Umihara Sea Railway & Train)
+        if (this.aburaya) {
+            this.aburaya.update(delta, timeHour, playerPos);
+        }
+        if (this.itomori) {
+            this.itomori.update(delta, timeHour, atmosphereUniforms, playerPos);
+        }
+        if (this.umihara) {
+            this.umihara.update(delta, timeHour, playerPos, game);
         }
 
         // Bamboo and maple forest leaf simulations

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HUB_DECK } from './hub-layout.js';
 import { ONSEN_POOL, RICE_CANAL, RICE_PADDIES, ZEN_POND, mapleStreamX, riverCenterZ } from './landmark-layout.js';
+import { sampleExpansionHeight } from './expansion-terrain.js';
 
 // Each patch references the same positions, UVs and normals as its neighbours.
 // Index ranges are split by grid cell so the frustum can reject distant hills
@@ -41,7 +42,7 @@ export function terrainPatches(grid, material, cols, rows, stride = 60) {
 }
 
 function terrainAxis(ranges) {
-    const coords = new Set(Array.from({ length: 181 }, (_, i) => -225 + i * 2.5));
+    const coords = new Set(Array.from({ length: 185 }, (_, i) => -230 + i * 2.5));
     for (const [from, to, step] of ranges) {
         for (let i = 0; from + i * step <= to; i++) coords.add(Number((from + i * step).toFixed(2)));
     }
@@ -94,7 +95,7 @@ export class TerrainSystem {
     getTerrainHeight(x, z) {
         const grid = this.heightGrid;
         if (!grid || !Number.isFinite(x) || !Number.isFinite(z)) return this.sampleTerrainHeight(x, z);
-        if (Math.abs(x) > 225 || Math.abs(z) > 225) return this.sampleTerrainHeight(x, z);
+        if (Math.abs(x) > 230 || Math.abs(z) > 230) return this.sampleTerrainHeight(x, z);
         const { xs, zs } = grid;
         const col = terrainInterval(xs, x);
         const row = terrainInterval(zs, z);
@@ -252,7 +253,7 @@ export class TerrainSystem {
             const bed = this.zenPondWaterY - 0.71 + 0.57 * this.smoothstep(0.58, 1.0, r);
             h = THREE.MathUtils.lerp(bed, h, this.smoothstep(1.0, 1.22, r));
         }
-        return h;
+        return sampleExpansionHeight(x, z, h);
     }
 
     /**
@@ -277,10 +278,22 @@ export class TerrainSystem {
 
 
     build() {
-        // Encompassing world terrain mesh: 450m x 450m
-        const size = 450;
-        const xs = terrainAxis([[-42, -29, 0.8], [-13, -10.5, 0.25], [31.5, 44, 0.8]]);
-        const zs = terrainAxis([[-43, -33, 0.65], [-31, -21, 0.8], [-7.5, 17.5, 1.25]]);
+        // Encompassing world terrain mesh: 460m x 460m ([-230..230])
+        const size = 460;
+        const xs = terrainAxis([
+            [-120, -64, 1.25],
+            [-42, -29, 0.8],
+            [-13, -10.5, 0.25],
+            [31.5, 44, 0.8],
+            [76, 164, 1.5]
+        ]);
+        const zs = terrainAxis([
+            [-168, -84, 1.5],
+            [-43, -33, 0.65],
+            [-31, -21, 0.8],
+            [-7.5, 17.5, 1.25],
+            [104, 124, 1.5]
+        ]);
         const groundGeo = new THREE.PlaneGeometry(size, size, xs.length - 1, zs.length - 1);
         groundGeo.rotateX(-Math.PI / 2);
 
@@ -369,7 +382,7 @@ export class TerrainSystem {
         groundTex.colorSpace = THREE.SRGBColorSpace;
         groundTex.wrapS = THREE.RepeatWrapping;
         groundTex.wrapT = THREE.RepeatWrapping;
-        groundTex.repeat.set(27, 27);
+        groundTex.repeat.set(27.6, 27.6);
         groundTex.anisotropy = 8;
 
         // 1. Procedural High-Frequency Micro-Normal Detail Map (Argon Terrain Spec)
@@ -394,7 +407,7 @@ export class TerrainSystem {
         nCtx.putImageData(nImg, 0, 0);
         const microNormalTex = new THREE.CanvasTexture(nCanvas);
         microNormalTex.wrapS = microNormalTex.wrapT = THREE.RepeatWrapping;
-        microNormalTex.repeat.set(36, 36);
+        microNormalTex.repeat.set(36.8, 36.8);
         microNormalTex.anisotropy = 8;
 
         // 2. Chiseled Cliff Stone Strata Albedo Map for Slopes > 30 deg (Argon Terrain Spec)
@@ -516,8 +529,12 @@ export class TerrainSystem {
                  vec3 sandColor = texture2D(tSandAlbedo, sandCoords).rgb;
                  float wet = smoothstep(70.0, 80.0, vWorldPosition.z);
                  vec3 wetSand = sandColor * vec3(0.61, 0.60, 0.59);
-                 vec2 tintUV = (vWorldPosition.xz + vec2(80., 90.)) / vec2(160., 200.);
-                 diffuseColor.rgb = mix(inland, mix(sandColor, wetSand, wet), coastline) * texture2D(tLandscape, tintUV).rgb;`
+                 vec2 tintUV = clamp((vWorldPosition.xz + vec2(80., 90.)) / vec2(160., 200.), 0.002, 0.998);
+                 float tintMask = (1.0 - smoothstep(74.0, 79.5, abs(vWorldPosition.x)))
+                     * (1.0 - smoothstep(84.0, 89.5, -vWorldPosition.z))
+                     * (1.0 - smoothstep(104.0, 109.5, vWorldPosition.z));
+                 vec3 landscapeTint = mix(vec3(1.0), texture2D(tLandscape, tintUV).rgb, tintMask);
+                 diffuseColor.rgb = mix(inland, mix(sandColor, wetSand, wet), coastline) * landscapeTint;`
             );
         };
 

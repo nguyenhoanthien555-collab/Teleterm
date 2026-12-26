@@ -99,7 +99,7 @@ export class TreeSystem {
             { x: 5.8,   z: -13.0, s: 1.15, rot: -0.30, mat: blossomMat }, // Shifted 5.4m west of trail and steps
             { x: 19.5,  z: -27.5, s: 1.25, rot: -0.40, mat: blossomMat },
             { x: 18.0,  z: -26.0, s: 1.25, rot: 0.50,  mat: blossomMat }, // Shifted clear of hill ascent trail
-            { x: 26.5,  z: -16.0, s: 1.25, rot: -0.25, mat: blossomMat },
+            { x: 29.8,  z: -19.2, s: 1.08, rot: -0.25, mat: blossomMat }, // Nudged clear of Hub 2F Machiya east balcony & eaves
             { x: 27.0,  z: -28.0, s: 1.15, rot: 0.60,  mat: blossomMat },
             { x: 22.0,  z: -34.0, s: 1.20, rot: -0.45, mat: blossomMat },
             { x: 29.0,  z: -36.0, s: 1.30, rot: 0.15,  mat: blossomMat },

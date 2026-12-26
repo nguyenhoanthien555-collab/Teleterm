@@ -28,7 +28,8 @@ export class DayNightCycleSystem {
             uSkyTopColor: { value: new THREE.Color(0x3a7bd5) },
             uSkyHorizonColor: { value: new THREE.Color(0xdceefb) },
             uNightGlowIntensity: { value: 0.0 },
-            uWetnessIntensity: { value: 0.0 }
+            uWetnessIntensity: { value: 0.0 },
+            uKatawareFactor: { value: 0.0 }
         };
 
         // Main Celestial Directional Light (Acts as Sun by day, Moon by night)
@@ -185,13 +186,17 @@ export class DayNightCycleSystem {
         // Shared uniform sun position
         this.globalAtmosphereUniforms.uSunPosition.value.set(sunX, Math.max(5.0, sunY), sunZ);
 
-        // 2. Evaluate interpolated phase colors
+        // 2. Evaluate interpolated phase colors & Kataware-doki twilight factor (17:30-18:45)
         const colors = this._evaluatePhaseColors(t);
+        const katawareFactor =
+            THREE.MathUtils.smoothstep(t, 17.5, 17.95) *
+            (1.0 - THREE.MathUtils.smoothstep(t, 18.4, 18.75));
+        this.globalAtmosphereUniforms.uKatawareFactor.value = katawareFactor;
 
         // Milestone 3: Update Ghibli Sky Dome & Firefly Swarm
         const sunDir = this.sunDirection.set(sunX, sunY, sunZ).normalize();
         if (this.ghibliSkyDome) {
-            this.ghibliSkyDome.update(delta, sunDir, t, colors);
+            this.ghibliSkyDome.update(delta, sunDir, t, colors, katawareFactor);
         }
         if (this.fireflySwarm) {
             this.fireflySwarm.update(delta, t);

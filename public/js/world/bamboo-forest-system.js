@@ -226,6 +226,10 @@ export class BambooForestSystem {
                 Math.abs(z - TEA_PAVILION.z) < roofHalfWidth + clearance) return true;
             if (Math.hypot((x - ONSEN_POOL.x) / (ONSEN_POOL.radiusX + clearance),
                 (z - ONSEN_POOL.z) / (ONSEN_POOL.radiusZ + clearance)) < 1) return true;
+            // Exclude Wisteria Rain-Ripple Mirror Pond at (-17.8, -25.2) with generous margin (rX >= 2.05, rZ >= 2.55)
+            const pondRx = 2.05 + clearance * 0.35;
+            const pondRz = 2.55 + clearance * 0.35;
+            if (((x + 17.8) / pondRx) ** 2 + ((z + 25.2) / pondRz) ** 2 < 1.0) return true;
             return path?.distanceToEdge(x, z) < 0.2 + clearance;
         };
 

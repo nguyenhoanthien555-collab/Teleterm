@@ -5,6 +5,9 @@ import {
     isOnPier, isOnRiverBridge, mapleStreamX, riceBermHeight, riverCenterZ, riverStoneAt
 } from './landmark-layout.js';
 import { SurfaceRegistry } from './surface-registry.js?v=30';
+import { aburayaSurfaceAt } from './aburaya-layout.js';
+import { itomoriSurfaceAt } from './itomori-layout.js';
+import { umiharaSurfaceAt } from './umihara-layout.js';
 
 /**
  * SURFACE DETECTOR — UNIFIED SPATIAL GROUND QUERY ENGINE
@@ -63,6 +66,10 @@ export class SurfaceDetector {
         if (isInVillageCourt(x, z)) {
             return 'stone_pavement';
         }
+
+        // Expansion engineered surfaces (Aburaya bridge/terrace, Itomori stairs/causeway/crater, Umihara causeway/6th Station)
+        const expansionSurface = aburayaSurfaceAt(x, z) || itomoriSurfaceAt(x, z) || umiharaSurfaceAt(x, z);
+        if (expansionSurface) return expansionSurface;
 
         if (Math.abs(z - RICE_CANAL.z) <= RICE_CANAL.length / 2) {
             if (Number.isFinite(riceBermHeight(x, z))) return 'dirt_path';

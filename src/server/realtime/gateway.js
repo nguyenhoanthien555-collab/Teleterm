@@ -55,6 +55,7 @@ class RealtimeGateway {
             pauseOffsetMs: 0
         };
         this.playerEmoteCooldowns = new Map(); // userId -> lastEmoteTimestamp
+        this.skyShrineSunshineCooldowns = new Map(); // userId -> lastSunshineTimestamp
 
         // Milestone 4: Shared Pomodoro Zen Garden Session (Argon Spec: 25m Focus / 5m Break / Buff Persistence)
         this.pomodoroSession = {
@@ -200,7 +201,7 @@ class RealtimeGateway {
                 const previousSocket = existing?.ws;
                 const state = existing || roomManager.addPlayer(userId, ws, profile, packet.position || null);
                 if (previousSocket) {
-                    if (state.worldId === 'kumorin') roomManager.changeWorld(userId, 'valley');
+                    if (state.worldId !== 'valley') roomManager.changeWorld(userId, 'valley');
                     state.ws = ws;
                     previousSocket.close(4409, 'session replaced');
                 }
@@ -921,6 +922,27 @@ class RealtimeGateway {
                 return currentUserId;
             }
 
+            case 'sky_shrine_sunshine': {
+                if (!currentUserId) return currentUserId;
+                const player = roomManager.getPlayer(currentUserId);
+                if (!player || player.worldId !== 'sky_shrine') return currentUserId;
+                const now = Date.now();
+                const lastTriggered = this.skyShrineSunshineCooldowns.get(currentUserId) || 0;
+                if (now - lastTriggered < 12000) return currentUserId;
+                this.skyShrineSunshineCooldowns.set(currentUserId, now);
+                const payload = {
+                    type: 'sky_shrine_sunshine',
+                    playerId: currentUserId,
+                    durationMs: 45000,
+                    startedAt: now
+                };
+                for (const peer of roomManager.players.values()) {
+                    if (peer.worldId !== 'sky_shrine') continue;
+                    this.sendToClient(peer.ws, payload);
+                }
+                return currentUserId;
+            }
+
             default:
                 return currentUserId;
         }
@@ -1074,6 +1096,7 @@ class RealtimeGateway {
         this.activeCookings.delete(userId);
         this.activeFishing.delete(userId);
         this.playerEmoteCooldowns.delete(userId);
+        this.skyShrineSunshineCooldowns.delete(userId);
         const leftPomodoro = this.pomodoroSession.participants.delete(userId);
         const player = roomManager.removePlayer(userId);
         if (leftPomodoro && this.pomodoroSession.state !== 'IDLE') {

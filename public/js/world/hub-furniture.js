@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { carpentry } from './village-carpentry.js';
-import { buildMachiyaLoft } from './village-renewal.js';
+import { createCraftBuilder, agedCedar, ceramicTile } from './kumorin-craft.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -216,6 +216,191 @@ function paperLantern(group, m, x, y, z, scale = 1) {
     }
 }
 
+function buildHubMachiyaMezzanine(roofGroup, width, depth) {
+    // All geometry sits strictly at y >= 0 inside `roofGroup` (y_local >= 3.25, y_world >= 4.44)
+    // so ground shoji sightlines and y_world = 4.0 label occlusion checks remain 100% unblocked.
+    const innerW = width - 0.32;
+    const innerD = depth - 0.36;
+    const wallTop = 2.20; // y_local = 5.45
+    const bays = 4;
+    const bayW = innerW / bays;
+    const halfW = innerW * 0.5;
+    const halfD = innerD * 0.5;
+
+    const timber = createCraftBuilder(roofGroup, agedCedar(), {
+        roughness: 0.72,
+        metalness: 0.05,
+        uvScale: 1.8,
+        name: 'HubMachiyaLoft',
+        cameraSolid: true
+    });
+
+    const darkCore = 0x261b17;
+    const darkCedar = 0x432b22;
+    const midCedar = 0x5c3a29;
+    const warmCedar = 0x7b4c32;
+    const plaster = 0xe8d5b3;
+    const brass = 0xd2a458;
+    const glowWarm = 0xffc66e;
+    const glowSoft = 0xf4ae56;
+
+    // 1. Sill beam & recessed dark interior timber core (y = 0.00..2.20)
+    timber.box(darkCedar, width + 0.36, 0.16, depth + 0.24, 0, 0.08, 0);
+    timber.box(darkCore, innerW - 0.04, wallTop - 0.16, innerD - 0.06, 0, 0.16 + (wallTop - 0.16) * 0.5, 0);
+    // Upper Kyoto plaster frieze band under the bracketed eaves
+    timber.box(plaster, innerW + 0.02, 0.25, innerD + 0.02, 0, 2.02, 0);
+
+    // 2. Front (+Z) & Back (-Z) 4-bay Machiya facade: kumikoWindow + mushiko-mado + engawa balcony
+    for (const side of [-1, 1]) {
+        const faceZ = side * halfD;
+        const winRy = side > 0 ? 0 : Math.PI;
+
+        // Horizontal structural nageshi beams
+        timber.box(darkCedar, innerW + 0.14, 0.11, 0.16, 0, 0.21, faceZ);
+        timber.box(darkCedar, innerW + 0.18, 0.10, 0.18, 0, 1.86, faceZ);
+        timber.box(midCedar, innerW + 0.26, 0.11, 0.22, 0, 2.14, faceZ);
+
+        // 5 vertical timber posts with brass collar caps
+        for (let i = 0; i <= bays; i++) {
+            const px = -halfW + i * bayW;
+            timber.box(darkCedar, 0.15, wallTop - 0.06, 0.17, px, 0.06 + (wallTop - 0.06) * 0.5, faceZ);
+            timber.box(brass, 0.185, 0.065, 0.205, px, 1.94, faceZ);
+            timber.box(brass, 0.18, 0.055, 0.20, px, 0.24, faceZ);
+        }
+
+        // 4 bays: center 2 bays use protruding glowing kumikoWindow, outer 2 use mushiko-mado lattice
+        for (let b = 0; b < bays; b++) {
+            const bx = -halfW + (b + 0.5) * bayW;
+            const isKumiko = b === 1 || b === 2;
+            if (isKumiko) {
+                timber.kumikoWindow(bx, 1.24, faceZ + side * 0.04, bayW - 0.28, 1.14, {
+                    frameColor: darkCedar,
+                    glowColor: glowWarm,
+                    cols: 5,
+                    rows: 3,
+                    ry: winRy,
+                    depth: 0.14,
+                    addHalo: false
+                });
+                // Protruding window sill & brass kugikakushi ornament
+                timber.box(midCedar, bayW - 0.16, 0.075, 0.18, bx, 0.64, faceZ + side * 0.07);
+                timber.box(brass, 0.09, 0.09, 0.05, bx, 1.86, faceZ + side * 0.10);
+            } else {
+                // Traditional mushiko-mado vertical timber lattice with warm interior shoji glow behind
+                timber.box(glowSoft, bayW - 0.36, 1.06, 0.04, bx, 1.24, faceZ - side * 0.02, 0, 0, 0, true);
+                timber.box(darkCedar, bayW - 0.18, 0.09, 0.15, bx, 1.79, faceZ + side * 0.05);
+                timber.box(darkCedar, bayW - 0.18, 0.09, 0.16, bx, 0.67, faceZ + side * 0.06);
+                const slats = 11;
+                const spanW = bayW - 0.32;
+                for (let s = 0; s < slats; s++) {
+                    const sx = bx - spanW * 0.5 + (s / (slats - 1)) * spanW;
+                    timber.box(midCedar, 0.036, 1.12, 0.075, sx, 1.23, faceZ + side * 0.075);
+                }
+                timber.box(warmCedar, spanW + 0.08, 0.04, 0.085, bx, 1.23, faceZ + side * 0.085);
+            }
+        }
+
+        // Cantilevered engawa balcony (overhang 0.36m, y = 0.10..0.80 -> y_local = 3.35..4.05)
+        const deckZ = faceZ + side * 0.22;
+        const railZ = faceZ + side * 0.36;
+        timber.box(warmCedar, innerW + 0.22, 0.085, 0.44, 0, 0.145, deckZ);
+        for (let i = 0; i <= 8; i++) {
+            const cx = -halfW + (i / 8) * innerW;
+            timber.box(darkCedar, 0.085, 0.09, 0.38, cx, 0.065, faceZ + side * 0.18);
+        }
+        // Horizontal engawa rails (bottom curb, mid bar, top handrail at y = 0.76)
+        timber.box(darkCedar, innerW + 0.24, 0.055, 0.075, 0, 0.22, railZ);
+        timber.box(midCedar, innerW + 0.24, 0.055, 0.07, 0, 0.48, railZ);
+        timber.box(warmCedar, innerW + 0.30, 0.075, 0.11, 0, 0.76, railZ);
+        // Engawa posts with brass collar caps (top at y = 0.80 -> y_local = 4.05)
+        for (let i = 0; i <= bays; i++) {
+            const px = -halfW + i * bayW;
+            timber.box(darkCedar, 0.095, 0.66, 0.095, px, 0.45, railZ);
+            timber.column(brass, 0.052, 0.064, 0.08, px, 0.80, railZ, 8);
+        }
+        // Fine vertical wooden balusters along engawa
+        const balCount = 28;
+        for (let i = 1; i < balCount; i++) {
+            const bx = -halfW + (i / balCount) * innerW;
+            timber.box(midCedar, 0.032, 0.51, 0.038, bx, 0.48, railZ);
+        }
+
+        // Deep bracketed eaves & exposed rafter tails (y = 2.02..2.22)
+        timber.box(darkCedar, width + 0.64, 0.10, 0.24, 0, 2.08, faceZ + side * 0.24);
+        timber.box(midCedar, width + 0.96, 0.10, 0.30, 0, 2.18, faceZ + side * 0.42);
+        const rafterCount = 20;
+        for (let r = 0; r <= rafterCount; r++) {
+            const rx = -(width + 0.76) * 0.5 + (r / rafterCount) * (width + 0.76);
+            timber.box(warmCedar, 0.065, 0.075, 0.62, rx, 2.13, faceZ + side * 0.34);
+        }
+    }
+
+    // 3. East & West gable sides: glowing kumikoWindow + mushiko-mado flanks + balcony return rails
+    for (const side of [-1, 1]) {
+        const sideX = side * halfW;
+        timber.kumikoWindow(sideX + side * 0.04, 1.24, 0, innerD * 0.58, 1.08, {
+            frameColor: darkCedar,
+            glowColor: glowWarm,
+            cols: 4,
+            rows: 3,
+            ry: side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
+            depth: 0.13,
+            addHalo: false
+        });
+        // Horizontal gable tie beams & eave brackets
+        timber.box(darkCedar, 0.16, 0.11, innerD + 0.16, sideX, 0.21, 0);
+        timber.box(darkCedar, 0.18, 0.10, innerD + 0.18, sideX, 1.86, 0);
+        timber.box(midCedar, 0.24, 0.11, innerD + 0.32, sideX, 2.14, 0);
+        // Side return engawa rails
+        for (const zSign of [-1, 1]) {
+            const rz = zSign * (halfD + 0.19);
+            timber.box(warmCedar, 0.09, 0.075, 0.36, sideX, 0.76, rz);
+            timber.box(midCedar, 0.06, 0.055, 0.34, sideX, 0.48, rz);
+        }
+    }
+
+    // 4. Soft warm hanging paper lanterns under the deep upper eaves (center y_local ≈ 4.95)
+    for (const lx of [-2.85, 0.0, 2.85]) {
+        timber.lantern(lx, 2.01, halfD + 0.46, {
+            style: 'hanging',
+            scale: 0.60,
+            glowColor: 0xffcb78,
+            addHalo: false
+        });
+    }
+    for (const lx of [-2.12, 2.12]) {
+        timber.lantern(lx, 2.01, -(halfD + 0.46), {
+            style: 'hanging',
+            scale: 0.58,
+            glowColor: 0xffc470,
+            addHalo: false
+        });
+    }
+
+    timber.finish();
+
+    // 5. Two-tier curved u^4 ceramicTile() irimoya tiled roof (y_local = 5.45..7.15 -> y = 2.20..3.90)
+    const roofBuilder = createCraftBuilder(roofGroup, ceramicTile(), {
+        roughness: 0.62,
+        metalness: 0.08,
+        uvScale: 1.4,
+        name: 'HubMachiyaRoof',
+        cameraSolid: true
+    });
+    roofBuilder.curvedRoof(0x31424c, width + 1.65, 1.70, depth + 2.05, 0, wallTop, 0, {
+        flare: 0.58,
+        tiers: 2,
+        ridgeColor: 0x222c33,
+        trimColor: brass
+    });
+    // Ornamental copper-brass ridge crest finials & gable pendants
+    for (const side of [-1, 1]) {
+        roofBuilder.column(brass, 0.045, 0.11, 0.34, side * 3.12, wallTop + 1.76, 0, 8);
+        roofBuilder.box(0x28353d, 0.22, 0.26, 0.36, side * 3.12, wallTop + 1.56, 0);
+    }
+    roofBuilder.finish();
+}
+
 function buildPergola(group, m) {
     const { left, right, back, front, postWidth, height: top, roofY, shojiZ, bayWidth } = HUB_PERGOLA;
     for (const x of [left, right]) {
@@ -235,7 +420,7 @@ function buildPergola(group, m) {
     roof.position.set((left + right)/2, roofY, (back + front)/2);
     group.add(roof);
     const shop = carpentry(roof, m.paper);
-    buildMachiyaLoft(shop, m.paper, right-left, front - back, 0, 0x305565);
+    buildHubMachiyaMezzanine(roof, right - left, front - back);
     // Shoji backing behind the displays, open at eye level along the terrace aisle.
     for (let bay = 0; bay < 4; bay++) {
         const x = (bay - 1.5)*bayWidth;

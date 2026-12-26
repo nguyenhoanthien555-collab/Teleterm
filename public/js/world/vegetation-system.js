@@ -62,6 +62,10 @@ export class VegetationSystem {
             isOnHubDeck(x, z, 0.25) || isOnHubStairs(x, z) || isInVillageCourt(x, z) ||
             isOnRiverBridge(x, z) || this.path.distanceToEdge(x, z) < 0.1) return false;
         if (Math.abs(x - TEA_PAVILION.x) < 3 && Math.abs(z - TEA_PAVILION.z) < 3) return false;
+        // Keep Suzume Courtyard flooded mirror basin (84.0, -76.0) glass-smooth
+        const dxSuzume = x - 84.0;
+        const dzSuzume = z + 76.0;
+        if (dxSuzume * dxSuzume + dzSuzume * dzSuzume < 7.0 * 7.0) return false;
         return [ZEN_POND, ONSEN_POOL].every(p =>
             ((x - p.x) / (p.radiusX + 0.7)) ** 2 + ((z - p.z) / (p.radiusZ + 0.7)) ** 2 > 1);
     }

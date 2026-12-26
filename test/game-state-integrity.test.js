@@ -234,8 +234,8 @@ test('shared snapshot encoding preserves escaped names, viewers and telemetry', 
 });
 
 test('limits avatar updates by range, ignores retired pets and respects slow readers', t => {
-    const a = joinViewer(t, 'range_a', { x: 83, y: 0, z: 111 });
-    assert.deepEqual(roomManager.getPlayer('range_a').position, { x: 65, y: 0, z: 101 });
+    const a = joinViewer(t, 'range_a', { x: 260, y: 0, z: 260 });
+    assert.deepEqual(roomManager.getPlayer('range_a').position, { x: 220, y: 0, z: 220 });
     a.send('move', { position: { x: 0, z: 0 } });
     a.send('pet_sync', { species: 'shiba' });
     const b = joinViewer(t, 'range_b', { x: 65, z: 0 });

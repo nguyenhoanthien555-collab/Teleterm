@@ -4,6 +4,8 @@
  */
 
 const {
+    PORTAL_GATES,
+    VALID_WORLDS,
     RADII,
     clampCoordinate,
     clampToWorldBounds,
@@ -67,30 +69,45 @@ class RoomManager {
 
     changeWorld(userId, worldId) {
         const p = this.players.get(userId);
-        if (!p || !['valley', 'kumorin'].includes(worldId) || p.worldId === worldId) {
+        if (!p || !VALID_WORLDS.includes(worldId) || p.worldId === worldId) {
             return { success: false, reason: 'INVALID_WORLD' };
         }
+        const prevWorld = p.worldId;
         // Valley is always an available safe exit, even if an asset fails to load.
-        const entering = worldId === 'kumorin';
-        if (entering && Math.hypot(p.position.x + 31.5, p.position.z + 24) > RADII.kumorinGate) {
-            return { success: false, reason: 'GATE_TOO_FAR' };
+        const entering = worldId !== 'valley';
+        if (entering) {
+            const portal = Object.hasOwn(PORTAL_GATES, worldId) ? PORTAL_GATES[worldId] : null;
+            if (!portal || prevWorld !== 'valley') {
+                return { success: false, reason: 'INVALID_WORLD' };
+            }
+            if (!isWithinRadius(p.position, portal.gate, portal.radius)) {
+                return { success: false, reason: 'GATE_TOO_FAR' };
+            }
         }
         this.releasePlayerSeat(userId);
-        const position = entering ? { x: 0, y: 0, z: 500 } : { x: -31.5, y: 1, z: -21.5 };
+        const portal = entering
+            ? PORTAL_GATES[worldId]
+            : (Object.hasOwn(PORTAL_GATES, prevWorld) ? PORTAL_GATES[prevWorld] : PORTAL_GATES.kumorin);
+        const position = entering ? { ...portal.arrival } : { ...portal.returnPos };
         if (entering) {
-            // Fill free standing spots along the paved approach, leaving the return gate clear.
-            const nearby = Array.from(this.players.values()).filter(other => other.worldId === worldId &&
-                Math.abs(other.position.z - 500) < 10);
+            // Fill free standing spots along the arrival approach, leaving the return gate clear.
+            const baseX = portal.arrival.x;
+            const baseZ = portal.arrival.z;
+            const nearby = Array.from(this.players.values()).filter(
+                other => other.worldId === worldId && Math.hypot(other.position.x - baseX, other.position.z - baseZ) < 12
+            );
             arrival: for (let row = 0; row < 7; row++) {
-                for (const x of [0, -1.4, 1.4, -2.8, 2.8]) {
-                    const z = 500 - row * 1.4;
-                    if (nearby.some(other => Math.hypot(other.position.x-x, other.position.z-z) < 1.2)) continue;
+                for (const dx of [0, -1.4, 1.4, -2.8, 2.8]) {
+                    const x = baseX + dx;
+                    const z = baseZ - row * 1.4;
+                    if (nearby.some(other => Math.hypot(other.position.x - x, other.position.z - z) < 1.2)) continue;
                     position.x = x;
                     position.z = z;
                     break arrival;
                 }
             }
         }
+        delete p.petState;
         Object.assign(p, {
             worldId, position, yaw: entering ? Math.PI : 0, anim: 'idle', speedNorm: 0,
             moveSpeed: 0, verticalVelocity: 0, jumpState: 'GROUNDED', isCycling: false,

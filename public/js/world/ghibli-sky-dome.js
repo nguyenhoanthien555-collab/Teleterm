@@ -75,7 +75,8 @@ export class GhibliSkyDome {
             uSkyGroundColor: { value: new THREE.Color(0x334155) },
             uSunGlowColor: { value: new THREE.Color(0xfff3d6) },
             uCloudMask: { value: clouds },
-            uNightFactor: { value: 0.0 }
+            uNightFactor: { value: 0.0 },
+            uKatawareFactor: { value: 0.0 }
         };
 
         const vertexShader = `
@@ -96,6 +97,7 @@ export class GhibliSkyDome {
             uniform vec3 uSunGlowColor;
             uniform sampler2D uCloudMask;
             uniform float uNightFactor;
+            uniform float uKatawareFactor;
             uniform float uTime;
 
             varying vec3 vWorldPosition;
@@ -104,6 +106,21 @@ export class GhibliSkyDome {
                 vec3 dir = normalize(vWorldPosition - cameraPosition);
                 float elevation = clamp(dir.y, 0.0, 1.0);
                 vec3 skyColor = mix(uSkyHorizonColor, uSkyTopColor, 1.0 - exp(-elevation * 2.55));
+
+                // Kataware-doki (17:30-18:45) Makoto Shinkai twilight enrichment:
+                // deep cobalt zenith -> luminous violet-magenta mid-sky -> molten amber-gold horizon
+                if (uKatawareFactor > 0.001) {
+                    vec3 kataZenith = vec3(0.06, 0.13, 0.44);
+                    vec3 kataMid = vec3(0.50, 0.21, 0.56);
+                    vec3 kataRose = vec3(0.95, 0.34, 0.34);
+                    vec3 kataAmber = vec3(1.0, 0.56, 0.18);
+
+                    vec3 kataSky = mix(kataAmber, kataRose, smoothstep(0.0, 0.12, elevation));
+                    kataSky = mix(kataSky, kataMid, smoothstep(0.08, 0.34, elevation));
+                    kataSky = mix(kataSky, kataZenith, smoothstep(0.30, 0.78, elevation));
+                    skyColor = mix(skyColor, kataSky, uKatawareFactor * 0.86);
+                }
+
                 skyColor = mix(skyColor, uSkyGroundColor, smoothstep(0.0, 0.53, -dir.y));
 
                 float longitude = atan(dir.z, dir.x) * 0.159155;
@@ -111,6 +128,8 @@ export class GhibliSkyDome {
                 float cloud = texture2D(uCloudMask, cloudUv).r;
                 float cloudLayer = smoothstep(0.045, 0.18, elevation) * (1.0 - smoothstep(0.54, 0.91, elevation));
                 vec3 cloudTint = mix(uSkyHorizonColor * 0.72, vec3(0.88, 0.88, 0.83), 0.46);
+                vec3 kataCloudTint = mix(vec3(1.0, 0.62, 0.36), vec3(0.84, 0.44, 0.64), smoothstep(0.10, 0.42, elevation));
+                cloudTint = mix(cloudTint, kataCloudTint, uKatawareFactor * 0.80);
                 skyColor = mix(skyColor, cloudTint, cloud * cloudLayer * (0.78 - 0.51 * uNightFactor));
 
                 vec3 sunDir = normalize(uSunPosition);
@@ -120,6 +139,61 @@ export class GhibliSkyDome {
                 float sunDisc = smoothstep(0.9990, 0.9997, cosSun) * 1.08 * daylight;
 
                 vec3 finalColor = skyColor + uSunGlowColor * (mieCorona + sunDisc);
+
+                // Twin Tiamat Comet streaking directly above Itomori Crater during Kataware-doki (+0 draw calls!)
+                if (uKatawareFactor > 0.001 && dir.y > 0.02) {
+                    vec3 cometHead = normalize(vec3(0.45, 0.42, -0.78));
+                    float cosComet = dot(dir, cometHead);
+                    if (cosComet > 0.45) {
+                        vec3 tailSeed = normalize(vec3(-0.56, 0.68, 0.24));
+                        vec3 tDir = normalize(tailSeed - cometHead * dot(tailSeed, cometHead));
+                        vec3 tPerp = normalize(cross(cometHead, tDir));
+
+                        vec3 dOff = dir - cometHead * cosComet;
+                        float along = dot(dOff, tDir);
+                        float across = dot(dOff, tPerp);
+                        float r2 = along * along + across * across;
+
+                        // Primary radiant cyan-white Tiamat nucleus + soft coma + diffraction star glints
+                        float primaryCore = exp(-r2 * 5200.0);
+                        float primaryHalo = exp(-r2 * 420.0);
+                        float starCross = exp(-abs(along) * 140.0) * exp(-abs(across) * 26.0) * 0.42
+                            + exp(-abs(across) * 140.0) * exp(-abs(along) * 26.0) * 0.42;
+
+                        // Primary gracefully fanning ion/dust tail
+                        float tailLen = max(0.0, along);
+                        float tailWidth = 0.0075 + tailLen * 0.078;
+                        float tailMask = smoothstep(-0.004, 0.014, along) * exp(-tailLen * 6.4);
+                        float tailCore = exp(-pow(across / (tailWidth * 0.42), 2.0)) * tailMask;
+                        float tailDust = exp(-pow(across / tailWidth, 2.0)) * tailMask;
+                        float tailShimmer = 0.88 + 0.12 * sin(tailLen * 84.0 - uTime * 2.4 + across * 40.0);
+
+                        vec3 primaryCol = vec3(0.88, 0.98, 1.0) * (primaryCore * 2.1 + starCross)
+                            + vec3(0.44, 0.84, 1.0) * (primaryHalo * 0.78 + tailCore * 1.05 * tailShimmer)
+                            + vec3(0.54, 0.62, 0.98) * (tailDust * 0.46 * tailShimmer);
+
+                        // Splitting crimson-amber Tiamat fragment curving downward from the primary nucleus
+                        vec2 fragOrigin = vec2(0.052, -0.026);
+                        vec2 df = vec2(along, across) - fragOrigin;
+                        float fR2 = dot(df, df);
+                        float fragCore = exp(-fR2 * 7600.0);
+                        float fragHalo = exp(-fR2 * 780.0);
+
+                        float splitAlong = max(0.0, df.x);
+                        float splitCurve = df.y + splitAlong * 0.24 + splitAlong * splitAlong * 0.85;
+                        float splitWidth = 0.0055 + splitAlong * 0.062;
+                        float splitMask = smoothstep(-0.003, 0.012, df.x) * exp(-splitAlong * 8.2);
+                        float splitCore = exp(-pow(splitCurve / (splitWidth * 0.45), 2.0)) * splitMask;
+                        float splitDust = exp(-pow(splitCurve / splitWidth, 2.0)) * splitMask;
+
+                        vec3 fragCol = vec3(1.0, 0.82, 0.44) * (fragCore * 1.85)
+                            + vec3(1.0, 0.34, 0.26) * (fragHalo * 0.72 + splitCore * 0.95)
+                            + vec3(0.98, 0.56, 0.24) * (splitDust * 0.48);
+
+                        float horizFade = smoothstep(0.02, 0.14, elevation);
+                        finalColor += (primaryCol + fragCol) * uKatawareFactor * horizFade;
+                    }
+                }
 
                 // 3. Lunar Disc & Soft Silvery Moon Halo
                 vec3 moonDir = -sunDir;
@@ -240,7 +314,7 @@ export class GhibliSkyDome {
     /**
      * Updates celestial shader uniforms based on sun position and time-of-day
      */
-    update(delta, sunDir, timeOfDay, atmosphereColors = null) {
+    update(delta, sunDir, timeOfDay, atmosphereColors = null, katawareFactor = null) {
         this.timeOfDay = timeOfDay;
 
         // 1. Calculate night factor (1.0 at midnight, 0.0 at midday)
@@ -254,11 +328,16 @@ export class GhibliSkyDome {
             nightFactor = 1.0 - ((timeOfDay - 5.0) / 2.5); // Smoothstep to day
         }
 
+        const resolvedKataware = typeof katawareFactor === 'number'
+            ? katawareFactor
+            : THREE.MathUtils.smoothstep(timeOfDay, 17.5, 17.95) * (1.0 - THREE.MathUtils.smoothstep(timeOfDay, 18.4, 18.75));
+
         const nowSec = performance.now() / 1000.0;
 
         if (this.skyMaterial) {
             this.skyMaterial.uniforms.uTime.value = nowSec;
             this.skyMaterial.uniforms.uNightFactor.value = nightFactor;
+            this.skyMaterial.uniforms.uKatawareFactor.value = resolvedKataware;
 
             if (sunDir) {
                 this.skyMaterial.uniforms.uSunPosition.value.copy(sunDir);

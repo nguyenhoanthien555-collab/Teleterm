@@ -1,0 +1,989 @@
+import * as THREE from 'three';
+import {
+    createCraftBuilder,
+    graniteMoss,
+    agedCedar
+} from './kumorin-craft.js';
+import {
+    SUGA_STAIRS,
+    ITOMORI_CRATER,
+    GOSHINBOKU_SHRINE,
+    ITOMORI_OVERLOOK,
+    ITOMORI_CAUSEWAY,
+    sugaStairsWorld,
+    itomoriCausewayHeight
+} from './itomori-layout.js';
+
+const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi' ? vi : en);
+
+function createMoteTexture() {
+    if (typeof document === 'undefined') {
+        const size = 16;
+        const pixels = new Uint8Array(size * size * 4);
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const dx = (x + 0.5) / size - 0.5;
+                const dy = (y + 0.5) / size - 0.5;
+                const d = Math.hypot(dx, dy) * 2;
+                const a = Math.max(0, 1 - d);
+                const idx = (y * size + x) * 4;
+                pixels[idx] = 255;
+                pixels[idx + 1] = 236;
+                pixels[idx + 2] = 176;
+                pixels[idx + 3] = Math.round(a * a * 255);
+            }
+        }
+        const tex = new THREE.DataTexture(pixels, size, size);
+        tex.needsUpdate = true;
+        return tex;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+    grad.addColorStop(0.0, 'rgba(255, 250, 224, 1.0)');
+    grad.addColorStop(0.32, 'rgba(255, 214, 122, 0.78)');
+    grad.addColorStop(0.68, 'rgba(255, 168, 76, 0.24)');
+    grad.addColorStop(1.0, 'rgba(255, 145, 58, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+
+/**
+ * YOUR NAME (KIMI NO NA WA) — ITOMORI CRATER SANCTUARY
+ *
+ * Draw-call budget (10 draw calls total across the entire NE mountain sanctuary):
+ *  1. SugaStairsStone_Solid  (48 granite-moss steps + flanking mossy retaining walls + gate piers)
+ *  2. SugaStairsRails_Solid  (Iconic crimson tubular steel handrails: left, right & center divider)
+ *  3. ItomoriRimTimber_Solid (Rim Overlook viewing deck, timber scenic rail fence & trail plaque)
+ *  4. ItomoriCauseway_Solid  (Stepping-stone causeway descending from rim to Goshinboku Island)
+ *  5. ItomoriCalderaLake     (29.5m emerald mirror lake with Fresnel sky + Kataware-doki comet shimmer)
+ *  6. GoshinbokuTree_Solid   (14m gnarled multi-root sacred cedar, braided shimenawa & shide, matte cedar canopy)
+ *  7. GoshinbokuShrine_Solid (Stone shrine apron, offering slab & 4 carved tōrō lanterns)
+ *  8. GoshinbokuShrine_Light (Emissive lantern fireboxes)
+ *  9. GoshinbokuShrine_Halos (Warm additive lantern glow halos)
+ * 10. GoshinbokuPrayerMotes  (Golden twilight spirit motes pulsing during Goshinboku prayer)
+ */
+export class ItomoriSystem {
+    constructor(scene, collisionSystem = null, options = {}) {
+        this.scene = scene;
+        this.collisionSystem = collisionSystem;
+        this.onToast = options.onToast || null;
+
+        this.group = new THREE.Group();
+        this.group.name = 'ItomoriSanctuary';
+        this.center = new THREE.Vector3(ITOMORI_CRATER.cx, ITOMORI_CRATER.rimY, ITOMORI_CRATER.cz);
+
+        this.elapsed = 0;
+        this.prayerBurst = 0;
+        this._nextPrayAt = 0;
+
+        this.lakeMaterial = null;
+        this.haloPoints = null;
+        this.motePoints = null;
+        this._moteSeeds = [];
+        this._lanternPositions = [];
+        this._collidersRegistered = false;
+
+        this.buildSugaStairs();
+        this.buildRimOverlookAndFence();
+        this.buildSteppingStoneCauseway();
+        this.buildCalderaMirrorLake();
+        this.buildGoshinbokuSanctuary();
+        this.buildPrayerMotes();
+
+        if (this.scene) {
+            this.scene.add(this.group);
+        }
+        if (this.collisionSystem) {
+            this.registerColliders(this.collisionSystem);
+        }
+    }
+
+    /**
+     * Suga Shrine Red-Handrail Stairs:
+     * (86, 15.20, -86) -> (103, 22.40, -103), 48 steps, 4.6m wide,
+     * flanking mossy retaining walls + iconic crimson steel handrails on sides & center divider.
+     * Exact draw calls: 2 (SugaStairsStone_Solid + SugaStairsRails_Solid).
+     */
+    buildSugaStairs() {
+        const stone = createCraftBuilder(this.group, graniteMoss(), {
+            roughness: 0.86,
+            metalness: 0.02,
+            uvScale: 2.3,
+            name: 'SugaStairsStone',
+            cameraSolid: true
+        });
+        const rails = createCraftBuilder(this.group, graniteMoss(), {
+            roughness: 0.34,
+            metalness: 0.52,
+            uvScale: 6.0,
+            name: 'SugaStairsRails',
+            cameraSolid: false
+        });
+
+        const { steps, run, rise, baseY, width, halfWidth } = SUGA_STAIRS;
+        const stepTread = run / steps; // ~0.5009m
+        const stepRise = rise / steps; // 0.15m
+        const slopePitch = Math.atan2(rise, run); // ~0.2909 rad
+        const slopeLen = Math.hypot(run, rise);
+
+        // Three.js rotateY(ry) maps local (0, 0, +1) -> (sin(ry), 0, cos(ry)).
+        // With ry = 3*PI/4, local +Z points along (+SQRT1_2, 0, -SQRT1_2), and rotateX(-slopePitch) pitches +Z upward.
+        const ryAlign = Math.PI * 0.75;
+        const stepTones = [0x8b8e86, 0x82867e, 0x94968e, 0x7c8178];
+
+        // 1. 48 Granite-Moss Stone Steps + Foundation Under-Ramp
+        for (let i = 0; i < steps; i++) {
+            const uCenter = (i + 0.5) / steps;
+            const topY = baseY + (i + 1) * stepRise;
+            const slabH = 0.88;
+            const wp = sugaStairsWorld(uCenter, 0);
+            const tone = stepTones[(i * 7 + (i % 3)) % stepTones.length];
+            stone.box(tone, width, slabH, stepTread + 0.09, wp.x, topY - slabH * 0.5, wp.z, 0, ryAlign, 0);
+
+            // Subtle nosing lip accent every 8 steps (landing rhythm)
+            if (i % 8 === 7) {
+                stone.box(0x9ea096, width + 0.04, 0.055, 0.11, wp.x, topY - 0.025, wp.z, 0, ryAlign, 0);
+            }
+        }
+
+        // Base approach threshold apron (u = -0.02) & summit landing apron (u = 1.02)
+        const basePad = sugaStairsWorld(-0.025, 0);
+        stone.box(0x888b82, width + 0.7, 0.72, 1.35, basePad.x, baseY - 0.36, basePad.z, 0, ryAlign, 0);
+        const topPad = sugaStairsWorld(1.025, 0);
+        stone.box(0x8a8d85, width + 0.9, 0.82, 1.45, topPad.x, SUGA_STAIRS.topY - 0.41, topPad.z, 0, ryAlign, 0);
+
+        // 2. Flanking Mossy Granite Retaining Walls + Coping Stones + Base/Top Gate Piers
+        for (const side of [-1, 1]) {
+            const wallV = side * (halfWidth + 0.24);
+            const mid = sugaStairsWorld(0.5, wallV);
+            const midY = baseY + rise * 0.5;
+
+            // Sloped retaining wall body extending deep into hillside
+            stone.box(0x6e7369, 0.48, 1.65, slopeLen + 0.8, mid.x, midY - 0.18, mid.z, -slopePitch, ryAlign, 0);
+            // Weathered granite coping cap along wall top
+            stone.box(0x8c8f86, 0.58, 0.14, slopeLen + 0.9, mid.x, midY + 0.68, mid.z, -slopePitch, ryAlign, 0);
+
+            // Base and top carved stone gate piers
+            for (const [uEnd, yEnd] of [[-0.015, baseY], [1.015, SUGA_STAIRS.topY]]) {
+                const pierP = sugaStairsWorld(uEnd, wallV);
+                stone.box(0x747970, 0.68, 1.55, 0.68, pierP.x, yEnd + 0.34, pierP.z, 0, ryAlign, 0);
+                stone.box(0x95988f, 0.80, 0.13, 0.80, pierP.x, yEnd + 1.15, pierP.z, 0, ryAlign, 0);
+                stone.box(0x626b5c, 0.54, 0.08, 0.54, pierP.x, yEnd + 1.25, pierP.z, 0, ryAlign, 0);
+            }
+        }
+
+        // 3. Iconic Crimson Tubular Steel Handrails (Left v=-2.18, Center Divider v=0, Right v=+2.18)
+        const crimsonBright = 0xcc2622;
+        const crimsonDeep = 0xa81d1a;
+        const ironFlange = 0x3a2a2a;
+        const railOffsets = [-2.18, 0.0, 2.18];
+
+        for (const rv of railOffsets) {
+            const isCenter = rv === 0.0;
+            const railCol = isCenter ? crimsonBright : crimsonDeep;
+            const topH = isCenter ? 0.90 : 0.96;
+            const midH = isCenter ? 0.50 : 0.54;
+            const midP = sugaStairsWorld(0.5, rv);
+            const midY = baseY + rise * 0.5;
+
+            // Continuous sloped upper tubular steel handrail (oriented along Z then pitched -slopePitch)
+            const topTube = new THREE.CylinderGeometry(0.036, 0.036, slopeLen + 0.36, 8);
+            topTube.rotateX(Math.PI * 0.5);
+            rails.put(topTube, railCol, midP.x, midY + topH, midP.z, -slopePitch, ryAlign, 0);
+
+            // Continuous sloped mid-rail bar
+            const midTube = new THREE.CylinderGeometry(0.022, 0.022, slopeLen + 0.24, 6);
+            midTube.rotateX(Math.PI * 0.5);
+            rails.put(midTube, crimsonDeep, midP.x, midY + midH, midP.z, -slopePitch, ryAlign, 0);
+
+            // Vertical stanchion posts every 4 steps (13 posts per rail)
+            const postCount = 12;
+            for (let k = 0; k <= postCount; k++) {
+                const u = k / postCount;
+                const wp = sugaStairsWorld(u, rv);
+                const yFloor = baseY + u * rise;
+                rails.column(railCol, 0.026, 0.028, topH + 0.04, wp.x, yFloor + topH * 0.5, wp.z, 8);
+                // Base mounting flange collar
+                rails.column(ironFlange, 0.058, 0.068, 0.055, wp.x, yFloor + 0.025, wp.z, 8);
+            }
+
+            // Rounded end return loops at base (u = -0.008) & summit (u = 1.008)
+            for (const [uCap, yCap] of [[-0.008, baseY], [1.008, SUGA_STAIRS.topY]]) {
+                const cp = sugaStairsWorld(uCap, rv);
+                rails.column(railCol, 0.038, 0.038, 0.09, cp.x, yCap + topH - 0.01, cp.z, 8);
+            }
+        }
+
+        stone.finish();
+        rails.finish();
+    }
+
+    /**
+     * Itomori Rim Overlook Deck & Wooden Scenic Fence framing the emerald caldera lake,
+     * Goshinboku Island, and the Kataware-doki Twin Tiamat Comet directly ahead.
+     * Exact draw calls: 1 (ItomoriRimTimber_Solid).
+     */
+    buildRimOverlookAndFence() {
+        const timber = createCraftBuilder(this.group, agedCedar(), {
+            roughness: 0.80,
+            metalness: 0.02,
+            uvScale: 1.8,
+            name: 'ItomoriRimTimber',
+            cameraSolid: true
+        });
+
+        const { x: ox, y: oy, z: oz } = ITOMORI_OVERLOOK;
+        // Overlook deck faces NE toward Goshinboku (125, -130)
+        const dirToCraterX = ITOMORI_CRATER.cx - ox; // +22
+        const dirToCraterZ = ITOMORI_CRATER.cz - oz; // -27
+        const deckYaw = Math.atan2(dirToCraterX, dirToCraterZ); // local +Z faces crater center!
+        const cosY = Math.cos(deckYaw);
+        const sinY = Math.sin(deckYaw);
+        const toWorld = (lx, lz) => ({
+            x: ox + lx * cosY + lz * sinY,
+            z: oz - lx * sinY + lz * cosY
+        });
+
+        // 1. Planked Cedar Overlook Platform (6.8m wide x 4.4m deep, top flush at y = 22.40)
+        const plankCount = 15;
+        const deckW = 6.8;
+        const deckD = 4.4;
+        const plankD = deckD / plankCount;
+        const plankTones = [0x6f4b32, 0x795439, 0x67442c, 0x734e35];
+        for (let i = 0; i < plankCount; i++) {
+            const lz = -deckD * 0.5 + (i + 0.5) * plankD;
+            const wp = toWorld(0, lz);
+            timber.box(plankTones[i % plankTones.length], deckW, 0.12, plankD - 0.018, wp.x, oy - 0.06, wp.z, 0, deckYaw, 0);
+        }
+
+        // Heavy cedar edge beams + grounded timber support piers
+        for (const lx of [-3.1, 0.0, 3.1]) {
+            for (const lz of [-1.95, 0.0, 1.95]) {
+                const wp = toWorld(lx, lz);
+                timber.box(0x4a3121, 0.20, 1.85, 0.20, wp.x, oy - 1.02, wp.z, 0, deckYaw, 0);
+            }
+        }
+        for (const lz of [-2.12, 2.12]) {
+            const wp = toWorld(0, lz);
+            timber.box(0x523624, deckW + 0.14, 0.18, 0.16, wp.x, oy - 0.16, wp.z, 0, deckYaw, 0);
+        }
+
+        // 2. Front Crater-Edge Scenic Timber Rail (along lz = +2.10 facing the lake)
+        const railZ = 2.10;
+        const frontPostXs = [-3.25, -1.95, -0.65, 0.65, 1.95, 3.25];
+        for (const lx of frontPostXs) {
+            const wp = toWorld(lx, railZ);
+            timber.box(0x583a27, 0.12, 1.06, 0.12, wp.x, oy + 0.53, wp.z, 0, deckYaw, 0);
+            timber.box(0x8a6142, 0.15, 0.045, 0.15, wp.x, oy + 1.07, wp.z, 0, deckYaw, 0);
+        }
+        const railCenter = toWorld(0, railZ);
+        timber.box(0x7c5438, deckW + 0.06, 0.075, 0.12, railCenter.x, oy + 1.02, railCenter.z, 0, deckYaw, 0);
+        timber.box(0x66442d, deckW - 0.10, 0.055, 0.075, railCenter.x, oy + 0.56, railCenter.z, 0, deckYaw, 0);
+
+        // Short side wing rails (leaving back entry from Suga Stairs & east rim trail open!)
+        const westWing = toWorld(-3.25, 0.65);
+        timber.box(0x7c5438, 0.12, 0.075, 2.9, westWing.x, oy + 1.02, westWing.z, 0, deckYaw, 0);
+        timber.box(0x66442d, 0.075, 0.055, 2.9, westWing.x, oy + 0.56, westWing.z, 0, deckYaw, 0);
+        for (const lz of [-0.75, 0.68]) {
+            const wp = toWorld(-3.25, lz);
+            timber.box(0x583a27, 0.12, 1.06, 0.12, wp.x, oy + 0.53, wp.z, 0, deckYaw, 0);
+        }
+
+        // 3. Curved SW Rim Scenic Fence guiding the player from the Overlook toward the Causeway Head
+        const { cx, cz, rimY } = ITOMORI_CRATER;
+        const fenceRadius = 31.8;
+        const startAng = Math.atan2(oz - cz, ox - cx) - 0.14; // just east of overlook deck
+        const endAng = Math.PI * 0.5 + 0.11; // stops cleanly west of causeway opening (x ~ 121.5)
+        const segs = 7;
+        let prevPt = null;
+        for (let i = 0; i <= segs; i++) {
+            const ang = startAng + (endAng - startAng) * (i / segs);
+            const fx = cx + Math.cos(ang) * fenceRadius;
+            const fz = cz + Math.sin(ang) * fenceRadius;
+            timber.box(0x583a27, 0.12, 1.12, 0.12, fx, rimY + 0.50, fz);
+            timber.box(0x885f40, 0.15, 0.045, 0.15, fx, rimY + 1.08, fz);
+            if (prevPt) {
+                const mx = (prevPt.x + fx) * 0.5;
+                const mz = (prevPt.z + fz) * 0.5;
+                const len = Math.hypot(fx - prevPt.x, fz - prevPt.z);
+                const segYaw = Math.atan2(fx - prevPt.x, fz - prevPt.z);
+                timber.box(0x785035, 0.085, 0.07, len + 0.06, mx, rimY + 0.98, mz, 0, segYaw, 0);
+                timber.box(0x64422c, 0.065, 0.055, len + 0.04, mx, rimY + 0.54, mz, 0, segYaw, 0);
+            }
+            prevPt = { x: fx, z: fz };
+        }
+
+        // Small rustic viewing bench on the western corner of the Overlook Deck
+        const benchP = toWorld(-2.05, 0.35);
+        timber.box(0x7c5337, 1.55, 0.075, 0.44, benchP.x, oy + 0.44, benchP.z, 0, deckYaw, 0);
+        for (const bx of [-0.55, 0.55]) {
+            const lp = toWorld(-2.05 + bx * 0.9, 0.35);
+            timber.box(0x4d3322, 0.09, 0.44, 0.38, lp.x, oy + 0.22, lp.z, 0, deckYaw, 0);
+        }
+
+        timber.finish();
+    }
+
+    /**
+     * South Stepping-Stone Causeway:
+     * x in [123.4, 126.6], z in [-124.0, -97.0] matching itomoriCausewayHeight(z) to the centimeter.
+     * Exact draw calls: 1 (ItomoriCauseway_Solid).
+     */
+    buildSteppingStoneCauseway() {
+        const stone = createCraftBuilder(this.group, graniteMoss(), {
+            roughness: 0.87,
+            metalness: 0.02,
+            uvScale: 2.3,
+            name: 'ItomoriCauseway',
+            cameraSolid: false
+        });
+
+        const { cx, width, minZ, maxZ, rimHeadMaxZ, waterEdgeZ } = ITOMORI_CAUSEWAY;
+        const stoneTones = [0x898d84, 0x7e837a, 0x93958c, 0x767c72, 0x868a80];
+
+        // 1. Rim Threshold Apron (z = -101.0 .. -97.0, flat at y = 22.40)
+        for (let i = 0; i < 5; i++) {
+            const z = maxZ + (i + 0.5) * ((rimHeadMaxZ - maxZ) / 5);
+            const h = 0.85;
+            stone.box(stoneTones[i % stoneTones.length], width + 0.35, h, 0.84, cx, 22.40 - h * 0.5, z);
+        }
+
+        // Low granite entry bollards framing the causeway head at z = -99.8
+        for (const side of [-1, 1]) {
+            stone.column(0x70756c, 0.24, 0.29, 0.88, cx + side * 1.92, 22.40 + 0.42, -99.8, 8);
+            stone.column(0x90948b, 0.28, 0.25, 0.12, cx + side * 1.92, 22.40 + 0.90, -99.8, 8);
+        }
+
+        // 2. Terraced Descent Slabs from Rim (z = -101.0, y = 22.40) down to Water Edge (z = -118.0, y = 18.05)
+        const descentCount = 24;
+        const descentDz = (maxZ - waterEdgeZ) / descentCount;
+        for (let i = 0; i < descentCount; i++) {
+            const z = maxZ - (i + 0.5) * descentDz;
+            const yTop = itomoriCausewayHeight(z);
+            const yNext = itomoriCausewayHeight(z - descentDz * 0.5);
+            const yPrev = itomoriCausewayHeight(z + descentDz * 0.5);
+            const pitch = Math.atan2(yPrev - yNext, descentDz);
+            const slabDepth = Math.max(1.25, yTop - 16.5);
+            const wJitter = width - 0.08 + ((i % 3) - 1) * 0.06;
+
+            stone.box(
+                stoneTones[(i * 3) % stoneTones.length],
+                wJitter,
+                slabDepth,
+                descentDz + 0.14,
+                cx,
+                yTop - slabDepth * 0.5,
+                z,
+                pitch * 0.45,
+                0,
+                0
+            );
+
+            // Mossy stone curb blocks lining every second step
+            if (i % 2 === 0 && z > -116.8) {
+                for (const side of [-1, 1]) {
+                    stone.box(0x636c5e, 0.28, 0.26, descentDz * 1.6, cx + side * (width * 0.5 + 0.10), yTop + 0.04, z);
+                }
+            }
+        }
+
+        // 3. Water-Edge Stepping Stones from z = -118.0 (y = 18.05) across the calm mirror channel onto Goshinboku Island (z = -124.0, y = 18.60)
+        const stepCount = 9;
+        const stepDz = (waterEdgeZ - minZ) / stepCount;
+        for (let i = 0; i < stepCount; i++) {
+            const z = waterEdgeZ - (i + 0.5) * stepDz;
+            const yTop = itomoriCausewayHeight(z);
+            const pierH = Math.max(1.4, yTop - 16.4);
+
+            // Broad central flat-topped granite stepping slab + offset companion shoulder stones
+            stone.box(
+                stoneTones[(i * 5 + 2) % stoneTones.length],
+                width - 0.12,
+                0.28,
+                stepDz + 0.08,
+                cx,
+                yTop - 0.14,
+                z
+            );
+            // Submerged rubble pier supporting the stepping stone cleanly below the water surface (17.80m)
+            stone.box(
+                0x5a6258,
+                width - 0.42,
+                pierH,
+                stepDz + 0.02,
+                cx,
+                yTop - 0.28 - pierH * 0.5,
+                z
+            );
+
+            // Natural mossy river boulders tucked along the waterline flanks
+            const side = i % 2 === 0 ? -1 : 1;
+            stone.column(
+                0x677262,
+                0.36 + (i % 3) * 0.06,
+                0.48 + (i % 3) * 0.07,
+                0.65,
+                cx + side * (width * 0.5 + 0.22),
+                17.80 - 0.12,
+                z + 0.15,
+                7
+            );
+        }
+
+        stone.finish();
+    }
+
+    /**
+     * Emerald Mirror Caldera Lake (CircleGeometry(29.5, 64) at (125, 17.80, -130)):
+     * Custom Fresnel mirror ShaderMaterial reading uSkyTopColor, uSkyHorizonColor,
+     * uSunDirection, and uKatawareFactor for Makoto Shinkai's twilight comet reflection shimmer!
+     * Exact draw calls: 1.
+     */
+    buildCalderaMirrorLake() {
+        const { cx, cz, lakeRadius, waterY, islandRadius } = ITOMORI_CRATER;
+        const geo = new THREE.CircleGeometry(lakeRadius, 64);
+        geo.rotateX(-Math.PI * 0.5);
+
+        this.lakeMaterial = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: { value: 0.0 },
+                uSkyTopColor: { value: new THREE.Color(0x1976d2) },
+                uSkyHorizonColor: { value: new THREE.Color(0xbbdefb) },
+                uSunDirection: { value: new THREE.Vector3(0.35, 0.78, 0.52).normalize() },
+                uKatawareFactor: { value: 0.0 },
+                uCenter: { value: new THREE.Vector2(cx, cz) },
+                uLakeRadius: { value: lakeRadius },
+                uIslandRadius: { value: islandRadius }
+            },
+            vertexShader: `
+                varying vec3 vWorldPos;
+                varying vec2 vLakeOffset;
+                uniform vec2 uCenter;
+
+                void main() {
+                    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+                    vWorldPos = worldPos.xyz;
+                    vLakeOffset = worldPos.xz - uCenter;
+                    gl_Position = projectionMatrix * viewMatrix * worldPos;
+                }
+            `,
+            fragmentShader: `
+                uniform float uTime;
+                uniform vec3 uSkyTopColor;
+                uniform vec3 uSkyHorizonColor;
+                uniform vec3 uSunDirection;
+                uniform float uKatawareFactor;
+                uniform float uLakeRadius;
+                uniform float uIslandRadius;
+
+                varying vec3 vWorldPos;
+                varying vec2 vLakeOffset;
+
+                void main() {
+                    float dist = length(vLakeOffset);
+                    vec3 viewDir = normalize(cameraPosition - vWorldPos);
+
+                    // Tranquil multi-octave Makoto Shinkai caldera mirror micro-ripples (non-aligned wave axes)
+                    vec2 p = vLakeOffset;
+                    float oct1 = sin(dot(p, vec2(0.42, 0.27)) + uTime * 0.42);
+                    float oct2 = sin(dot(p, vec2(-0.31, 0.58)) - uTime * 0.36 + 1.3);
+                    float oct3 = sin(dot(p, vec2(0.87, -0.64)) + uTime * 0.55 + 2.7);
+                    float oct4 = sin(dot(p, vec2(-0.74, -0.92)) - uTime * 0.48 + 4.1);
+                    vec2 radialDir = p / max(dist, 0.25);
+                    float ringRipple = sin(dist * 1.35 - uTime * 0.65) * 0.0014 * smoothstep(2.0, 12.0, dist);
+                    vec2 nGrad = vec2(
+                        oct1 * 0.0022 - oct2 * 0.0016 + oct3 * 0.0011 - oct4 * 0.0008,
+                        oct1 * 0.0014 + oct2 * 0.0022 - oct3 * 0.0009 - oct4 * 0.0011
+                    ) + radialDir * ringRipple;
+                    vec3 normal = normalize(vec3(nGrad.x, 1.0, nGrad.y));
+
+                    vec3 reflDir = reflect(-viewDir, normal);
+                    float reflElev = clamp(reflDir.y, 0.0, 1.0);
+
+                    // Sky reflection with Makoto Shinkai Kataware-doki cobalt -> violet -> amber enrichment
+                    vec3 skyRefl = mix(uSkyHorizonColor, uSkyTopColor, 1.0 - exp(-reflElev * 2.4));
+                    vec3 kataZenith = vec3(0.08, 0.16, 0.48);
+                    vec3 kataMid = vec3(0.56, 0.25, 0.58);
+                    vec3 kataHoriz = vec3(1.0, 0.54, 0.20);
+                    vec3 kataRefl = mix(kataHoriz, kataMid, smoothstep(0.0, 0.28, reflElev));
+                    kataRefl = mix(kataRefl, kataZenith, smoothstep(0.24, 0.75, reflElev));
+                    skyRefl = mix(skyRefl, kataRefl, uKatawareFactor * 0.82);
+
+                    // Emerald volcanic caldera depth tint (jade shallows near island & shore, deep emerald basin)
+                    float shallowIsland = 1.0 - smoothstep(uIslandRadius - 0.5, uIslandRadius + 4.8, dist);
+                    float shallowOuter = smoothstep(uLakeRadius - 5.2, uLakeRadius - 0.3, dist);
+                    float shallow = clamp(max(shallowIsland, shallowOuter), 0.0, 1.0);
+                    vec3 deepEmerald = vec3(0.045, 0.23, 0.22);
+                    vec3 jadeShallow = vec3(0.14, 0.44, 0.36);
+                    vec3 waterBody = mix(deepEmerald, jadeShallow, shallow);
+
+                    // Schlick Fresnel mirror blend (high mirror polish like Itomori's still crater lake)
+                    float ndotv = max(dot(normal, viewDir), 0.0);
+                    float fresnel = clamp(0.14 + 0.82 * pow(1.0 - ndotv, 3.6), 0.0, 0.96);
+                    vec3 col = mix(waterBody, skyRefl, fresnel);
+
+                    // Solar specular sparkle
+                    vec3 sunDir = normalize(uSunDirection);
+                    vec3 halfVec = normalize(sunDir + viewDir);
+                    float sunSpec = pow(max(dot(normal, halfVec), 0.0), 140.0) * smoothstep(-0.08, 0.14, sunDir.y);
+                    vec3 sunTint = mix(vec3(1.0, 0.95, 0.84), vec3(1.0, 0.68, 0.36), uKatawareFactor);
+                    col += sunTint * sunSpec * 0.95;
+
+                    // Kataware-doki Twin Tiamat Comet reflection shimmer across the caldera mirror!
+                    vec3 cometDir = normalize(vec3(0.45, 0.42, -0.78));
+                    vec3 cometHalf = normalize(cometDir + viewDir);
+                    float cometSpec = pow(max(dot(normal, cometHalf), 0.0), 46.0);
+                    float cometBroad = pow(max(dot(reflDir, cometDir), 0.0), 14.0);
+                    float sA = sin(dot(p, vec2(1.15, 0.72)) + uTime * 1.35);
+                    float sB = sin(dot(p, vec2(-0.84, 1.48)) - uTime * 1.12 + 1.7);
+                    float sC = sin(dot(p, vec2(1.92, -1.63)) + uTime * 1.68 + 3.1);
+                    float shimmer = 0.88 + 0.06 * sA + 0.04 * sB + 0.02 * sC;
+                    vec3 cyanGlint = vec3(0.56, 0.92, 1.0) * cometSpec * 1.15;
+                    vec3 crimsonGoldGlint = vec3(1.0, 0.42, 0.28) * cometBroad * 0.55;
+                    col += (cyanGlint + crimsonGoldGlint) * shimmer * uKatawareFactor;
+
+                    // Soft misty shoreline rim blend
+                    float shoreFoam = smoothstep(uLakeRadius - 0.85, uLakeRadius, dist) * 0.18
+                        + (1.0 - smoothstep(uIslandRadius - 0.2, uIslandRadius + 0.65, dist)) * 0.16;
+                    col = mix(col, vec3(0.76, 0.90, 0.86), clamp(shoreFoam, 0.0, 0.24));
+
+                    gl_FragColor = vec4(col, 0.94);
+                    #include <tonemapping_fragment>
+                    #include <colorspace_fragment>
+                }
+            `,
+            transparent: true,
+            depthWrite: false
+        });
+
+        const lakeMesh = new THREE.Mesh(geo, this.lakeMaterial);
+        lakeMesh.name = 'ItomoriCalderaLake';
+        lakeMesh.position.set(cx, waterY, cz);
+        lakeMesh.receiveShadow = true;
+        lakeMesh.matrixAutoUpdate = false;
+        lakeMesh.updateMatrix();
+        this.group.add(lakeMesh);
+    }
+
+    /**
+     * Goshinboku Sacred Tree (14m ancient cedar + braided 3-strand shimenawa + white shide
+     * + matte layered natural cedar canopy tiers) flanked by 4 stone tōrō lanterns.
+     * Exact draw calls: 4 (GoshinbokuTree_Solid + GoshinbokuShrine_Solid + _Light + _Halos).
+     */
+    buildGoshinbokuSanctuary() {
+        const { x: gx, y: gy, z: gz } = GOSHINBOKU_SHRINE;
+
+        const tree = createCraftBuilder(this.group, agedCedar(), {
+            roughness: 0.92,
+            metalness: 0.0,
+            uvScale: 2.1,
+            name: 'GoshinbokuTree',
+            cameraSolid: true
+        });
+        const shrine = createCraftBuilder(this.group, graniteMoss(), {
+            roughness: 0.86,
+            metalness: 0.02,
+            uvScale: 2.3,
+            name: 'GoshinbokuShrine',
+            cameraSolid: false,
+            haloColor: 0xffbe5a,
+            haloSize: 2.6,
+            haloOpacity: 0.44
+        });
+
+        const barkDark = 0x453224;
+        const barkMid = 0x563f2d;
+        const barkMoss = 0x4b4730;
+
+        // 1. Gnarled Multi-Trunk Tapered Core & Flaring Buttress Roots (14m total silhouette)
+        // Central massive hollow-fluted cedar bole rising to 10.4m
+        tree.column(barkMid, 1.38, 1.72, 3.8, gx, gy + 1.85, gz, 12);
+        tree.column(barkDark, 1.02, 1.40, 3.6, gx + 0.06, gy + 5.25, gz - 0.05, 11, 0.04, 0, -0.03);
+        tree.column(barkMid, 0.56, 1.04, 3.4, gx - 0.04, gy + 8.45, gz + 0.04, 10, -0.05, 0, 0.04);
+        tree.column(barkDark, 0.22, 0.56, 2.8, gx + 0.02, gy + 11.2, gz - 0.02, 8);
+
+        // 7 gnarled buttress roots clutching the mossy sanctuary mound + flanking twin root-ribs
+        for (let i = 0; i < 7; i++) {
+            const ang = (i / 7) * Math.PI * 2 + 0.25;
+            const c = Math.cos(ang);
+            const s = Math.sin(ang);
+            const rDist = 1.42 + (i % 2) * 0.26;
+            const rootLen = 2.6 + (i % 3) * 0.35;
+            const tilt = 0.62 + (i % 2) * 0.12;
+            const rootGeo = new THREE.CylinderGeometry(0.24, 0.46, rootLen, 7);
+            tree.put(
+                rootGeo,
+                i % 2 === 0 ? barkDark : barkMoss,
+                gx + c * rDist,
+                gy + 0.62,
+                gz + s * rDist,
+                0,
+                -ang,
+                tilt
+            );
+            // Low sprawling surface root knuckle
+            const knuckleGeo = new THREE.CylinderGeometry(0.16, 0.30, 1.65, 6);
+            tree.put(
+                knuckleGeo,
+                barkMoss,
+                gx + c * (rDist + 0.82),
+                gy + 0.12,
+                gz + s * (rDist + 0.82),
+                0,
+                -ang,
+                1.24
+            );
+        }
+
+        // Twisted twin secondary trunk ribs climbing up to y = 7.2m for ancient sacred silhouette
+        for (let i = 0; i < 3; i++) {
+            const ang = i * (Math.PI * 2 / 3) + 0.4;
+            tree.column(
+                i === 0 ? barkMoss : barkDark,
+                0.38,
+                0.68,
+                5.4,
+                gx + Math.cos(ang) * 0.78,
+                gy + 3.2,
+                gz + Math.sin(ang) * 0.78,
+                8,
+                Math.sin(ang) * 0.14,
+                0,
+                -Math.cos(ang) * 0.14
+            );
+        }
+
+        // 2. Massive 3-Strand Braided Shimenawa Rope + Folded White Shide Encircling the Sacred Trunk!
+        const ropeY = gy + 2.65;
+        const ropeR = 1.56;
+        const ropeAnchors = 6;
+        for (let i = 0; i < ropeAnchors; i++) {
+            const a0 = (i / ropeAnchors) * Math.PI * 2 + 0.18;
+            const a1 = ((i + 1) / ropeAnchors) * Math.PI * 2 + 0.18;
+            const p0 = [gx + Math.cos(a0) * ropeR, ropeY, gz + Math.sin(a0) * ropeR];
+            const p1 = [gx + Math.cos(a1) * ropeR, ropeY, gz + Math.sin(a1) * ropeR];
+            tree.catenaryRope(p0, p1, {
+                sag: 0.24,
+                strands: 3,
+                radius: 0.088,
+                color: 0xb08954,
+                shideCount: i % 2 === 0 ? 2 : 1,
+                tasselCount: i % 2 === 0 ? 1 : 0
+            });
+        }
+
+        // 3. Sweeping Ancient Boughs & Layered Matte Mossy/Cedar Canopy Tiers (NO glossy spheres!)
+        const canopyTones = [0x26442d, 0x2f5336, 0x3b623f, 0x213b27, 0x476f45, 0x335a38];
+        const boughTiers = [
+            { y: 6.4, count: 7, reach: 4.55, frondR: 2.15, frondH: 0.78, spreadTilt: 0.22 },
+            { y: 8.1, count: 8, reach: 4.10, frondR: 1.95, frondH: 0.74, spreadTilt: 0.18 },
+            { y: 9.7, count: 7, reach: 3.35, frondR: 1.75, frondH: 0.70, spreadTilt: 0.15 },
+            { y: 11.2, count: 6, reach: 2.35, frondR: 1.55, frondH: 0.68, spreadTilt: 0.12 },
+            { y: 12.6, count: 5, reach: 1.35, frondR: 1.30, frondH: 0.66, spreadTilt: 0.08 }
+        ];
+
+        let toneIdx = 0;
+        for (const [tierIdx, tier] of boughTiers.entries()) {
+            for (let b = 0; b < tier.count; b++) {
+                const ang = (b / tier.count) * Math.PI * 2 + tierIdx * 0.47;
+                const c = Math.cos(ang);
+                const s = Math.sin(ang);
+                const reach = tier.reach * (0.88 + 0.22 * ((b * 5 + tierIdx) % 3) / 2);
+
+                // Sweeping timber branch reaching outward from trunk (negative Z rotation flares narrow +Y tip outward)
+                const branchLen = reach * 0.92;
+                const branchGeo = new THREE.CylinderGeometry(0.11, 0.24, branchLen, 6);
+                tree.put(
+                    branchGeo,
+                    barkDark,
+                    gx + c * (branchLen * 0.46),
+                    gy + tier.y - 0.25,
+                    gz + s * (branchLen * 0.46),
+                    0,
+                    -ang,
+                    -(1.28 - tier.spreadTilt * 0.5)
+                );
+
+                // Layered sculpted hexagonal-conical cedar foliage pad (organic drooping cedar bough)
+                const padX = gx + c * reach;
+                const padY = gy + tier.y + ((b % 3) - 1) * 0.24;
+                const padZ = gz + s * reach;
+
+                // Lower shadowed mossy cedar skirt
+                const lowerPad = new THREE.CylinderGeometry(tier.frondR * 0.52, tier.frondR * 1.06, tier.frondH * 0.85, 7);
+                tree.put(
+                    lowerPad,
+                    canopyTones[(toneIdx++) % canopyTones.length],
+                    padX,
+                    padY - 0.16,
+                    padZ,
+                    Math.sin(ang) * tier.spreadTilt,
+                    ang * 0.7,
+                    -Math.cos(ang) * tier.spreadTilt
+                );
+
+                // Upper sunlit cedar bough tier offset slightly outward/upward
+                const upperPad = new THREE.CylinderGeometry(tier.frondR * 0.24, tier.frondR * 0.84, tier.frondH * 0.78, 7);
+                tree.put(
+                    upperPad,
+                    canopyTones[(toneIdx + 2) % canopyTones.length],
+                    padX - c * 0.35,
+                    padY + 0.26,
+                    padZ - s * 0.35,
+                    Math.sin(ang) * (tier.spreadTilt * 0.6),
+                    ang * 1.1 + 0.4,
+                    -Math.cos(ang) * (tier.spreadTilt * 0.6)
+                );
+            }
+        }
+
+        // Crown spire foliage plates topping out at ~14.2m
+        tree.column(0x365d3b, 0.22, 1.85, 1.15, gx, gy + 13.45, gz, 7);
+        tree.column(0x456e44, 0.10, 1.15, 0.85, gx + 0.12, gy + 14.05, gz - 0.10, 7);
+
+        // 4. Sacred Stone Sanctuary Apron, Offering Slab & 4 Glowing Stone Tōrō Lanterns
+        // Circular mossy stone shrine ring around the roots
+        shrine.column(0x767b72, 3.05, 3.25, 0.20, gx, gy - 0.04, gz, 16);
+        shrine.column(0x888c83, 2.55, 2.70, 0.12, gx, gy + 0.06, gz, 16);
+
+        // South prayer offering stone slab facing the incoming stepping-stone causeway
+        shrine.box(0x8c9087, 1.45, 0.24, 0.86, gx, gy + 0.14, gz + 3.45);
+        shrine.box(0x6e746a, 1.62, 0.12, 1.02, gx, gy + 0.02, gz + 3.45);
+
+        // 4 Carved Stone Tōrō Lanterns at diagonal sanctuary points (keeping south prayer approach wide open!)
+        const lanternAngles = [Math.PI * 0.24, Math.PI * 0.76, -Math.PI * 0.24, -Math.PI * 0.76];
+        this._lanternPositions = [];
+        for (const ang of lanternAngles) {
+            const lx = gx + Math.cos(ang) * 4.55;
+            const lz = gz + Math.sin(ang) * 4.55;
+            shrine.lantern(lx, gy, lz, { style: 'stone', scale: 0.96, glowColor: 0xffc66b, addHalo: true });
+            this._lanternPositions.push({ x: lx, z: lz, radius: 0.48 });
+        }
+
+        tree.finish();
+        const shrineResult = shrine.finish();
+        this.haloPoints = shrineResult.haloPoints;
+    }
+
+    /**
+     * Golden twilight motes drifting beneath Goshinboku's canopy (surges during prayer).
+     * Exact draw calls: 1.
+     */
+    buildPrayerMotes() {
+        const { x: gx, y: gy, z: gz } = GOSHINBOKU_SHRINE;
+        const count = 44;
+        const positions = new Float32Array(count * 3);
+        this._moteSeeds = [];
+
+        for (let i = 0; i < count; i++) {
+            const ang = (i / count) * Math.PI * 2 + (i % 5) * 0.41;
+            const rad = 1.7 + ((i * 37) % 100) / 100 * 3.8;
+            const yOff = 0.5 + ((i * 53) % 100) / 100 * 7.8;
+            positions[i * 3] = gx + Math.cos(ang) * rad;
+            positions[i * 3 + 1] = gy + yOff;
+            positions[i * 3 + 2] = gz + Math.sin(ang) * rad;
+            this._moteSeeds.push({
+                ang,
+                rad,
+                yOff,
+                speed: 0.38 + (i % 7) * 0.08,
+                phase: i * 1.17
+            });
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+
+        const mat = new THREE.PointsMaterial({
+            map: createMoteTexture(),
+            color: 0xffd98a,
+            size: 0.24,
+            transparent: true,
+            opacity: 0.34,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+
+        this.motePoints = new THREE.Points(geo, mat);
+        this.motePoints.name = 'GoshinbokuPrayerMotes';
+        this.motePoints.userData.isDynamic = true;
+        this.motePoints.frustumCulled = false;
+        this.group.add(this.motePoints);
+    }
+
+    /**
+     * Registers Goshinboku trunk & lantern cylinder colliders into collisionSystem
+     * (strictly rockColliders / rockRegions, never collisionSystem.buildings!).
+     */
+    registerColliders(collisionSystem) {
+        if (!collisionSystem || this._collidersRegistered) return;
+        this._collidersRegistered = true;
+
+        const { x: gx, z: gz, trunkRadius } = GOSHINBOKU_SHRINE;
+        const solids = [
+            { x: gx, z: gz, radius: trunkRadius },
+            ...this._lanternPositions
+        ];
+
+        if (Array.isArray(collisionSystem.rockColliders)) {
+            collisionSystem.rockColliders.push(...solids);
+        }
+        if (Array.isArray(collisionSystem.rockRegions)) {
+            collisionSystem.rockRegions.push({
+                rocks: solids,
+                minZ: Math.min(...solids.map(s => s.z - s.radius)),
+                maxZ: Math.max(...solids.map(s => s.z + s.radius))
+            });
+        }
+    }
+
+    update(delta, timeOfDay = 12, atmosphereUniforms = null, playerPos = null) {
+        const dt = Math.min(Math.max(delta || 0, 0), 0.05);
+        this.elapsed += dt;
+
+        // Compute Kataware-doki factor from shared atmosphere uniform or timeOfDay
+        const kataware = atmosphereUniforms?.uKatawareFactor?.value ?? (
+            THREE.MathUtils.smoothstep(timeOfDay, 17.5, 17.95) *
+            (1.0 - THREE.MathUtils.smoothstep(timeOfDay, 18.4, 18.75))
+        );
+        const isWarmHour = timeOfDay < 6.5 || timeOfDay > 17.0;
+        const glowBias = Math.max(isWarmHour ? 1.0 : 0.38, kataware);
+
+        if (this.haloPoints?.material) {
+            const pulse = 0.90 + 0.10 * Math.sin(this.elapsed * 2.1);
+            this.haloPoints.material.opacity = (0.22 + 0.34 * glowBias + 0.18 * this.prayerBurst) * pulse;
+        }
+
+        // Update Emerald Mirror Caldera Lake uniforms
+        if (this.lakeMaterial) {
+            const u = this.lakeMaterial.uniforms;
+            u.uTime.value = this.elapsed;
+            u.uKatawareFactor.value = kataware;
+            if (atmosphereUniforms?.uSkyTopColor?.value) {
+                u.uSkyTopColor.value.copy(atmosphereUniforms.uSkyTopColor.value);
+            }
+            if (atmosphereUniforms?.uSkyHorizonColor?.value) {
+                u.uSkyHorizonColor.value.copy(atmosphereUniforms.uSkyHorizonColor.value);
+            }
+            if (atmosphereUniforms?.uSunDirection?.value) {
+                u.uSunDirection.value.copy(atmosphereUniforms.uSunDirection.value);
+            } else if (atmosphereUniforms?.uSunPosition?.value) {
+                u.uSunDirection.value.copy(atmosphereUniforms.uSunPosition.value).normalize();
+            }
+        }
+
+        // Decay prayer mote surge smoothly
+        if (this.prayerBurst > 0) {
+            this.prayerBurst = Math.max(0, this.prayerBurst - dt * 0.14);
+        }
+
+        // Distance gate for CPU mote animation (save CPU when player is far across the valley)
+        const distSq = playerPos
+            ? (playerPos.x - GOSHINBOKU_SHRINE.x) ** 2 + (playerPos.z - GOSHINBOKU_SHRINE.z) ** 2
+            : 0;
+        if (this.motePoints && distSq < 150 * 150) {
+            const pos = this.motePoints.geometry.attributes.position;
+            const { x: gx, y: gy, z: gz } = GOSHINBOKU_SHRINE;
+            const speedBoost = 1.0 + this.prayerBurst * 2.4;
+
+            for (let i = 0; i < this._moteSeeds.length; i++) {
+                const s = this._moteSeeds[i];
+                s.yOff += dt * s.speed * speedBoost;
+                if (s.yOff > 8.6) s.yOff -= 8.1;
+                const ang = s.ang + this.elapsed * (0.14 + this.prayerBurst * 0.45);
+                const swirlR = s.rad + Math.sin(this.elapsed * 0.9 + s.phase) * 0.28;
+                pos.setXYZ(
+                    i,
+                    gx + Math.cos(ang) * swirlR,
+                    gy + s.yOff,
+                    gz + Math.sin(ang) * swirlR
+                );
+            }
+            pos.needsUpdate = true;
+            this.motePoints.material.opacity = 0.26 + 0.34 * Math.max(kataware, isWarmHour ? 0.65 : 0.15) + 0.42 * this.prayerBurst;
+            this.motePoints.material.size = 0.22 + 0.16 * this.prayerBurst + 0.06 * kataware;
+        }
+    }
+
+    /**
+     * Proximity prompt beneath Sacred Goshinboku (125, -130) within 4.8m.
+     * Never registers a new InteractionManager anchor (preserves 42-anchor invariant!).
+     */
+    getNearbyPrompt(playerPos) {
+        if (!playerPos) return null;
+        const dist = Math.hypot(playerPos.x - GOSHINBOKU_SHRINE.x, playerPos.z - GOSHINBOKU_SHRINE.z);
+        if (dist > GOSHINBOKU_SHRINE.promptRadius) return null;
+
+        return {
+            id: 'itomori_goshinboku_pray',
+            key: 'E',
+            label: lang('Cầu nguyện dưới cây Thần Goshinboku', 'Pray beneath Sacred Goshinboku'),
+            pos: { x: GOSHINBOKU_SHRINE.x, y: GOSHINBOKU_SHRINE.y, z: GOSHINBOKU_SHRINE.z },
+            trigger: (game) => this.interact(game)
+        };
+    }
+
+    actionAt(playerPos) {
+        return this.getNearbyPrompt(playerPos);
+    }
+
+    interact(game = null) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (now < this._nextPrayAt) return false;
+        this._nextPrayAt = now + 3800;
+
+        this.prayerBurst = 1.0;
+
+        if (game?.playPlayerEmote) {
+            game.playPlayerEmote('Bow');
+        }
+        if (game?.spatialAudioZoneManager?.ringShrineBell) {
+            game.spatialAudioZoneManager.ringShrineBell();
+        } else {
+            this.playShrineBellChime();
+        }
+
+        const msg = lang(
+            'Gió hoàng hôn khẽ lay dây shimenawa dưới tán cây Thần Goshinboku — sợi chỉ đỏ musubi nối liền hai bờ thời gian.',
+            'Twilight wind stirs the shimenawa beneath Sacred Goshinboku — the crimson thread of musubi binds time across the crater.'
+        );
+        const toast = game?.onToast || this.onToast;
+        if (typeof toast === 'function') {
+            toast(msg, 'info');
+        }
+        return true;
+    }
+
+    playShrineBellChime() {
+        try {
+            const Ctx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+            if (!Ctx) return;
+            const ctx = new Ctx();
+            const now = ctx.currentTime;
+            // Warm bronze kagura-suzu / shrine bell harmonic chord
+            for (const [freq, gainVal, dur] of [[523.25, 0.075, 2.8], [783.99, 0.052, 2.3], [1046.5, 0.032, 1.9], [1567.98, 0.018, 1.3]]) {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, now);
+                g.gain.setValueAtTime(0.0001, now);
+                g.gain.exponentialRampToValueAtTime(gainVal, now + 0.035);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+                osc.connect(g).connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + dur + 0.06);
+            }
+            setTimeout(() => ctx.close().catch(() => {}), 3200);
+        } catch {
+            // Silent fallback when audio autoplay is blocked
+        }
+    }
+}

@@ -1,4 +1,8 @@
 import { Matrix4 } from 'three';
+import { EXPANSION_BOUNDS } from './expansion-terrain.js';
+import { aburayaWalkableHeight, constrainAburayaBridge } from './aburaya-layout.js';
+import { itomoriWalkableHeight, constrainSugaStairs, constrainItomori } from './itomori-layout.js';
+import { umiharaWalkableHeight, constrainUmihara } from './umihara-layout.js';
 import { COTTAGES, GALLERY, pierFloor } from './landmark-layout.js';
 import { SUMMIT_SHRINE, SUMMIT_LAMPS, CEDAR_LAMPS } from './northern-layout.js';
 import {
@@ -48,6 +52,7 @@ function labelTrunks(scene) {
 export class WorldCollisionSystem {
     constructor(terrainSystem, world = null) {
         this.terrain = terrainSystem;
+        this.bounds = { ...EXPANSION_BOUNDS };
         this.labelTrunks = labelTrunks(world?.scene);
         this.buildings = [
             ...COTTAGES.map(h => ({...h, roofY:(this.terrain?.getTerrainHeight(h.x,h.z) ?? 0)+4.6})),
@@ -276,6 +281,14 @@ export class WorldCollisionSystem {
             return Math.max(rawY, getMapleBridgeFloor(this.terrain, x));
         }
 
+        // Expansion walkable surfaces (Aburaya bridge/terrace, Itomori stairs/overlook/causeway/island, Umihara causeway/steps/6th Station)
+        const aburayaY = aburayaWalkableHeight(x, z);
+        if (aburayaY !== null) return aburayaY;
+        const itomoriY = itomoriWalkableHeight(x, z);
+        if (itomoriY !== null) return itomoriY;
+        const umiharaY = umiharaWalkableHeight(x, z);
+        if (umiharaY !== null) return umiharaY;
+
         // The circular overlook follows the hillside at each gravel vertex.
         return this.terrain ? getOverlookFloor(this.terrain, x, z, rawY) : rawY;
     }
@@ -383,20 +396,40 @@ export class WorldCollisionSystem {
             }
         }
 
-        // 4. Northern Alpine Mountain Cliff Face Boundary (Clamped sliding at base of mountain wall)
-        // Alpine trail corridor (x in [10, 35]) opens up to z = -85.0 into the pine forest biome
-        const inCorridorEntrance = (oldX >= 10.0 && oldX <= 35.0) || (resX >= 10.0 && resX <= 35.0);
-        if (inCorridorEntrance && (oldZ <= -68.0 || resZ <= -68.0)) {
-            // Inside the alpine corridor: lateral canyon walls at [10, 35] and back cliff at -85
-            if (resX < 10.0 + radius) resX = 10.0 + radius;
-            if (resX > 35.0 - radius) resX = 35.0 - radius;
-            if (resZ < -85.0 + radius) resZ = -85.0 + radius;
-        } else {
-            // Outside the alpine trail corridor, base mountain cliff wall is at z = -68.0
-            if (resZ < -68.0 + radius) {
+        // 4. Central Northern Alpine Mountain Cliff Face Boundary (restricted to x in [-46, 46])
+        // Keeps the [10, 35] alpine trail corridor to z = -85 unchanged while opening West Gorge (x < -46) and NE Itomori (x > 46).
+        const wasInNorthBand = oldX >= -46.0 && oldX <= 46.0;
+        const isInNorthBand = resX >= -46.0 && resX <= 46.0;
+        if (wasInNorthBand) {
+            const inCorridorEntrance = (oldX >= 10.0 && oldX <= 35.0) || (resX >= 10.0 && resX <= 35.0);
+            if (inCorridorEntrance && (oldZ <= -68.0 || resZ <= -68.0)) {
+                // Inside the alpine corridor: lateral canyon walls at [10, 35] and back cliff at -85
+                if (resX < 10.0 + radius) resX = 10.0 + radius;
+                if (resX > 35.0 - radius) resX = 35.0 - radius;
+                if (resZ < -85.0 + radius) resZ = -85.0 + radius;
+            } else if (isInNorthBand && resZ < -68.0 + radius) {
+                // Central northern cliff face at z = -68.0
                 resZ = -68.0 + radius;
             }
+        } else if (resZ < -68.0 + radius) {
+            // Approaching the central massif laterally from West Gorge (x < -46) or NE Itomori (x > 46)
+            if (oldX < -46.0 && resX > -46.0 - radius) resX = -46.0 - radius;
+            if (oldX > 46.0 && resX < 46.0 + radius) resX = 46.0 + radius;
         }
+
+        // 5. Expansion ring structural containment (Aburaya bridge/terrace, Suga stairs, Itomori lake, Umihara crossing/causeway/6th Station)
+        const aburayaPos = constrainAburayaBridge(resX, resZ, radius);
+        resX = aburayaPos.x;
+        resZ = aburayaPos.z;
+
+        const sugaPos = constrainSugaStairs(resX, resZ, radius);
+        const itomoriPos = constrainItomori(sugaPos.x, sugaPos.z, radius);
+        resX = itomoriPos.x;
+        resZ = itomoriPos.z;
+
+        const umiharaPos = constrainUmihara(resX, resZ, radius);
+        resX = umiharaPos.x;
+        resZ = umiharaPos.z;
 
         return { x: resX, z: resZ };
     }

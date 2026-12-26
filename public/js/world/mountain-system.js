@@ -272,9 +272,9 @@ export class MountainSystem {
         tex.wrapS = THREE.RepeatWrapping;
         tex.colorSpace = THREE.SRGBColorSpace;
 
-        // Panoramic Cylinder: Radius 210m, Height 88m, Position y: 26m, 128 segments for silky smooth curvature
+        // Panoramic Cylinder: Radius 350m, Height 146m, Position y: 43.3m (preserves exact 0.417 rad horizon angle while enclosing Itomori Caldera)
         // At rotation.y = 0, u = 0.50 directly towers in True North (-Z), and u = 0.0/1.0 is True South (+Z ocean opening)
-        const cylGeo = new THREE.CylinderGeometry(210, 210, 88, 128, 1, true);
+        const cylGeo = new THREE.CylinderGeometry(350, 350, 146, 128, 1, true);
 
         const cylMat = new THREE.MeshBasicMaterial({
             map: tex,
@@ -286,7 +286,7 @@ export class MountainSystem {
         });
 
         this.mountainMesh = new THREE.Mesh(cylGeo, cylMat);
-        this.mountainMesh.position.set(0, 26, 0);
+        this.mountainMesh.position.set(0, 43.3, 0);
         this.mountainMesh.rotation.y = 0.0;
         this.scene.add(this.mountainMesh);
 

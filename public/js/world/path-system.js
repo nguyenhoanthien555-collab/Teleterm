@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { HUB_DECK } from './hub-layout.js';
 import { ALPINE_OVERLOOK, CAMPFIRE, CEDAR_WOODS, SUMMIT, TEA_PAVILION, MAPLE_TRAIL, RICE_BRIDGE, isOnMapleBridge, isInVillageCourt, isOnRiverBridge } from './landmark-layout.js';
+import { ABURAYA_APPROACH_TRAIL } from './aburaya-layout.js';
+import { ITOMORI_TRAIL, SUZUME_BRANCH_TRAIL } from './itomori-layout.js';
+import { EAST_COAST_SPUR, CAUSEWAY_APPROACH_SPUR } from './umihara-layout.js';
 
 /**
  * PATH SYSTEM — INTERCONNECTED RURAL PATH NETWORK
@@ -222,6 +225,21 @@ export class PathSystem {
             const [endX, endZ] = link[link.length - 1];
             const endsAtBridge = endX === RICE_BRIDGE.x + RICE_BRIDGE.span / 2 && endZ === RICE_BRIDGE.z;
             pathGroup.add(this.generateRibbonMesh(branch, 24, 1.65, pathMat, !endsAtBridge));
+        }
+
+        // Expansion ring dirt/stone trails connecting core Valley to Aburaya, Itomori, Suzume & Umihara
+        const expansionTrails = [
+            { waypoints: ABURAYA_APPROACH_TRAIL, segments: 24, width: 2.0, roundEnd: false },
+            { waypoints: ITOMORI_TRAIL, segments: 48, width: 2.1, roundEnd: false },
+            { waypoints: SUZUME_BRANCH_TRAIL, segments: 14, width: 1.65, roundEnd: true },
+            { waypoints: EAST_COAST_SPUR, segments: 40, width: 1.9, roundEnd: true },
+            { waypoints: CAUSEWAY_APPROACH_SPUR, segments: 18, width: 2.0, roundEnd: false }
+        ];
+        for (const spec of expansionTrails) {
+            const branch = new THREE.CatmullRomCurve3(spec.waypoints.map(([x, z]) =>
+                new THREE.Vector3(x, this.terrainSystem.getTerrainHeight(x, z) + 0.042, z)));
+            this.branchCurves.push(branch);
+            pathGroup.add(this.generateRibbonMesh(branch, spec.segments, spec.width, pathMat, spec.roundEnd));
         }
 
         // Generate Round Level Gravel Viewing Pad before the bench

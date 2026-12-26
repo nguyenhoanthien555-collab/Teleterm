@@ -14,9 +14,34 @@
  */
 
 const WORLD_BOUNDS = Object.freeze({
-    valley: Object.freeze({ minX: -65, maxX: 65, minY: -5, maxY: 35, minZ: -85, maxZ: 101 }),
-    kumorin: Object.freeze({ minX: -600, maxX: 600, minY: -40, maxY: 150, minZ: -600, maxZ: 600 })
+    valley: Object.freeze({ minX: -220, maxX: 220, minY: -5, maxY: 45, minZ: -220, maxZ: 220 }),
+    kumorin: Object.freeze({ minX: -600, maxX: 600, minY: -40, maxY: 150, minZ: -600, maxZ: 600 }),
+    ever_after: Object.freeze({ minX: -120, maxX: 120, minY: -5, maxY: 40, minZ: -120, maxZ: 120 }),
+    sky_shrine: Object.freeze({ minX: -48, maxX: 48, minY: -5, maxY: 60, minZ: -48, maxZ: 48 })
 });
+
+const PORTAL_GATES = Object.freeze({
+    kumorin: Object.freeze({
+        gate: Object.freeze({ x: -31.5, z: -24.0 }),
+        radius: 3.5,
+        arrival: Object.freeze({ x: 0, y: 0, z: 500 }),
+        returnPos: Object.freeze({ x: -31.5, y: 1, z: -21.5 })
+    }),
+    ever_after: Object.freeze({
+        gate: Object.freeze({ x: 84.0, z: -76.0 }),
+        radius: 4.0,
+        arrival: Object.freeze({ x: 0, y: 0, z: 22 }),
+        returnPos: Object.freeze({ x: 84.0, y: 13.8, z: -72.5 })
+    }),
+    sky_shrine: Object.freeze({
+        gate: Object.freeze({ x: 78.0, z: 68.0 }),
+        radius: 4.5,
+        arrival: Object.freeze({ x: 0, y: 0, z: 16 }),
+        returnPos: Object.freeze({ x: 78.0, y: 0.2, z: 64.5 })
+    })
+});
+
+const VALID_WORLDS = Object.freeze(['valley', 'kumorin', 'ever_after', 'sky_shrine']);
 
 const RADII = Object.freeze({
     seat: 5.5,
@@ -142,7 +167,7 @@ function clampCoordinate(value, previous, min, max) {
 }
 
 function clampToWorldBounds(pos, worldId = 'valley', fallback = { x: 0, y: 0, z: 0 }) {
-    const bounds = worldId === 'kumorin' ? WORLD_BOUNDS.kumorin : WORLD_BOUNDS.valley;
+    const bounds = Object.hasOwn(WORLD_BOUNDS, worldId) ? WORLD_BOUNDS[worldId] : WORLD_BOUNDS.valley;
     return {
         x: clampCoordinate(pos?.x, fallback.x, bounds.minX, bounds.maxX),
         y: clampCoordinate(pos?.y, fallback.y, bounds.minY, bounds.maxY),
@@ -186,6 +211,8 @@ function getNpcSpots(npcName) {
 
 module.exports = {
     WORLD_BOUNDS,
+    PORTAL_GATES,
+    VALID_WORLDS,
     RADII,
     SEAT_ANCHORS,
     OBJECT_ANCHORS,

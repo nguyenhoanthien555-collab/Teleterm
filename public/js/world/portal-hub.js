@@ -1,0 +1,494 @@
+import { buildSuzumeValleyGate, SUZUME_GATE_POS } from './suzume-realm.js';
+import { buildWeatheringValleyGate, WEATHERING_GATE_POS, SUNSHINE_DURATION_MS } from './weathering-realm.js';
+
+const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi') ? vi : en;
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const REALM_META = Object.freeze({
+    ever_after: {
+        curtain: 'T O K O Y O',
+        eyebrow: '常世   /   EVER-AFTER',
+        chipVi: 'Tokoyo',
+        chipEn: 'Ever-After',
+        enterTitleVi: 'Cánh Cổng Trắng — Tokoyo',
+        enterTitleEn: 'White Door — Ever-After',
+        enterDescVi: 'Phía sau cánh cửa đứng giữa mặt nước là bầu trời sao tím đỏ vô tận nơi mọi thời gian giao nhau.',
+        enterDescEn: 'Beyond this lone white doorframe lies the crimson-violet starry meadow where all time converges.',
+        enterBtnVi: 'Bước qua cánh cổng',
+        enterBtnEn: 'Step through door',
+        returnDescVi: 'Bạn sẽ trở lại khu tàn tích nhà tắm cổ trên đồi phía Đông Bắc.',
+        returnDescEn: 'You will return to the flooded bathhouse ruin courtyard on the northeast hill.',
+        returnPos: { x: 84.0, z: -72.5 },
+        places: [
+            [{ x: 0, z: -18 }, 'Đá Thiền Ánh Sao', 'Starlight Meditate Stone'],
+            [{ x: 0, z: 26 }, 'Cánh Cổng Trở Về', 'Return White Door']
+        ]
+    },
+    sky_shrine: {
+        curtain: 'S K Y   S H R I N E',
+        eyebrow: '気象神社   /   SKY SHRINE',
+        chipVi: 'Đền Tầng Mây',
+        chipEn: 'Sky Shrine',
+        enterTitleVi: 'Đền Tầng Mây — Yoyogi Kaikan',
+        enterTitleEn: 'Rooftop Sky Shrine',
+        enterDescVi: 'Bước lên bậc cầu thang chìm trong thủy triều để tới ngôi đền cổng Torii đỏ giữa biển mây lơ lửng.',
+        enterDescEn: 'Ascend the tide-washed concrete stairs to an abandoned rooftop Torii floating above a sea of clouds.',
+        enterBtnVi: 'Lên tầng mây',
+        enterBtnEn: 'Ascend to shrine',
+        returnDescVi: 'Bạn sẽ xuống lại bậc cầu thang bê tông bên bờ biển phía Đông.',
+        returnDescEn: 'You will descend back to the submerged concrete stairs on the eastern shore.',
+        returnPos: { x: 78.0, z: 64.5 },
+        places: [
+            [{ x: 0, z: -10 }, 'Cổng Torii Cầu Nắng', 'Sunshine Torii'],
+            [{ x: 0, z: 17 }, 'Cửa Thang Trở Về', 'Return Stair Hatch']
+        ]
+    }
+});
+
+function element(tag, text = '') {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+}
+
+function ensurePortalHubStyles() {
+    if (typeof document === 'undefined' || document.getElementById('portal-hub-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'portal-hub-styles';
+    style.textContent = `
+#portal-realm-guide, #portal-realm-dialog button {
+    font: 600 14px/1.35 system-ui, sans-serif;
+    border: 1px solid #d5c4e84a;
+    color: #f3effa;
+    background: #221933;
+    cursor: pointer;
+    min-height: 44px;
+    border-radius: 10px;
+    padding: 10px 15px;
+}
+#portal-realm-dialog {
+    margin: auto;
+    width: min(378px, 92vw);
+    max-height: 88dvh;
+    box-sizing: border-box;
+    padding: 25px;
+    border: 1px solid #c6b0e854;
+    border-radius: 16px;
+    background: linear-gradient(160deg, #271a3a, #100d1e 72%);
+    color: #f5f1fa;
+    box-shadow: 0 16px 54px #0008;
+}
+#portal-realm-dialog[data-theme="sky_shrine"] {
+    border-color: #9ec8e858;
+    background: linear-gradient(160deg, #1b2f44, #0d1926 72%);
+}
+#portal-realm-dialog[data-theme="sky_shrine"] button {
+    border-color: #9ec8e846;
+    background: #172b3e;
+}
+#portal-realm-dialog::backdrop { background: #090612aa; backdrop-filter: blur(4px); }
+#portal-realm-dialog h2 { font: 28px/1.15 'Newsreader', 'Noto Serif', Georgia, serif; margin: 18px 0 10px; }
+#portal-realm-dialog p { font: 14px/1.55 system-ui; color: #cbc6db; margin: 0 0 16px; }
+#portal-realm-dialog small { letter-spacing: 3px; color: #f0bf8a; }
+#portal-realm-dialog button { display: flex; width: 100%; justify-content: space-between; margin-top: 6px; }
+#portal-realm-dialog button:is(:hover, :focus-visible), #portal-realm-guide:hover { background: #362752; }
+#portal-realm-dialog[data-theme="sky_shrine"] button:is(:hover, :focus-visible) { background: #24405c; }
+#portal-realm-dialog button span { color: #f0bf8a; font-variant-numeric: tabular-nums; }
+#portal-realm-dialog .p-close { position: absolute; right: 8px; top: 4px; width: auto; border: 0; background: transparent; font-size: 20px; }
+#portal-realm-dialog #portal-realm-cross, #portal-realm-dialog #portal-realm-return {
+    background: #f2cf9b; color: #191224; justify-content: center;
+}
+#portal-realm-fade {
+    position: fixed; inset: 0; z-index: 200001; background: #100b1a; pointer-events: none;
+    display: grid; place-items: center; color: #f0c994;
+    font: 18px 'Newsreader', 'Noto Serif', Georgia, serif; letter-spacing: 4px;
+    opacity: 0; transition: opacity .8s;
+}
+#portal-realm-fade.crossing { opacity: 1; pointer-events: auto; transition-duration: .45s; }
+#portal-realm-guide {
+    display: none; position: fixed; z-index: 490;
+    top: calc(58px + env(safe-area-inset-top)); right: 14px; background: #120d22de;
+}
+body.in-portal-realm[data-portal-realm="sky_shrine"] #portal-realm-guide {
+    background: #102030de; border-color: #9ec8e84a;
+}
+body.in-portal-realm.mode-explore #portal-realm-guide { display: block; }
+body.in-portal-realm :is(.genshin-quest-tracker, .tod-quest-toast, .world-overhead-container, #trail-bearing),
+body.in-portal-realm:has(#modal-mobile-full-tools:not(.hidden)) #portal-realm-guide { display: none !important; }
+@media (prefers-reduced-motion: reduce) { #portal-realm-fade { transition: none; } }
+@media (min-width: 550px) and (max-height: 490px) {
+    #portal-realm-dialog[open]:has(#portal-realm-return) {
+        display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px;
+        padding: 14px; width: min(560px, 94vw); max-height: 96dvh;
+    }
+    #portal-realm-dialog:has(#portal-realm-return) :is(small, p) { display: none; }
+    #portal-realm-dialog h2, #portal-realm-return { grid-column: 1 / -1; }
+    #portal-realm-dialog h2 { margin: 0 0 8px; font-size: 22px; }
+}
+@media (orientation: portrait) and (max-width: 900px) {
+    body.force-landscape #portal-realm-dialog {
+        position: fixed; inset: auto; left: 50%; top: 50%; margin: 0;
+        transform: translate(-50%, -50%) rotate(90deg);
+        width: min(390px, 92dvh); max-width: 94dvh; max-height: 90dvw; overflow: auto;
+    }
+}
+@media (orientation: portrait) and (max-width: 520px) {
+    body.force-landscape #portal-realm-dialog[open]:has(#portal-realm-return) {
+        display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px;
+        padding: 12px; width: min(520px, 94dvh); max-height: 92dvw;
+    }
+    body.force-landscape #portal-realm-dialog:has(#portal-realm-return) :is(small, p) { display: none; }
+    body.force-landscape #portal-realm-dialog h2,
+    body.force-landscape #portal-realm-return { grid-column: 1 / -1; }
+    body.force-landscape #portal-realm-dialog h2 { margin: 0 0 6px; font-size: 20px; }
+}`;
+    document.head.appendChild(style);
+}
+
+/**
+ * Multi-Portal Orchestrator matching KumorinPortal pattern without touching Kumorin.
+ * Manages Suzume Ever-After (ever_after) & Weathering With You Sky Shrine (sky_shrine).
+ */
+export class PortalHub {
+    constructor(game) {
+        this.game = game;
+        this.valley = game.scene;
+        this.ground = game.collisionSystem;
+        this.benches = game.petCompanionSystem?.benches;
+        this.active = false;
+        this.activeWorldId = null;
+        this.busy = false;
+        this.destination = null;
+        this.realms = {};
+        this.nextSunshineAt = 0;
+
+        // Build both lightweight Valley gates on Valley boot (~6 draw calls total)
+        this.suzumeGate = buildSuzumeValleyGate(game.scene, game.collisionSystem);
+        this.weatheringGate = buildWeatheringValleyGate(game.scene, game.collisionSystem);
+
+        if (typeof document !== 'undefined') {
+            ensurePortalHubStyles();
+            this.dialog = element('dialog');
+            this.dialog.id = 'portal-realm-dialog';
+            this.dialog.setAttribute('aria-labelledby', 'portal-realm-heading');
+            this.dialog.onclose = () => game.canvas?.focus?.({ preventScroll: true });
+
+            this.curtain = element('div');
+            this.curtain.id = 'portal-realm-fade';
+
+            this.chip = element('button', 'Realm');
+            this.chip.id = 'portal-realm-guide';
+            this.chip.onclick = () => this.guide();
+
+            document.body.append(this.dialog, this.curtain, this.chip);
+        } else {
+            this.dialog = { open: false, close() {}, showModal() {} };
+            this.curtain = { textContent: '', classList: { add() {}, remove() {} } };
+            this.chip = { textContent: '' };
+        }
+    }
+
+    actionAt(pos) {
+        if (!pos) return null;
+        if (!this.active) {
+            if (Math.hypot(pos.x - SUZUME_GATE_POS.x, pos.z - SUZUME_GATE_POS.z) <= 3.8) {
+                return {
+                    id: 'enter_ever_after',
+                    worldId: 'ever_after',
+                    label: lang('Bước qua Cánh Cổng Trắng', 'Step through White Door')
+                };
+            }
+            if (Math.hypot(pos.x - WEATHERING_GATE_POS.x, pos.z - WEATHERING_GATE_POS.z) <= 4.3) {
+                return {
+                    id: 'enter_sky_shrine',
+                    worldId: 'sky_shrine',
+                    label: lang('Lên Đền Tầng Mây', 'Ascend to Sky Shrine')
+                };
+            }
+            return null;
+        }
+
+        if (this.activeWorldId === 'ever_after') {
+            if (Math.hypot(pos.x, pos.z - 26.0) < 3.4) {
+                return { id: 'exit', worldId: 'valley', label: lang('Trở về Thung Lũng', 'Return to Valley') };
+            }
+            if (Math.hypot(pos.x, pos.z + 18.0) < 4.0) {
+                return { id: 'meditate', label: lang('Thiền dưới bầu trời Tokoyo', 'Meditate beneath Ever-After') };
+            }
+            return null;
+        }
+
+        if (this.activeWorldId === 'sky_shrine') {
+            if (Math.hypot(pos.x, pos.z - 17.0) < 3.4) {
+                return { id: 'exit', worldId: 'valley', label: lang('Trở về Thung Lũng', 'Return to Valley') };
+            }
+            if (Math.hypot(pos.x, pos.z + 10.0) < 4.2) {
+                return { id: 'sunshine', label: lang('Cầu Nắng', 'Pray for Sunshine') };
+            }
+            return null;
+        }
+        return null;
+    }
+
+    interact(action) {
+        if (!action) return;
+        if (action.id === 'meditate') {
+            if (this.game.playerEmote) this.game.cancelPlayerAction();
+            else this.game.playPlayerEmote?.('Meditate');
+            return;
+        }
+        if (action.id === 'sunshine') {
+            const now = Date.now();
+            if (now < this.nextSunshineAt) {
+                const waitSec = Math.ceil((this.nextSunshineAt - now) / 1000);
+                this.game.onToast?.(
+                    lang(`Hãy đợi ${waitSec} giây trước khi cầu nắng lại.`, `Please wait ${waitSec}s before praying for sunshine again.`),
+                    'info'
+                );
+                return;
+            }
+            this.nextSunshineAt = now + 12000;
+            this.game.playPlayerEmote?.('Bow');
+            this.game.spatialAudioZoneManager?.ringShrineBell?.();
+            this.realms.sky_shrine?.triggerSunshine(SUNSHINE_DURATION_MS, now);
+            globalThis.window?.multiplayerClient?.sendSkyShrineSunshine?.();
+            this.game.onToast?.(
+                lang('☀ 100% Nắng Rực Rỡ! Mây giông đang tan ra trên Đền Tầng Mây.', '☀ 100% Sunshine Girl! The storm clouds part above the Sky Shrine.'),
+                'info'
+            );
+            return;
+        }
+        if (action.id === 'enter_ever_after') return this.confirm('ever_after');
+        if (action.id === 'enter_sky_shrine') return this.confirm('sky_shrine');
+        if (action.id === 'exit') return this.confirm('valley');
+    }
+
+    panel(themeKey, eyebrow, title, description) {
+        this.game.clearPlayerInput?.();
+        if (this.dialog.dataset) this.dialog.dataset.theme = themeKey || 'ever_after';
+        const heading = element('h2', title);
+        heading.id = 'portal-realm-heading';
+        const close = element('button', '×');
+        close.setAttribute('aria-label', lang('Đóng', 'Close'));
+        close.className = 'p-close';
+        close.onclick = () => this.dialog.close();
+        this.dialog.replaceChildren(close, element('small', eyebrow), heading, element('p', description));
+        if (!this.dialog.open) this.dialog.showModal();
+    }
+
+    confirm(targetWorldId) {
+        if (this.busy) return;
+        const returning = targetWorldId === 'valley';
+        const metaKey = returning ? (this.activeWorldId || 'ever_after') : targetWorldId;
+        const meta = REALM_META[metaKey];
+        if (!meta) return;
+
+        this.panel(
+            metaKey,
+            meta.eyebrow,
+            returning ? lang('Trở về Thung Lũng?', 'Return to Sakura Valley?') : lang(meta.enterTitleVi, meta.enterTitleEn),
+            returning ? lang(meta.returnDescVi, meta.returnDescEn) : lang(meta.enterDescVi, meta.enterDescEn)
+        );
+        const go = element('button', returning ? lang('Trở về', 'Return') : lang(meta.enterBtnVi, meta.enterBtnEn));
+        go.id = 'portal-realm-cross';
+        go.onclick = () => {
+            this.dialog.close();
+            this.travel(targetWorldId);
+        };
+        this.dialog.append(go);
+    }
+
+    guide() {
+        if (!this.active || this.busy || !this.activeWorldId) return;
+        const meta = REALM_META[this.activeWorldId];
+        if (!meta) return;
+        this.panel(
+            this.activeWorldId,
+            meta.eyebrow,
+            lang(meta.chipVi, meta.chipEn),
+            lang('Chọn một mốc để xem hướng đi hoặc trở về Thung Lũng.', 'Choose a landmark to track or return to the valley.')
+        );
+        const p = this.game.player.position;
+        for (const point of meta.places) {
+            const item = element('button', lang(point[1], point[2]));
+            item.append(element('span', Math.round(Math.hypot(point[0].x - p.x, point[0].z - p.z)) + ' m'));
+            item.onclick = () => {
+                this.destination = point;
+                this.dialog.close();
+            };
+            this.dialog.append(item);
+        }
+        const back = element('button', lang('Trở về Thung Lũng ngay', 'Return to Valley now'));
+        back.id = 'portal-realm-return';
+        back.onclick = () => this.confirm('valley');
+        this.dialog.append(back);
+    }
+
+    async prepare(worldId) {
+        if (worldId === 'valley' || this.realms[worldId]) return;
+        if (worldId === 'ever_after') {
+            const { SuzumeRealm } = await import('./suzume-realm.js');
+            this.realms.ever_after = new SuzumeRealm();
+        } else if (worldId === 'sky_shrine') {
+            const { WeatheringRealm } = await import('./weathering-realm.js');
+            this.realms.sky_shrine = new WeatheringRealm();
+        }
+    }
+
+    async travel(targetWorldId) {
+        if (this.busy) return;
+        const entering = targetWorldId !== 'valley';
+        if (entering && this.activeWorldId === targetWorldId) return;
+        if (!entering && !this.active) return;
+
+        this.busy = true;
+        const client = globalThis.window?.multiplayerClient;
+        this.game.cancelPlayerAction?.();
+        this.game.clearPlayerInput?.();
+        this.curtain.textContent = entering
+            ? (REALM_META[targetWorldId]?.curtain || 'R E A L M')
+            : 'S A K U R A   V A L L E Y';
+        this.curtain.classList.add('crossing');
+
+        try {
+            await wait(450);
+            if (entering) await this.prepare(targetWorldId);
+            const result = await client.requestWorldChange(targetWorldId);
+            this.switchScene(targetWorldId, result.position);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        } catch (error) {
+            console.warn('[PortalHub] World transition failed:', error);
+            this.game.onToast?.(
+                lang('Không thể chuyển cõi. Hãy kiểm tra kết nối và đứng gần cổng.', 'Unable to travel. Check your connection and stand near the gate.'),
+                'warning'
+            );
+        } finally {
+            this.curtain.classList.remove('crossing');
+            this.busy = false;
+        }
+    }
+
+    recover() {
+        if (!this.active) return;
+        const prev = this.activeWorldId;
+        this.dialog.close();
+        const pos = REALM_META[prev]?.returnPos || { x: 84.0, z: -72.5 };
+        this.switchScene('valley', pos);
+    }
+
+    switchScene(targetWorldId, position) {
+        const w = this.game;
+        const entering = targetWorldId !== 'valley';
+        const realm = entering ? this.realms[targetWorldId] : null;
+        if (entering && !realm) return;
+
+        this.active = entering;
+        this.activeWorldId = entering ? targetWorldId : null;
+        this.destination = null;
+
+        w.scene = entering ? realm.scene : this.valley;
+        w.collisionSystem = entering ? realm : this.ground;
+        if (w.photoStudio) w.photoStudio.scene = w.scene;
+
+        if (typeof document !== 'undefined') {
+            document.body.classList.toggle('in-portal-realm', entering);
+            if (entering) document.body.dataset.portalRealm = targetWorldId;
+            else delete document.body.dataset.portalRealm;
+        }
+
+        if (entering) {
+            this.oldCamera = {
+                pitch: w.targetCameraRotation.pitch,
+                distance: w.targetCameraDistance
+            };
+            if (w.rodTipObject) {
+                if (typeof globalThis.window?.playerInventory?.unequip === 'function') globalThis.window.playerInventory.unequip();
+                else w.unequipHandheldItem?.();
+            }
+        }
+
+        w.cameraRotation.yaw = w.targetCameraRotation.yaw = 0;
+        w.cameraRotation.pitch = w.targetCameraRotation.pitch = entering ? 0.05 : (this.oldCamera?.pitch ?? 0.22);
+        w.cameraDistance = w.targetCameraDistance = entering ? 6.2 : (this.oldCamera?.distance ?? 6.0);
+        w.player.rotation.y = entering ? Math.PI : 0;
+        w.clearPlayerInput?.();
+        w.teleportPlayer(position.x, position.z);
+
+        const pets = w.petCompanionSystem;
+        if (pets) {
+            pets.scene = w.scene;
+            pets.terrain = w.collisionSystem;
+            pets.benches = entering ? [] : this.benches;
+            if (pets.localPet) {
+                pets.localPet.position.copy(w.player.position);
+                pets.localPet.position.x -= 1;
+                pets.localPet.velocity.set(0, 0, 0);
+            }
+        }
+
+        for (const obj of [w.player, w.playerContactShadow, pets?.localPet?.group, w.zenFishing?.group]) {
+            if (obj) {
+                if (obj === w.playerContactShadow) {
+                    obj.removeFromParent();
+                    obj.matrixAutoUpdate = true;
+                }
+                w.scene.add(obj);
+            }
+        }
+
+        w.updatePlayerContactShadow?.(0);
+        if (entering) {
+            realm.syncShadow?.(w);
+        } else {
+            w.worldComposition?.weather?.syncSunLight?.(w.player?.position, w.dayNightCycle?.sunDirection);
+        }
+        if (w.renderer?.shadowMap) w.renderer.shadowMap.needsUpdate = true;
+    }
+
+    onRemoteSunshine(packet) {
+        const shrine = this.realms.sky_shrine;
+        if (this.activeWorldId !== 'sky_shrine' || !shrine) return;
+        const durationMs = Number.isFinite(packet?.durationMs) ? packet.durationMs : SUNSHINE_DURATION_MS;
+        const startedAt = Number.isFinite(packet?.startedAt) ? packet.startedAt : Date.now();
+        shrine.triggerSunshine(durationMs, startedAt);
+        if (packet?.playerId && packet.playerId !== globalThis.window?.multiplayerClient?.myUserId) {
+            this.game.spatialAudioZoneManager?.ringShrineBell?.();
+            this.game.onToast?.(
+                lang('☀ Có người vừa cầu nắng — bầu trời đang bừng sáng!', '☀ Someone prayed for sunshine — the sky is clearing!'),
+                'info'
+            );
+        }
+    }
+
+    update(delta, game = this.game) {
+        if (!this.active) {
+            this.suzumeGate?.update(delta);
+            this.weatheringGate?.update(delta);
+            return;
+        }
+
+        const realm = this.realms[this.activeWorldId];
+        if (!realm) return;
+        realm.update(delta, game);
+
+        const meta = REALM_META[this.activeWorldId];
+        if (!meta || !this.chip) return;
+        const p = game.player.position;
+        let label = lang(meta.chipVi, meta.chipEn);
+
+        if (this.activeWorldId === 'sky_shrine' && realm.isSunshineActive) {
+            label += `  ·  ☀ ${realm.sunshineRemainingSec}s`;
+        } else if (this.destination) {
+            const [at, vi, en] = this.destination;
+            const dx = at.x - p.x;
+            const dz = at.z - p.z;
+            const angle = Math.atan2(dx, -dz) + game.cameraRotation.yaw;
+            const arrow = '↑↗→↘↓↙←↖'[(Math.round((angle * 4) / Math.PI) % 8 + 8) % 8];
+            const distance = Math.round(Math.hypot(dx, dz));
+            label = (distance < 4 ? '✓' : arrow) + '  ' + lang(vi, en) + ' · ' + distance + ' m';
+        } else {
+            label += '  ·  ' + lang('Lối về', 'Return');
+        }
+        if (this.chip.textContent !== label) this.chip.textContent = label;
+    }
+}

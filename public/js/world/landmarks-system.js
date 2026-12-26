@@ -4,6 +4,7 @@ import { HUB_DECK, HUB_DESKS, HUB_STOOLS, CHERRY_GROVE_BENCH } from './hub-layou
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, TEA_PAVILION, TEA_STEPS, TEA_PAVERS, VILLAGE_BOARD, VILLAGE_COURT, getOverlookFloor } from './landmark-layout.js';
 import { batchFurniture, buildDeveloperHubFurniture, buildParkBench, createFurnitureMaterials } from './hub-furniture.js?v=5';
 import { buildVillage, carpentry } from './village-carpentry.js';
+import { enhanceTeaPavilionWithWisteria } from './wisteria-pavilion.js';
 
 /**
  * LANDMARKS & ENVIRONMENTAL STORYTELLING SYSTEM
@@ -182,6 +183,8 @@ export class LandmarksSystem {
         this.terminalCanvasStreamer = new TerminalCanvasStreamer();
         this.lanternLights = [];
         this.lanternMaterials = [];
+        this.wisteriaPavilion = null;
+        this._lastUpdateTime = null;
         this.furnitureMaterials = createFurnitureMaterials();
 
         if (typeof window !== 'undefined') {
@@ -1595,6 +1598,7 @@ export class LandmarksSystem {
         this.buildStoneLantern(x + 2.55, z + 2.8);
 
         this.scene.add(pavilion);
+        this.wisteriaPavilion = enhanceTeaPavilionWithWisteria(pavilion, this.scene, { x, z }, ty);
         return pavilion;
     }
 
@@ -1694,6 +1698,18 @@ export class LandmarksSystem {
                 this.shishiOdoshiPipe.rotation.z = 0.0;
             }
         }
+
+        if (this.wisteriaPavilion) {
+            const dt = this._lastUpdateTime == null ? 0.016 : Math.min(Math.max(time - this._lastUpdateTime, 0), 0.05);
+            const liveRain = typeof window !== 'undefined'
+                ? (window.openWorld3D?.world?.weather?.rainParticles?.material?.opacity
+                    ?? window.weatherSystem?.rainParticles?.material?.opacity
+                    ?? timeOfDaySystem?.clock?.globalAtmosphereUniforms?.uWetnessIntensity?.value
+                    ?? 0)
+                : 0;
+            this.wisteriaPavilion.update(dt, liveRain, time);
+        }
+        this._lastUpdateTime = time;
 
         // Dynamic Day/Night lighting updates for lanterns and holographic screens
         if (timeOfDaySystem) {

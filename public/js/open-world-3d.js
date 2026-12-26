@@ -41,6 +41,7 @@ import { PlayerLocomotion, getGaitSpeed } from './interaction/player-locomotion.
 import { buildValleyRenewal } from './world/valley-renewal.js';
 import { openVending } from './shop/vending.js';
 import { KumorinPortal } from './world/kumorin-portal.js';
+import { PortalHub } from './world/portal-hub.js';
 import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
 import { createHandheldItemMesh, attachHandheld } from './inventory/handheld-items.js';
@@ -248,7 +249,7 @@ export class OpenWorld3D {
         this.scene = new THREE.Scene();
         this.crowdRenderer = new CrowdRenderer(this.scene);
         this.scene.onBeforeRender = (renderer, scene, camera) => {
-            this.crowdRenderer.draw(this.kumorin?.active ? null : window.multiplayerClient?.remotePlayers, camera, renderer);
+            this.crowdRenderer.draw(this.inIsolatedRealm ? null : window.multiplayerClient?.remotePlayers, camera, renderer);
         };
         this.scene.onAfterRender = () => this.crowdRenderer.restore();
 
@@ -390,6 +391,7 @@ export class OpenWorld3D {
         this.footfallEffects = new FootfallEffects(this.scene);
         this.surfaceDetector = new SurfaceDetector(this.worldComposition);
         this.worldComposition.surfaceDetector = this.surfaceDetector;
+        this.worldComposition.attachCollisionSystem?.(this.collisionSystem);
         this.worldComposition.collision = this.collisionSystem;
         worldContext.bind(this.worldComposition);
         window.worldContext = worldContext;
@@ -624,7 +626,32 @@ export class OpenWorld3D {
 
         // 8. Render Loop
         this.kumorin = new KumorinPortal(this);
+        this.portalHub = new PortalHub(this);
+        for (const gate of [this.portalHub.suzumeGate?.group, this.portalHub.weatheringGate?.group]) {
+            gate?.traverse(obj => {
+                if (obj.isMesh && obj.userData?.cameraSolid) this.cameraObstacles.push(obj);
+            });
+        }
         this.animate();
+    }
+
+    get inIsolatedRealm() {
+        return Boolean(this.kumorin?.active || this.portalHub?.active);
+    }
+
+    updatePortalGateVisibility(viewPos) {
+        if (!viewPos || !this.portalHub || this.portalHub.active) return;
+        const gates = [
+            { group: this.portalHub.suzumeGate?.group, x: 84.0, z: -76.0, showSq: 82 * 82, hideSq: 88 * 88 },
+            { group: this.portalHub.weatheringGate?.group, x: 78.0, z: 68.0, showSq: 82 * 82, hideSq: 88 * 88 }
+        ];
+        for (const g of gates) {
+            if (!g.group) continue;
+            const dx = viewPos.x - g.x;
+            const dz = viewPos.z - g.z;
+            const dSq = dx * dx + dz * dz;
+            g.group.visible = dSq < (g.group.visible ? g.hideSq : g.showSq);
+        }
     }
 
     getTerrainHeight(x, z) {
@@ -844,9 +871,10 @@ export class OpenWorld3D {
             const ankle = this.retargeter.mappedBones[foot === 'left' ? 'LeftFoot' : 'RightFoot'];
             const contact = ankle?.getWorldPosition(_tempFootContact) ?? this.player.position;
             const surface = this.kumorin?.active ? (Math.abs(contact.x) < 3 && contact.z > 400 ? 'stone' : 'dirt')
+                : this.portalHub?.active ? (this.portalHub.activeWorldId === 'sky_shrine' ? 'concrete' : 'grass_meadow')
                 : this.surfaceDetector.detect(contact.x, contact.z);
             this.footstepAudio.playFootstep(surface, isRunning);
-            if (!this.kumorin?.active && (isRunning || surface === 'sand_dry' || surface === 'water_shallow')) {
+            if (!this.inIsolatedRealm && (isRunning || surface === 'sand_dry' || surface === 'water_shallow')) {
                 this.footfallEffects?.spawn(contact.x, this.getTerrainHeight(contact.x, contact.z), contact.z, surface, isRunning ? 1 : 0.58);
             }
         };
@@ -2169,6 +2197,7 @@ export class OpenWorld3D {
                 }
             }
             this.kumorin?.weather?.syncShadow?.(this, 0);
+            if (this.portalHub?.active) this.portalHub.realms[this.portalHub.activeWorldId]?.syncShadow?.(this);
             this.updatePlayerContactShadow(0);
             if (this.npcLifeSystem?.agents) {
                 for (const agent of this.npcLifeSystem.agents) agent.updateContactShadow?.(0);
@@ -2586,7 +2615,7 @@ export class OpenWorld3D {
         }
         this.resetJump();
         this.retargeter?.footContact.reset();
-        const exit = !this.kumorin?.active && this.collisionSystem?.buildingExit?.(x,z);
+        const exit = !this.inIsolatedRealm && this.collisionSystem?.buildingExit?.(x,z);
         if (exit) ({x,z} = exit);
         const position = this.player.position.set(x, this.getTerrainHeight(x, z), z);
         this.cameraFollowY = position.y;
@@ -2602,7 +2631,9 @@ export class OpenWorld3D {
     }
 
     canControlPlayer() {
-        return !this.contextLost && !this.kumorin?.busy && !this.kumorin?.dialog.open && this.isExploreMode && !document.body.classList.contains('mode-focus') &&
+        return !this.contextLost && !this.kumorin?.busy && !this.kumorin?.dialog.open &&
+            !this.portalHub?.busy && !this.portalHub?.dialog?.open &&
+            this.isExploreMode && !document.body.classList.contains('mode-focus') &&
             !window.desktopLauncher?.isLauncherVisible && !window.isPhotoModeActive &&
             !this.isTypingInDiegeticKiosk && !this.worldComposition?.toriiWarp?.isWarping;
     }
@@ -2658,6 +2689,7 @@ export class OpenWorld3D {
             this.isDrinkingHolding || !!this.retargeter?.drinkAnimState ||
             !!(this.zenFishing && this.zenFishing.state !== 'IDLE') ||
             !!this.worldComposition?.bambooOnsen?.isPlayerSoaking ||
+            !!this.worldComposition?.umihara?.isRidingTrain ||
             (pose != null && Object.hasOwn(EMOTE_DURATION, pose));
     }
 
@@ -2673,6 +2705,8 @@ export class OpenWorld3D {
         if (this.zenFishing?.state && this.zenFishing.state !== 'IDLE') this.zenFishing.cancelFishing();
         const onsen = this.worldComposition?.bambooOnsen;
         if (onsen?.isPlayerSoaking) onsen.toggleSoaking(this.player.position);
+        const umihara = this.worldComposition?.umihara;
+        if (umihara?.isRidingTrain) umihara.exitTrain(this);
 
         this.playerEmote = null;
         if (this.retargeter && Object.hasOwn(EMOTE_DURATION, this.retargeter.getAnimation())) {
@@ -2924,7 +2958,7 @@ export class OpenWorld3D {
                     target.closest('.modal-backdrop') ||
                     target.closest('.mobile-tools-drawer-overlay') ||
                     target.closest('.mobile-tools-drawer-sheet') ||
-                    target.closest('#trail-atlas, #trail-bearing, #kumorin-guide, #kumorin-dialog') ||
+                    target.closest('#trail-atlas, #trail-bearing, #kumorin-guide, #kumorin-dialog, #portal-realm-guide, #portal-realm-dialog') ||
                     target.closest('#modal-mobile-full-tools') ||
                     target.closest('.mob-tool-tile') ||
                     target.closest('[data-mob-action]') ||
@@ -3062,6 +3096,11 @@ export class OpenWorld3D {
             const overlay = this.getGameplayOverlay();
             const code = e.code;
             if (code === 'Escape') {
+                if (this.worldComposition?.umihara?.isRidingTrain && !overlay) {
+                    e.preventDefault();
+                    this.worldComposition.umihara.exitTrain(this);
+                    return;
+                }
                 if (this.isCycling && !overlay) return this.setCycling(false);
                 this.setAutoRun(false);
                 let close;
@@ -3294,7 +3333,7 @@ export class OpenWorld3D {
         if (this.contextLost) {
             if (!this.awaitingRedraw) return;
             // Submit a frame at the frozen position before accepting new input.
-            this.renderWorldFrame(0, this.kumorin.active, this.thermalGovernor?.isCoolingMode);
+            this.renderWorldFrame(0, this.inIsolatedRealm, this.thermalGovernor?.isCoolingMode);
             if (!this.renderer.info.render.calls || this.renderer.getContext().isContextLost()) return;
             this.clearPlayerInput();
             this.lastRenderTime = this.lastFrameTime = performance.now();
@@ -3346,7 +3385,7 @@ export class OpenWorld3D {
         this.zenFishing?.update(delta, this.player?.position ?? null, this.rodTipObject);
         this.updatePlayerAction(delta, inputBlocked);
         this.checkInteractions(inputBlocked);
-        const inForest = this.kumorin.active;
+        const inForest = this.inIsolatedRealm;
         if (!inForest) this.trailGuide?.update(inputBlocked);
 
         // 1. Update Autonomous NPC Life Simulation (with Animation Distance LOD)
@@ -3358,9 +3397,19 @@ export class OpenWorld3D {
         // 2. Update Environmental Composition (Weather, Water, Shoreline Foam, Streaming, Audio)
         phaseStart = performance.now();
         this.dayNightCycle?.advance(delta);
-        if (inForest) this.kumorin.update(delta);
-        else if (this.worldComposition) {
-            this.worldComposition.update(delta, this.player?.position, this.camera.position);
+        if (this.kumorin?.active) {
+            this.kumorin.update(delta);
+        } else if (this.portalHub?.active) {
+            this.portalHub.update(delta, this);
+        } else {
+            if (this.worldComposition) {
+                this.worldComposition.update(delta, this.player?.position, this.camera.position, {
+                    atmosphereUniforms: this.dayNightCycle?.globalAtmosphereUniforms ?? null,
+                    game: this
+                });
+            }
+            this.updatePortalGateVisibility(this.camera?.position || this.player?.position);
+            this.portalHub?.update?.(delta, this);
         }
 
         // 3. Update Realtime Multiplayer Remote Entities
@@ -3610,6 +3659,10 @@ export class OpenWorld3D {
             this.retargeter?.update(delta);
             return;
         }
+        if (this.worldComposition?.umihara?.isRidingTrain) {
+            this.retargeter?.update(delta);
+            return;
+        }
 
         const position = this.player.position;
         const previousYaw = this.player.rotation.y;
@@ -3763,7 +3816,7 @@ export class OpenWorld3D {
             : position.z < -43 ? this.pineCameraObstacles : null;
         let clearance = this.traceCameraClearance(focus, direction, desiredDistance, extraObstacles);
         const pitch = this.cameraRotation.pitch;
-        const autoFrame = !this.kumorin?.active && !fishing && !this.isSitting &&
+        const autoFrame = !this.inIsolatedRealm && !fishing && !this.isSitting &&
             this.cameraDistance > 3 && pitch > .06;
         if (!delta || !autoFrame) this.cameraPitchLimit = null;
         if (autoFrame) {
@@ -3853,19 +3906,19 @@ export class OpenWorld3D {
         ray.far = desiredDistance + 0.25;
         const hits = this.cameraHits;
         hits.length = 0;
-        if (!this.kumorin?.active) {
+        if (!this.inIsolatedRealm) {
             ray.intersectObjects(this.cameraObstacles, false, hits);
             if (extraObstacles) ray.intersectObjects(extraObstacles, false, hits);
         }
         let clearance = Math.min(desiredDistance, hits.length ? hits[0].distance - 0.24 : desiredDistance);
-        if (this.kumorin?.active) {
-            clearance = this.collisionSystem.cameraClearance(focus, direction, clearance);
+        if (this.inIsolatedRealm) {
+            clearance = this.collisionSystem?.cameraClearance?.(focus, direction, clearance) ?? clearance;
         } else if (focus.x < -8 && focus.x > -45 && focus.z < -9 && focus.z > -51) {
             clearance = this.worldComposition.bambooForest.cameraClearance(focus, direction, clearance);
         }
         // A centre ray misses posts beside the lens. Leave a margin for the near plane.
         const horizontal = direction.x ** 2 + direction.z ** 2;
-        if (!this.kumorin?.active && horizontal > .01) {
+        if (!this.inIsolatedRealm && horizontal > .01) {
             clearance = hubEntranceClearance(focus, direction, clearance);
             for (const post of this.cameraPosts) {
                 const dx = post.x - focus.x, dz = post.z - focus.z;
@@ -3891,14 +3944,24 @@ export class OpenWorld3D {
         interactionCandidates.length = 0;
 
         if (!blocked && playerPos && !this.isDrinkingHolding && (!this.zenFishing || this.zenFishing.state === 'IDLE')) {
-            if (this.isCycling) {
+            const umihara = this.worldComposition?.umihara;
+            if (umihara?.isRidingTrain) {
+                const ridePrompt = umihara.getNearbyPrompt(playerPos);
+                if (ridePrompt) {
+                    addInteractionCandidate('umihara', ridePrompt, 0, ridePrompt.pos, ridePrompt.pos.y,
+                        'log-out', ridePrompt.label);
+                }
+            } else if (this.isCycling) {
                 addInteractionCandidate('cycle_exit', null, 0, playerPos, playerPos.y + 1.25, 'log-out', i18n?.t('prompt_dismount') ?? 'Dismount');
             } else if (this.isSitting) {
                 addInteractionCandidate('seat_exit', null, 0, playerPos, playerPos.y + 1.25, 'chair', i18n?.t('prompt_stand') ?? 'Stand Up');
             } else if (this.isGrounded && this.kumorin?.actionAt(playerPos)) {
                 const action = this.kumorin.actionAt(playerPos);
                 addInteractionCandidate('kumorin', action, 0, playerPos, playerPos.y + 1.4, 'compass', action.label);
-            } else if (this.isGrounded && !this.kumorin?.active) {
+            } else if (this.isGrounded && this.portalHub?.actionAt(playerPos)) {
+                const action = this.portalHub.actionAt(playerPos);
+                addInteractionCandidate('portal_hub', action, 0, playerPos, playerPos.y + 1.4, 'compass', action.label);
+            } else if (this.isGrounded && !this.inIsolatedRealm) {
                 this.collectNearbyAnchors(playerPos, i18n);
                 this.collectNearbyNpcs(playerPos, i18n);
 
@@ -3917,6 +3980,21 @@ export class OpenWorld3D {
                     const distance = Math.hypot(playerPos.x - onsen.center.x, playerPos.z - onsen.center.z);
                     addInteractionCandidate('onsen_soak', onsen, onsen.isPlayerSoaking ? 0 : distance,
                         onsen.center, onsen.waterY + 1.2, 'bath', onsenPrompt.text.replace(/^\[E\]\s*/, ''));
+                }
+
+                const expansionCandidates = [
+                    ['aburaya', this.worldComposition?.aburaya, 'sparkles', 1.4],
+                    ['itomori', this.worldComposition?.itomori, 'sparkles', 1.4],
+                    ['umihara', umihara, 'compass', 0.0]
+                ];
+                for (const [type, sys, icon, yOffset] of expansionCandidates) {
+                    const prompt = sys?.getNearbyPrompt?.(playerPos);
+                    if (prompt) {
+                        const pos = prompt.pos || playerPos;
+                        const distance = Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z);
+                        addInteractionCandidate(type, prompt, distance, pos, (pos.y ?? playerPos.y) + yOffset,
+                            icon, prompt.label || (prompt.text || '').replace(/^\[E\]\s*/, ''));
+                    }
                 }
             }
         }
@@ -4046,6 +4124,10 @@ export class OpenWorld3D {
             this.setCycling(false);
         } else if (type === 'kumorin') {
             this.kumorin.interact(data);
+        } else if (type === 'portal_hub') {
+            this.portalHub.interact(data);
+        } else if (type === 'aburaya' || type === 'itomori' || type === 'umihara') {
+            data?.trigger?.(this);
         } else if (type === 'seat_exit') {
             this.standUp();
         } else if (type === 'torii_warp') {

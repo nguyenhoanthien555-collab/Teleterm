@@ -98,8 +98,8 @@ class PeerPlateLayout {
                 // Round away from the badge so a fractional projection cannot
                 // turn the four-pixel clearance into a collision.
                 const shifted = side*Math.ceil(side*this.local.x + this.local.half + half + 4);
-                // The voice indicator can widen the local badge mid-frame.
-                if (side && Math.abs(shifted-x) <= 24 && shifted >= left+half && shifted <= width-half) {
+                // The voice indicator or active chat badge can widen the local badge mid-frame.
+                if (side && Math.abs(shifted-x) <= 68 && shifted >= left+half && shifted <= width-half) {
                     box = this.reserve(shifted,bottom,half,height);
                 }
             }
@@ -362,6 +362,7 @@ class MultiplayerClient {
             if (this.worldId !== 'valley') {
                 this.worldId = 'valley';
                 window.openWorld3D?.kumorin?.recover();
+                window.openWorld3D?.portalHub?.recover?.();
             }
             if (event.code === 4409) {
                 window.openWorld3D?.onToast?.('This account is active in another tab.', 'info');
@@ -440,7 +441,7 @@ class MultiplayerClient {
 
     requestWorldChange(worldId) {
         if (!this.myUserId || !this.isConnected || this.pendingWorldChange ||
-            !['valley', 'kumorin'].includes(worldId) || worldId === this.worldId) {
+            !['valley', 'kumorin', 'ever_after', 'sky_shrine'].includes(worldId) || worldId === this.worldId) {
             return Promise.reject(new Error('World transfer unavailable'));
         }
         // Flush the final approach before the server checks gate proximity.
@@ -647,6 +648,10 @@ class MultiplayerClient {
             type: 'umbrella_sync',
             isOpen: Boolean(isOpen)
         });
+    }
+
+    sendSkyShrineSunshine() {
+        return this.send({ type: 'sky_shrine_sunshine' });
     }
 
     sendChat(text) {
@@ -1109,6 +1114,11 @@ class MultiplayerClient {
                 if (window.zenGardenPomodoro) {
                     window.zenGardenPomodoro.onBuffAwarded(packet);
                 }
+                break;
+            }
+
+            case 'sky_shrine_sunshine': {
+                window.openWorld3D?.portalHub?.onRemoteSunshine?.(packet);
                 break;
             }
 
@@ -1717,7 +1727,8 @@ class MultiplayerClient {
         const width = ui?.viewportWidth ?? window.innerWidth;
         const height = ui?.viewportHeight ?? window.innerHeight;
         this.plateLayout.begin(local?.badgeX, local?.badgeY, local);
-        if (!world?.kumorin?.active && ui?.signRects) {
+        const inIsolatedRealm = Boolean(world?.kumorin?.active || world?.portalHub?.active);
+        if (!inIsolatedRealm && ui?.signRects) {
             for (const r of ui.hudRects) this.plateLayout.append((r.left+r.right)/2,
                 r.bottom, r.width/2, r.height);
             for (const sign of ui.signRects) this.plateLayout.append((sign.left+sign.right)/2,
@@ -1738,7 +1749,7 @@ class MultiplayerClient {
             if (!plate) continue;
             const distanceSq = rp.group.position.distanceToSquared(camera.position);
             let box = null;
-            if (distanceSq <= maxFadeDistSq && (!ui?.headVisible || world.kumorin?.active ||
+            if (distanceSq <= maxFadeDistSq && (!ui?.headVisible || inIsolatedRealm ||
                 ui.headVisible(vecA.copy(rp.group.position).setY(rp.group.position.y +
                     (rp.seatAnchorId ? 1.10 : 1.70)), width, height))) {
                 headPos.copy(rp.group.position);
