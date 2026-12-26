@@ -2,6 +2,12 @@
 
 ## Cập nhật ngày 26/12/2026
 
+### Điểm mượn xe ở làng
+
+Hai phiên Chrome từng thấy xe trên giá chồng lên xe của người vừa mượn. Đã tách mẫu xe đang chạy khỏi xe trưng bày, giữ giá gỗ và thêm biển xe đạp. Khi đang mượn xe, người lái không thấy xe trưng bày. Với người quan sát, xe trên giá ẩn khi có người đạp xe trong bán kính 3 m và hiện lại khi không còn người đạp xe trong bán kính 4 m. Hai ngưỡng giúp xe không chớp tắt ở ranh giới.
+
+Hai người đã mượn cùng lúc. Một người xuống xe, người kia ngắt kết nối ngay tại giá, sau đó xe trên giá hiện lại. Đã thử chuông, E, Escape, đổi vật phẩm, tự chạy trên màn hình cảm ứng giả lập và đo tốc độ tối đa 11 m/s trên PC. `node test/valley-inputs.cjs` kiểm tra cả ba kiểu nhập, mỗi kiểu đạt 42/42. Số mesh trên riêng xe trưng bày giảm từ 74 xuống 14. Chưa đo được thay đổi FPS do riêng điều chỉnh này.
+
 ### Quầy nước trong làng và giao diện khi xoay ngang
 
 Đã mở rộng vùng va chạm đến hết thùng tái chế. Điểm thử (3.6, −20.72) nay đưa nhân vật ra trước máy tại (2.68, −20.72). Mua khi tay trống sẽ tự cầm món mới nếu nằm trong 9 ô nhanh. Khi đang cầm cần câu, game giữ nguyên cần và báo ô chứa nước. Nếu món nằm trong túi, game báo vị trí lưu thay vì tự đổi trang bị.

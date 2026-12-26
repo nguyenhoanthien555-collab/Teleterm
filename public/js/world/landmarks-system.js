@@ -629,7 +629,6 @@ export class LandmarksSystem {
         const bikeBody = new THREE.Group();
         bikeBody.rotation.x = 0.13; // ~7.5 deg natural kickstand lean
         bikeGroup.add(bikeBody);
-        this.bikeTemplate = bikeBody;
 
         // Materials
         const frameMat = new THREE.MeshStandardMaterial({
@@ -951,6 +950,11 @@ export class LandmarksSystem {
         bikeBody.add(kickstandFoot);
         bikeBody.children.at(-2).name = kickstandFoot.name = 'stand';
 
+        // Only the moving rig needs separate spokes, cranks and pedals.
+        this.bikeTemplate = bikeBody.clone();
+        this.parkedBike = bikeBody;
+        batchFurniture(bikeBody);
+
         // RUSTIC TIMBER PARKING RACK STAND (Behind rear wheel)
         const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3f2b, roughness: 0.9 });
         const rackStand = new THREE.Group();
@@ -967,8 +971,59 @@ export class LandmarksSystem {
         });
         bikeGroup.add(rackStand);
 
+        // A permanent wayfinding sign keeps the rental point legible even
+        // when another player is riding out of the rack.
+        const post = new THREE.Mesh(new THREE.BoxGeometry(.075, 1.38, .075), woodMat);
+        post.position.set(-.38, .69, -.39);
+        bikeGroup.add(post);
+        const face = document.createElement('canvas');
+        face.width = 192;
+        face.height = 144;
+        const ctx = face.getContext('2d');
+        ctx.fillStyle = '#154842';
+        ctx.fillRect(0, 0, 192, 144);
+        ctx.strokeStyle = '#ffe7b5';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(6, 6, 180, 132);
+        ctx.lineWidth = 7;
+        ctx.lineJoin = ctx.lineCap = 'round';
+        for (const x of [50, 142]) {
+            ctx.beginPath();
+            ctx.arc(x, 91, 27, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        ctx.stroke(new Path2D('M50 91 L75 54 L123 54 L93 91 Z M93 91 L69 39 M57 39 H81 M142 91 L115 29 H134'));
+        const map = new THREE.CanvasTexture(face);
+        map.colorSpace = THREE.SRGBColorSpace;
+        const marker = new THREE.Mesh(new THREE.BoxGeometry(.56, .42, .06),
+            new THREE.MeshStandardMaterial({map, roughness:.85}));
+        marker.position.set(-.38, 1.43, -.39);
+        marker.name = 'CycleRentalSign';
+        bikeGroup.add(marker);
+        batchFurniture(rackStand);
+
         this.scene.add(bikeGroup);
         return bikeGroup;
+    }
+
+    updateBikeRack(riding, peers) {
+        const display = this.parkedBike;
+        if (!display) return;
+        let occupied = riding;
+        if (!occupied && peers?.size) {
+            const rack = display.parent.position;
+            const limit = display.visible ? 9 : 16;
+            for (const peer of peers.values()) {
+                if (!peer.isCycling || !peer.group?.visible) continue;
+                const dx = peer.group.position.x - rack.x;
+                const dz = peer.group.position.z - rack.z;
+                if (dx * dx + dz * dz <= limit) {
+                    occupied = true;
+                    break;
+                }
+            }
+        }
+        display.visible = !occupied;
     }
 
     buildUtilityPoles() {

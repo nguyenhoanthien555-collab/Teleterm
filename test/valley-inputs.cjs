@@ -71,7 +71,22 @@ async function verify(page, mode) {
             if (type==='seat' || type==='bicycle') {
                 await page.waitForFunction(({id,type})=>type==='seat'
                     ? w.isSitting && w.currentSeatAnchor?.id===id && w.activeInteractTarget?.type==='seat_exit'
-                    : w.isCycling && w.activeInteractTarget?.type==='cycle_exit',{}, {id,type});
+                    : w.isCycling && w.activeInteractTarget?.type==='cycle_exit' &&
+                        !w.worldComposition.landmarks.parkedBike.visible && w.cycleVisual?.bike.parent===w.player,{}, {id,type});
+                if (type==='bicycle') {
+                    const counts=await page.evaluate(()=>{
+                        const {bikeTemplate,parkedBike}=w.worldComposition.landmarks;
+                        const countMeshes=group=>{
+                            let count=0;
+                            group.traverse(part=>{if(part.isMesh) count++;});
+                            return count;
+                        };
+                        return [countMeshes(bikeTemplate),countMeshes(parkedBike),
+                            !!parkedBike.parent.getObjectByName('CycleRentalSign')?.visible];
+                    });
+                    console.log('Bicycle meshes before and after batching, marker visible',counts);
+                    assert.ok(counts[1]>0 && counts[1]<counts[0] && counts[2]);
+                }
                 if (id.startsWith('bamboo_tea_mat')) {
                     await page.evaluate(id=>{
                         w.cameraRotation.yaw=w.targetCameraRotation.yaw=id.endsWith('1') ? -.57 : .57;
@@ -105,6 +120,7 @@ async function verify(page, mode) {
             }
             await page.waitForFunction(()=>!w.isSitting && !w.isCycling && !w.getGameplayOverlay() &&
                 !w.diegeticKiosk.isFocused && w.canControlPlayer());
+            if (type==='bicycle') await page.waitForFunction(()=>!w.cycleVisual && w.worldComposition.landmarks.parkedBike.visible);
             passed++;
         } catch (err) {
             console.error(mode,id,err.message,await page.evaluate(()=>[w.interactTargetKey,w.getGameplayOverlay()?.id]));

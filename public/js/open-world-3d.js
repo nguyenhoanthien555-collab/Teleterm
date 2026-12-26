@@ -3311,6 +3311,7 @@ export class OpenWorld3D {
         if (window.multiplayerClient) {
             window.multiplayerClient.update(delta, this.camera);
         }
+        if (!inForest) this.worldComposition.landmarks.updateBikeRack(this.isCycling, window.multiplayerClient?.remotePlayers);
 
         // 3b. Update In-World 3D Holograms (Local & Remote Peer Screens)
         if (this.inworldHologram) {
