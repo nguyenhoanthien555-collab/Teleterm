@@ -183,6 +183,34 @@ export class CyberShopSystem {
         this.tabBuyBtn?.addEventListener('click', () => this.switchTab('buy'));
         this.tabSellBtn?.addEventListener('click', () => this.switchTab('sell'));
         this.btnSellAll?.addEventListener('click', () => this.sellAllFish());
+        window.addEventListener('teleterm-language-changed', () => {
+            if (this.isOpen) {
+                this.localizeUI();
+                this.renderBuyCatalog();
+                if (this.activeTab === 'sell') this.renderSellInventory();
+            }
+        });
+    }
+
+    localizeUI() {
+        const isVi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+        const set = (sel, text) => {
+            const el = this.modalEl?.querySelector(sel);
+            if (el) el.textContent = text;
+        };
+        set('#shop-title-text', isVi ? 'Cửa hàng & Chợ thung lũng' : 'Cyber-Shop & Bazaar');
+        set('#shop-subtitle-text', isVi ? 'Dụng cụ câu cá, vật phẩm & đồ thủ công' : 'Fishing tackle, tools & artisanal goods');
+        set('.coin-label', isVi ? 'Xu' : 'Coins');
+        set('#tab-shop-buy span', isVi ? '🛒 Mua vật phẩm' : '🛒 Buy Gear');
+        set('#tab-shop-sell span', isVi ? '💰 Bán cá & món ăn' : '💰 Sell Catch');
+        set('#sell-hint-text', isVi ? 'Chọn cá hoặc xiên nướng để bán:' : 'Select fish or grilled skewers to sell:');
+        set('#btn-sell-all-fish', isVi ? '⚡ Bán tất cả cá' : '⚡ Sell All Fish');
+        set('#empty-sell-msg p', isVi ? 'Chưa có cá hoặc món ăn nào để bán!' : 'No fish or sellable delicacies in your inventory!');
+        set('#empty-sell-msg .empty-sub', isVi ? 'Hãy ra sông, hồ hoặc suối nước nóng câu cá nhé.' : 'Go fishing in the river, pond or hot springs to gather stock.');
+        if (this.btnClose) {
+            this.btnClose.title = isVi ? 'Đóng [Esc]' : 'Close [Esc]';
+            this.btnClose.setAttribute('aria-label', isVi ? 'Đóng' : 'Close');
+        }
     }
 
     bindEvents() {
@@ -240,6 +268,7 @@ export class CyberShopSystem {
 
     open() {
         this.isOpen = true;
+        this.localizeUI();
         this.modalEl?.classList.remove('hidden');
         this.syncCoins();
         this.renderBuyCatalog();
@@ -311,7 +340,7 @@ export class CyberShopSystem {
                     <p class="item-card-desc">${desc}</p>
                 </div>
                 <button class="btn-buy-item ${canAfford ? '' : 'disabled'}" data-item-id="${item.id}">
-                    ${canAfford ? (isVi ? 'Mua Vật Phẩm' : 'Buy Item') : (isVi ? 'Chưa Đủ Coins' : 'Need Coins')}
+                    ${canAfford ? (isVi ? 'Mua Vật Phẩm' : 'Buy Item') : (isVi ? 'Chưa Đủ Xu' : 'Need Coins')}
                 </button>
             `;
 
@@ -422,35 +451,37 @@ export class CyberShopSystem {
     }
 
     handleBuyAck(packet) {
+        const isVi = window.TeleTermI18n?.getLanguage?.() === 'vi';
         if (packet.success) {
             this.playCoinChime();
             this.syncCoins();
             this.renderBuyCatalog();
-            const i18n = window.TeleTermI18n;
-            const isVi = i18n && i18n.getLanguage() === 'vi';
-            const itemName = packet.item?.name || 'Item';
+            const itemName = (isVi ? packet.item?.vi : packet.item?.name) || packet.item?.name || (isVi ? 'Vật phẩm' : 'Item');
             const msg = isVi ? `Đã mua thành công: ${itemName}!` : `Purchased ${itemName}!`;
             if (window.openWorld3D?.onToast) window.openWorld3D.onToast(msg, 'success');
         } else {
-            const err = packet.error === 'insufficient_coins' ? 'Not enough TeleCoins!' : 'Cannot buy item.';
+            const err = packet.error === 'insufficient_coins'
+                ? (isVi ? 'Chưa đủ TeleCoins!' : 'Not enough TeleCoins!')
+                : (isVi ? 'Không thể mua vật phẩm này.' : 'Cannot buy item.');
             if (window.openWorld3D?.onToast) window.openWorld3D.onToast(err, 'warning');
         }
     }
 
     handleSellAck(packet) {
+        const isVi = window.TeleTermI18n?.getLanguage?.() === 'vi';
         if (packet.success) {
             this.playCoinChime();
             this.syncCoins();
             this.renderSellInventory();
-            const i18n = window.TeleTermI18n;
-            const isVi = i18n && i18n.getLanguage() === 'vi';
-            const itemName = packet.soldItem?.[isVi ? 'vi' : 'name'] || packet.soldItem?.name || 'Item';
-            const sold = packet.soldCount ? (isVi ? packet.soldCount + ' m?n c?' : packet.soldCount + ' fish items') : itemName;
-            const msg = (isVi ? '?? b?n ' : 'Sold ') + sold + ': +' + packet.earnedCoins + ' TeleCoins!';
+            const itemName = packet.soldItem?.[isVi ? 'vi' : 'name'] || packet.soldItem?.name || (isVi ? 'Vật phẩm' : 'Item');
+            const sold = packet.soldCount ? (isVi ? `${packet.soldCount} món cá` : `${packet.soldCount} fish items`) : itemName;
+            const msg = (isVi ? 'Đã bán ' : 'Sold ') + sold + ': +' + packet.earnedCoins + ' TeleCoins!';
             if (window.openWorld3D?.onToast) window.openWorld3D.onToast(msg, 'success');
         } else {
             this.renderSellInventory();
-            const message = packet.error === 'inventory_conflict' ? 'Inventory changed. Select the fish again.' : 'Cannot sell this item.';
+            const message = packet.error === 'inventory_conflict'
+                ? (isVi ? 'Túi đồ vừa thay đổi. Hãy chọn lại cá.' : 'Inventory changed. Select the fish again.')
+                : (isVi ? 'Không thể bán vật phẩm này.' : 'Cannot sell this item.');
             window.openWorld3D?.onToast?.(message, 'warning');
         }
     }

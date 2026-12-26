@@ -30,7 +30,7 @@ export class FireflySwarmSystem {
 
     initSwarm() {
         // Soft diamond billboard geometry for glowing particle
-        const geo = new THREE.OctahedronGeometry(0.065, 0);
+        const geo = new THREE.OctahedronGeometry(0.042, 0);
 
         // Bioluminescent warm lime-yellow glow material
         this.material = new THREE.MeshBasicMaterial({
@@ -97,13 +97,13 @@ export class FireflySwarmSystem {
         // Active between 18:30 and 05:30
         let targetOpacity = 0.0;
         if (timeOfDay >= 19.5 || timeOfDay <= 4.5) {
-            targetOpacity = 0.92;
+            targetOpacity = 0.68;
         } else if (timeOfDay >= 18.0 && timeOfDay < 19.5) {
             // Dusk transition
-            targetOpacity = ((timeOfDay - 18.0) / 1.5) * 0.92;
+            targetOpacity = ((timeOfDay - 18.0) / 1.5) * 0.68;
         } else if (timeOfDay > 4.5 && timeOfDay <= 6.0) {
             // Dawn transition
-            targetOpacity = (1.0 - ((timeOfDay - 4.5) / 1.5)) * 0.92;
+            targetOpacity = (1.0 - ((timeOfDay - 4.5) / 1.5)) * 0.68;
         }
 
         this.material.opacity = THREE.MathUtils.lerp(this.material.opacity, targetOpacity, Math.min(1.0, delta * 3.0));

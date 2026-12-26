@@ -11,6 +11,12 @@ const chatService = require('../social/chat-service');
 const xpService = require('../progression/xp-service');
 const profileRepo = require('../persistence/profile-repository');
 const economy = require('./economy');
+const {
+    RADII,
+    OBJECT_ANCHORS,
+    clampToWorldBounds,
+    isWithinRadius
+} = require('./world-anchors');
 const { DRINKS } = require('../../../public/js/shop/drinks.js');
 const { detectWaterTarget, rollFishCatch } = require('../../../public/js/minigames/fishing-rules.mjs');
 const security = require('../auth/security');
@@ -472,6 +478,10 @@ class RealtimeGateway {
                 if (!currentUserId) return currentUserId;
                 const player = roomManager.getPlayer(currentUserId);
                 const { bobberPos, operationId, rodId } = packet;
+                if (!economy.isValidOperationId(operationId)) {
+                    this.sendToClient(ws, { type: 'fish_cast_ack', success: false, operationId, error: 'invalid_operation_id' });
+                    return currentUserId;
+                }
                 const water = Number.isFinite(bobberPos?.x) && Number.isFinite(bobberPos?.z)
                     ? detectWaterTarget(bobberPos.x, bobberPos.z, player.worldId) : null;
                 if (player.isCycling || !water || Math.hypot(bobberPos.x - player.position.x, bobberPos.z - player.position.z) > 8) {
@@ -534,7 +544,7 @@ class RealtimeGateway {
                         } };
                         const xp = grantInventoryXp(currentUserId, profile, Math.round(fish.value * 0.8), 'Zen Fishing');
                         return { success: true, item, fishId: fish.id, fishName: fish.name, rarity: fish.tier, weight, activeReel, xp };
-                    });
+                    }, { requireOperationId: true });
                 } catch (error) {
                     if (error.code !== 'profile_store_unavailable') throw error;
                     result = { success: false, operationId, error: error.code };
@@ -547,7 +557,7 @@ class RealtimeGateway {
                 this.broadcastToAll({ type: 'fish_catch_update', playerId: currentUserId, fishId, fishName, rarity, weight }, currentUserId);
                 if (rarity !== 'common') {
                     const player = roomManager.getPlayer(currentUserId);
-                    const announcement = '?? [' + player.displayName + '] caught a ' + rarity.toUpperCase() + ' ' + fishName + ' (' + weight.toFixed(1) + 'kg)!';
+                    const announcement = '🎣 [' + player.displayName + '] caught a ' + rarity.toUpperCase() + ' ' + fishName + ' (' + weight.toFixed(1) + 'kg)!';
                     const res = chatService.postMessage({ id: 'system', username: 'System', displayName: 'Zen Fishing', level: 99, title: 'Master Angler' }, announcement, 'global');
                     if (res.success) this.broadcastToAll({ type: 'chat_message', message: res.message });
                 }
@@ -555,7 +565,7 @@ class RealtimeGateway {
             }
 
             case 'fish_cancel': {
-                if (this.activeFishing.get(currentUserId)?.operationId !== packet.operationId || !this.activeFishing.delete(currentUserId)) {
+                if (!economy.isValidOperationId(packet.operationId) || this.activeFishing.get(currentUserId)?.operationId !== packet.operationId || !this.activeFishing.delete(currentUserId)) {
                     return currentUserId;
                 }
                 roomManager.updatePlayerCustom(currentUserId, { isFishing: false, fishingState: 'idle', bobberPos: null });
@@ -608,8 +618,10 @@ class RealtimeGateway {
 
             case 'photo_share': {
                 if (!currentUserId) return currentUserId;
-                // Security limit: max 120KB payload
-                const photoDataUrl = typeof packet.photoDataUrl === 'string' && packet.photoDataUrl.length < 120 * 1024 ? packet.photoDataUrl : null;
+                // Security limit: valid base64 image data URL under 120KB
+                const rawUrl = typeof packet.photoDataUrl === 'string' && packet.photoDataUrl.length < 120 * 1024 ? packet.photoDataUrl : null;
+                const mimeMatch = rawUrl && /^data:image\/(png|jpeg|jpg|webp);base64,/i.exec(rawUrl);
+                const photoDataUrl = mimeMatch && rawUrl.length > mimeMatch[0].length ? rawUrl : null;
                 const caption = typeof packet.caption === 'string' ? packet.caption.slice(0, 100) : 'TeleTerm 3D Snapshot';
                 if (photoDataUrl) {
                     this.broadcastToAll({
@@ -655,8 +667,17 @@ class RealtimeGateway {
             case 'cook_start': {
                 if (!currentUserId || !authenticatedSession) return currentUserId;
                 const { slotIndex, operationId } = packet;
-                if (roomManager.getPlayer(currentUserId).worldId !== 'valley') {
+                if (!economy.isValidOperationId(operationId)) {
+                    this.sendToClient(ws, { type: 'cook_start_err', operationId, error: 'invalid_operation_id', message: 'Invalid cooking operation.' });
+                    return currentUserId;
+                }
+                const player = roomManager.getPlayer(currentUserId);
+                if (player?.worldId !== 'valley') {
                     this.sendToClient(ws, { type: 'cook_start_err', operationId, error: 'wrong_world', message: 'Return to the campfire first.' });
+                    return currentUserId;
+                }
+                if (!isWithinRadius(player.position, OBJECT_ANCHORS.campfire_hearth, RADII.campfire)) {
+                    this.sendToClient(ws, { type: 'cook_start_err', operationId, error: 'too_far', message: 'Move closer to the campfire hearth.' });
                     return currentUserId;
                 }
                 const item = Number.isInteger(slotIndex) ? profileRepo.get(currentUserId)?.inventory?.[slotIndex] : null;
@@ -697,7 +718,7 @@ class RealtimeGateway {
                         const item = {
                             id: perfect ? 'item_grilled_fish' : 'item_burnt_fish',
                             name: perfect ? 'Campfire Skewered Fish' : 'Burnt Fish',
-                            vi: perfect ? 'C? N??ng Xi?n L?a Tr?i' : 'C? Ch?y Kh?t',
+                            vi: perfect ? 'Cá Nướng Xiên Lửa Trại' : 'Cá Cháy Khét',
                             icon: 'flame', type: 'consumable', holdable: true, handPose: 'small_can',
                             gripProfile: 'small_can', useAnimation: 'DrinkCan', useSound: 'drink_soft',
                             model: perfect ? 'grilled_fish' : 'burnt_fish', slotIndex
@@ -706,7 +727,7 @@ class RealtimeGateway {
                         profile.inventory[slotIndex] = item;
                         const xp = grantInventoryXp(currentUserId, profile, perfect ? 35 : 5, 'Campfire Roasting');
                         return { success: true, outcome: perfect ? 'PERFECT_ROAST' : 'BURNT', elapsedSec, item, slotIndex, awardedXp: xp.awarded, xp };
-                    });
+                    }, { requireOperationId: true });
                 } catch (error) {
                     if (error.code !== 'profile_store_unavailable') throw error;
                     result = { success: false, operationId, error: error.code };
@@ -722,7 +743,7 @@ class RealtimeGateway {
             }
 
             case 'cook_cancel': {
-                if (this.activeCookings.get(currentUserId)?.operationId !== packet.operationId || !this.activeCookings.delete(currentUserId)) {
+                if (!economy.isValidOperationId(packet.operationId) || this.activeCookings.get(currentUserId)?.operationId !== packet.operationId || !this.activeCookings.delete(currentUserId)) {
                     return currentUserId;
                 }
                 this.broadcastToAll({ type: 'campfire_sizzle_update', playerId: currentUserId, isCooking: false }, currentUserId);
@@ -732,6 +753,16 @@ class RealtimeGateway {
             case 'trade_buy':
             case 'trade_sell': {
                 if (!currentUserId) return currentUserId;
+                const player = roomManager.getPlayer(currentUserId);
+                if (player?.worldId !== 'valley') {
+                    this.sendToClient(ws, { type: packet.type + '_ack', success: false, error: 'wrong_world', operationId: packet.operationId });
+                    return currentUserId;
+                }
+                if (!economy.isValidOperationId(packet.operationId)) {
+                    this.sendToClient(ws, { type: packet.type + '_ack', success: false, error: 'invalid_operation_id', operationId: packet.operationId });
+                    return currentUserId;
+                }
+                // CyberShopSystem is opened globally via hotkey [B] anywhere inside Valley (no physical shop stall).
                 const trade = packet.type === 'trade_buy' ? economy.buy : packet.allFish === true ? economy.sellAllFish : economy.sell;
                 try {
                     this.sendToClient(ws, { type: packet.type + '_ack', ...trade(currentUserId, packet) });
@@ -778,7 +809,11 @@ class RealtimeGateway {
             }
 
             case 'boombox_interact': {
-                if (roomManager.getPlayer(currentUserId)?.worldId !== 'valley') return currentUserId;
+                if (!currentUserId) return currentUserId;
+                const player = roomManager.getPlayer(currentUserId);
+                if (player?.worldId !== 'valley') return currentUserId;
+                const boomboxPos = this.boomboxState.position || OBJECT_ANCHORS.campfire_party_boombox;
+                if (!isWithinRadius(player.position, boomboxPos, RADII.boombox)) return currentUserId;
                 const { action, position } = packet;
 
                 if (action === 'play') {
@@ -801,12 +836,16 @@ class RealtimeGateway {
                     this.boomboxState.trackStartTimestamp = Date.now();
                     this.boomboxState.pauseOffsetMs = 0;
                     this.boomboxState.isPlaying = true;
-                } else if (action === 'deploy' && position) {
-                    this.boomboxState.position = {
-                        x: Number(position.x) || 15.1,
-                        y: Number(position.y) || 0.8,
-                        z: Number(position.z) || 16.2
-                    };
+                } else if (action === 'deploy') {
+                    if (!position || typeof position !== 'object' ||
+                        !Number.isFinite(position.x) || !Number.isFinite(position.y) || !Number.isFinite(position.z)) {
+                        return currentUserId;
+                    }
+                    const clamped = clampToWorldBounds(position, 'valley', boomboxPos);
+                    if (!isWithinRadius(player.position, clamped, RADII.boombox)) return currentUserId;
+                    this.boomboxState.position = clamped;
+                } else {
+                    return currentUserId;
                 }
 
                 this.broadcastToAll({
@@ -935,7 +974,8 @@ class RealtimeGateway {
 
     broadcastToAll(data, excludeUserId = null, nearbyOwner = null) {
         const payload = JSON.stringify(data);
-        const actor = data.playerId && roomManager.getPlayer(data.playerId);
+        const actorId = data.playerId || data.senderId;
+        const actor = actorId && roomManager.getPlayer(actorId);
         for (const [userId, player] of roomManager.players.entries()) {
             if (excludeUserId && userId === excludeUserId) continue;
             if (actor && actor.worldId !== player.worldId) continue;
@@ -1034,7 +1074,11 @@ class RealtimeGateway {
         this.activeCookings.delete(userId);
         this.activeFishing.delete(userId);
         this.playerEmoteCooldowns.delete(userId);
+        const leftPomodoro = this.pomodoroSession.participants.delete(userId);
         const player = roomManager.removePlayer(userId);
+        if (leftPomodoro && this.pomodoroSession.state !== 'IDLE') {
+            this.broadcastPomodoroSync();
+        }
         if (player) {
             this.broadcastToAll({ type: 'player_leave', id: userId, username: player.username });
         }

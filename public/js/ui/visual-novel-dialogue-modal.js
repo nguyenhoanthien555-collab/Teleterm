@@ -279,11 +279,18 @@ export class VisualNovelDialogueModal {
             emotion = stepData.emotion || 'Friendly';
         }
 
-        this.emotionTag.textContent = lang === 'vi' ? ({
-            Friendly: 'Thân thiện', Serene: 'Thanh thản', Kind: 'Dịu dàng',
-            Stoic: 'Điềm tĩnh', Focus: 'Tập trung', Cheer: 'Hân hoan',
-            Excited: 'Hào hứng', Joy: 'Vui vẻ', Proud: 'Tự hào'
-        }[emotion] ?? emotion) : emotion;
+        const emotionMap = {
+            friendly: 'Thân thiện', serene: 'Thanh thản', kind: 'Dịu dàng',
+            stoic: 'Điềm tĩnh', focus: 'Tập trung', focused: 'Tập trung',
+            cheer: 'Hân hoan', cheerful: 'Hân hoan', excited: 'Hào hứng',
+            joy: 'Vui vẻ', joyful: 'Vui vẻ', happy: 'Vui vẻ',
+            proud: 'Tự hào', warm: 'Ấm áp', calm: 'Bình tĩnh',
+            curious: 'Tò mò', surprised: 'Ngạc nhiên', sad: 'Buồn',
+            thoughtful: 'Trầm ngâm', welcoming: 'Chào đón'
+        };
+        this.emotionTag.textContent = lang === 'vi'
+            ? (emotionMap[String(emotion).toLowerCase()] ?? emotion)
+            : emotion;
         const touch = window.matchMedia?.('(pointer: coarse)').matches;
         this.hintEl.textContent = window.TeleTermI18n?.t(touch ? 'vn_touch' : 'vn_keyboard')
             || (touch ? 'Tap the dialogue to continue' : 'Click or press Space to continue');

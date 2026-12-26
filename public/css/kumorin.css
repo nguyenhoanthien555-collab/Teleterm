@@ -21,7 +21,7 @@
     box-shadow: 0 16px 52px #0007;
 }
 #kumorin-dialog::backdrop { background:#071315aa; backdrop-filter:blur(4px); }
-#kumorin-dialog h2 { font: 28px/1.15 Georgia,serif; margin: 18px 0 10px; }
+#kumorin-dialog h2 { font: 28px/1.15 'Newsreader', 'Noto Serif', Georgia, serif; margin: 18px 0 10px; }
 #kumorin-dialog p { font: 14px/1.55 system-ui; color:#becfc9; margin:0 0 16px; }
 #kumorin-dialog small { letter-spacing:3px; color:#d7bd86; }
 #kumorin-dialog button { display:flex; width:100%; justify-content:space-between; margin-top:6px; }
@@ -30,7 +30,7 @@
 #kumorin-dialog .k-close { position:absolute; right:8px; top:4px; width:auto; border:0; background:transparent; font-size:20px; }
 #kumorin-dialog #kumorin-cross, #kumorin-dialog #kumorin-rescue { background:#e5cf9f; color:#132420; justify-content:center; }
 #kumorin-fade { position:fixed; inset:0; z-index:200000; background:#0d191c; pointer-events:none; display:grid; place-items:center;
-    color:#d7bd86; font: 18px Georgia,serif; opacity:0; transition:opacity .8s; }
+    color:#d7bd86; font: 18px 'Newsreader', 'Noto Serif', Georgia, serif; opacity:0; transition:opacity .8s; }
 #kumorin-fade.crossing { opacity:1; pointer-events:auto; transition-duration:.45s; }
 #kumorin-guide { display:none; position:fixed; z-index:490; top:calc(58px + env(safe-area-inset-top)); right:14px; background:#0b191ade; }
 body.in-kumorin.mode-explore #kumorin-guide { display:block; }
@@ -49,4 +49,33 @@ body.in-kumorin:has(#modal-mobile-full-tools:not(.hidden)) #kumorin-guide { disp
     #kumorin-dialog:has(#kumorin-rescue) :is(small,p) { display:none; }
     #kumorin-dialog h2, #kumorin-rescue { grid-column:1/-1; }
     #kumorin-dialog h2 { margin:0 0 8px; font-size:22px; }
+}
+/* Modal dialogs are in the browser top layer, outside the rotated game. */
+@media (orientation:portrait) and (max-width:900px) {
+    body.force-landscape #kumorin-dialog {
+        position:fixed;
+        inset:auto;
+        left:50%;
+        top:50%;
+        margin:0;
+        transform:translate(-50%,-50%) rotate(90deg);
+        width:min(390px,92dvh);
+        max-width:94dvh;
+        max-height:90dvw;
+        overflow:auto;
+    }
+}
+@media (orientation:portrait) and (max-width:520px) {
+    body.force-landscape #kumorin-dialog[open]:has(#kumorin-rescue) {
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        column-gap:8px;
+        padding:12px;
+        width:min(520px,94dvh);
+        max-height:92dvw;
+    }
+    body.force-landscape #kumorin-dialog:has(#kumorin-rescue) :is(small,p) { display:none; }
+    body.force-landscape #kumorin-dialog h2,
+    body.force-landscape #kumorin-rescue { grid-column:1/-1; }
+    body.force-landscape #kumorin-dialog h2 { margin:0 0 6px; font-size:20px; }
 }

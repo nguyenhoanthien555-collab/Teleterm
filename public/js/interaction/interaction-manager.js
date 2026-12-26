@@ -40,7 +40,7 @@ export class InteractionManager {
                 type: 'seat',
                 category: 'cafe_stool',
                 labelKey: `anchor_hub_cafe_bar_${index + 1}`,
-                label: `Have a coffee at the caf? bar #${index + 1}`,
+                label: `Have a coffee at the café bar #${index + 1}`,
                 position: hubPosition(stool.x, stool.z),
                 rotationY: Math.PI / 2,
                 interactionRadius: 1.1,

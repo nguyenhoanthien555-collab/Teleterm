@@ -700,7 +700,7 @@ export class ModularDeskDecorSystem {
                 <button class="btn-pomo-mode" data-mode="demo_1" data-i18n="desk_demo"></button>
             </div>
             <div class="desk-grid">
-                <button id="btn-pomodoro-start"></button>
+                <button id="btn-pomodoro-start" data-i18n="desk_start">Start</button>
                 <button id="btn-pomodoro-reset" data-i18n="desk_reset"></button>
             </div>
             <small id="pomodoro-stats" role="status"></small>`;

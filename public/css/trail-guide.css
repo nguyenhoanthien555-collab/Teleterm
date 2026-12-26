@@ -22,7 +22,7 @@
     align-items: center;
     justify-content: space-between;
     grid-column: 1 / -1;
-    font: 600 24px Georgia, serif;
+    font: 600 24px 'Newsreader', 'Noto Serif', Georgia, serif;
 }
 #trail-atlas button, #trail-bearing {
     color: inherit;
@@ -159,4 +159,31 @@
 @media (max-height: 490px) {
     #trail-atlas[open] { padding: 8px 14px; grid-template-columns: 1fr 1.3fr; gap: 4px 12px; }
     #trail-atlas canvas, #trail-atlas .trail-list { max-height: 61dvh; }
+}
+/* Modal dialogs are in the browser top layer, outside the rotated game. */
+@media (orientation: portrait) and (max-width: 900px) {
+    body.force-landscape #trail-atlas {
+        position: fixed;
+        inset: auto;
+        left: 50%;
+        top: 50%;
+        margin: 0;
+        transform: translate(-50%, -50%) rotate(90deg);
+        width: min(720px, 94dvh);
+        max-width: 94dvh;
+        max-height: 92dvw;
+    }
+    body.force-landscape #trail-atlas[open] {
+        padding: 8px 14px;
+        grid-template-columns: 1fr 1.3fr;
+        gap: 4px 12px;
+    }
+    body.force-landscape #trail-atlas canvas,
+    body.force-landscape #trail-atlas .trail-list {
+        max-height: 61dvw;
+    }
+}
+@media (orientation: portrait) and (max-width: 520px) {
+    body.force-landscape #trail-atlas header { font-size: 16px; }
+    body.force-landscape #trail-atlas header .trail-toggle { padding: 4px 8px; }
 }

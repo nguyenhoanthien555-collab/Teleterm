@@ -8,8 +8,15 @@ export function initStandaloneLauncher() {
     console.log('[StandaloneLauncher] Initializing dedicated launcher client...');
 
     const platform = window.TeleTermPlatform;
-    if (new URLSearchParams(window.location.search).get('login') === '1') {
+    const isDesktop = Boolean(platform?.isDesktop?.());
+    const loginRequested = new URLSearchParams(window.location.search).get('login') === '1';
+    if (loginRequested) {
         document.getElementById('modal-launcher-login')?.classList.remove('hidden');
+    }
+    // Hide desktop window minimize/close chrome on web and mobile browsers.
+    if (!isDesktop) {
+        const actions = document.getElementById('desktop-titlebar-actions') || document.querySelector('#desktop-titlebar .titlebar-actions');
+        if (actions) actions.style.display = 'none';
     }
 
     // DOM Elements
@@ -245,6 +252,11 @@ export function initStandaloneLauncher() {
     }
 
     async function loadAccountProfile() {
+        // Pure web Guest login redirect (?login=1) skips unauthenticated probe to avoid spurious 401 console errors.
+        if (loginRequested && !isDesktop) {
+            showSignedOutProfile();
+            return;
+        }
         try {
             const res = await fetch('/api/auth/desktop/session', { credentials: 'same-origin' });
             if (res.ok) {

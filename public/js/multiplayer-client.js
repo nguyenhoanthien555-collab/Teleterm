@@ -214,6 +214,7 @@ class MultiplayerClient {
         // Clink Drinks State
         this.clinkPromptEl = null;
         this.nearbyClinkPeerId = null;
+        this._clinkSparks = new Set();
 
         this.init();
     }
@@ -351,6 +352,7 @@ class MultiplayerClient {
             if (this.sendTickTimer) clearInterval(this.sendTickTimer);
             if (this.timeSyncInterval) clearInterval(this.timeSyncInterval);
             this.roster.clear();
+            this.clearClinkSparks();
             for (const id of this.remotePlayers.keys()) this.removeRemotePlayer(id);
             if (this.pendingWorldChange) {
                 clearTimeout(this.pendingWorldChange.timer);
@@ -735,6 +737,7 @@ class MultiplayerClient {
                 }
                 this.worldId = packet.worldId;
                 this.lastMove = this.lastSnapshotAt = null;
+                this.clearClinkSparks();
                 for (const id of this.remotePlayers.keys()) this.removeRemotePlayer(id);
                 pending.resolve({ worldId: packet.worldId, position: packet.position });
                 break;
@@ -838,7 +841,11 @@ class MultiplayerClient {
                     ow.alignToSeat(anchor);
                 } else {
                     ow.standUp();
-                    ow.onToast?.(window.TeleTermI18n?.t('toast_seat_occupied') || 'Seat occupied', 'info');
+                    const isVi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+                    const fallback = packet.reason === 'SEAT_TOO_FAR'
+                        ? (isVi ? 'Đứng quá xa ghế' : 'Standing too far from seat')
+                        : (window.TeleTermI18n?.t('toast_seat_occupied') || 'Seat occupied');
+                    ow.onToast?.(fallback, 'info');
                 }
                 const peer = [...this.remotePlayers.values()].find(p =>
                     p.seatAnchorId === anchor.id && p.seatSlot === packet.seatSlot);
@@ -878,7 +885,9 @@ class MultiplayerClient {
 
             case 'fish_catch_ack': {
                 this.confirmInventoryAction(packet);
-                window.zenFishing?.handleServerCatch(packet);
+                const fishing = window.openWorld3D?.fishingSystem || window.zenFishing;
+                if (packet.success) fishing?.recordServerCatch?.(packet);
+                window.zenFishing?.handleServerCatch?.(packet);
                 break;
             }
 
@@ -1604,10 +1613,21 @@ class MultiplayerClient {
         });
 
         const p = new THREE.Points(geo, mat);
-        window.openWorld3D.scene.add(p);
+        const scene = window.openWorld3D.scene;
+        scene.add(p);
+
+        const entry = { interval: null, points: p, geo, mat, scene };
+        this._clinkSparks.add(entry);
+        const cleanup = () => {
+            if (!this._clinkSparks.delete(entry)) return;
+            if (entry.interval) clearInterval(entry.interval);
+            entry.scene?.remove(entry.points);
+            entry.geo?.dispose();
+            entry.mat?.dispose();
+        };
 
         let elapsed = 0;
-        const interval = setInterval(() => {
+        entry.interval = setInterval(() => {
             elapsed += 0.033;
             const posAttr = p.geometry.attributes.position;
             let alive = false;
@@ -1625,13 +1645,19 @@ class MultiplayerClient {
                 }
             }
             posAttr.needsUpdate = true;
-            if (!alive || elapsed > 0.65) {
-                clearInterval(interval);
-                window.openWorld3D.scene.remove(p);
-                geo.dispose();
-                mat.dispose();
-            }
+            if (!alive || elapsed > 0.65) cleanup();
         }, 33);
+    }
+
+    clearClinkSparks() {
+        if (!this._clinkSparks?.size) return;
+        for (const entry of Array.from(this._clinkSparks)) {
+            if (entry.interval) clearInterval(entry.interval);
+            entry.scene?.remove(entry.points);
+            entry.geo?.dispose();
+            entry.mat?.dispose();
+            this._clinkSparks.delete(entry);
+        }
     }
 
     triggerRemoteWaterSplash(x, y, z) {
@@ -1664,7 +1690,10 @@ class MultiplayerClient {
         const ui = world?.overheadUi;
         if (ui?.nametagMode === 'off' || ui?.container?.style.display === 'none') {
             for (const rp of this.remotePlayers.values()) {
-                if (rp.nameplate) rp.nameplate.style.display = 'none';
+                if (rp.nameplate && rp._plateDisplay !== 'none') {
+                    rp.nameplate.style.display = 'none';
+                    rp._plateDisplay = 'none';
+                }
             }
             return;
         }
@@ -1708,14 +1737,36 @@ class MultiplayerClient {
                 }
             }
             if (!box) {
-                plate.style.display = 'none';
+                if (rp._plateDisplay !== 'none') {
+                    plate.style.display = 'none';
+                    rp._plateDisplay = 'none';
+                }
                 continue;
             }
-            plate.style.display = 'flex';
-            plate.classList.toggle('name-only', box.nameOnly);
-            plate.classList.toggle('compact', distanceSq > 22*22);
-            plate.style.left = box.x + 'px';
-            plate.style.top = box.y + 'px';
+            if (rp._plateDisplay !== 'flex') {
+                plate.style.display = 'flex';
+                rp._plateDisplay = 'flex';
+            }
+            const nextNameOnly = Boolean(box.nameOnly);
+            if (rp._plateNameOnly !== nextNameOnly) {
+                plate.classList.toggle('name-only', nextNameOnly);
+                rp._plateNameOnly = nextNameOnly;
+            }
+            const nextCompact = distanceSq > 22 * 22;
+            if (rp._plateCompact !== nextCompact) {
+                plate.classList.toggle('compact', nextCompact);
+                rp._plateCompact = nextCompact;
+            }
+            const nextLeft = Math.round(box.x * 2) / 2;
+            const nextTop = Math.round(box.y * 2) / 2;
+            if (rp._plateLeft !== nextLeft) {
+                plate.style.left = nextLeft + 'px';
+                rp._plateLeft = nextLeft;
+            }
+            if (rp._plateTop !== nextTop) {
+                plate.style.top = nextTop + 'px';
+                rp._plateTop = nextTop;
+            }
         }
     }
 
@@ -1794,17 +1845,29 @@ class MultiplayerClient {
                 const moveSpeed = stale || rp.seatAnchorId ? 0 : pose.moveSpeed;
                 if (rp.isDrinking && rp.handheldItemMesh && !rig.drinkHoldState) rig.startDrinkingHold();
                 if (!rp.isDrinking && rig.drinkHoldState) rig.stopDrinkingHold();
-                if (rp.isCycling) rig.update(delta, false, false, { cycling: true, travelDistance: 0 });
-                else rig.update(delta, isMoving, speedNorm > 0.7, {
-                    clink: rp.isClinking ? Math.sin(rp.clinkTimer * Math.PI / 0.75) : 0,
-                    fishingState: rp.isFishing ? rp.fishingState.toUpperCase() : 'IDLE',
-                    physicsWeight, travelDistance: distance, moveSpeed,
-                    reduced: rp.reduced,
-                    groundHeight: distToCam < 22 ? window.openWorld3D?.samplePlayerGround : undefined,
-                    groundClearance: jump === 'AIRBORNE' ? Math.max(0, position.y - window.openWorld3D.getTerrainHeight(position.x, position.z)) : 0,
-                    hologramTyping: holograms?.enabled && holo?.visible
-                });
-                window.openWorld3D?.updateCycleRig?.(rp, rp.group, rig, rp.isCycling, distance, delta);
+                // Throttle distant remote skeleton updates for 60-crowd FPS (especially Firefox)
+                rp._rigDt = (rp._rigDt || 0) + delta;
+                rp._rigFrame = (rp._rigFrame || 0) + 1;
+                const shouldUpdateRig = distToCam <= 22
+                    ? true
+                    : distToCam <= 45
+                        ? (rp._rigFrame % 2 === 0 || rp._rigDt >= 0.032)
+                        : (rp._rigDt >= 0.25);
+                if (shouldUpdateRig) {
+                    const rigDelta = Math.min(0.3, rp._rigDt);
+                    rp._rigDt = 0;
+                    if (rp.isCycling) rig.update(rigDelta, false, false, { cycling: true, travelDistance: 0 });
+                    else rig.update(rigDelta, isMoving, speedNorm > 0.7, {
+                        clink: rp.isClinking ? Math.sin(rp.clinkTimer * Math.PI / 0.75) : 0,
+                        fishingState: rp.isFishing ? rp.fishingState.toUpperCase() : 'IDLE',
+                        physicsWeight, travelDistance: distance, moveSpeed,
+                        reduced: rp.reduced,
+                        groundHeight: distToCam < 22 ? window.openWorld3D?.samplePlayerGround : undefined,
+                        groundClearance: jump === 'AIRBORNE' ? Math.max(0, position.y - window.openWorld3D.getTerrainHeight(position.x, position.z)) : 0,
+                        hologramTyping: holograms?.enabled && holo?.visible
+                    });
+                    window.openWorld3D?.updateCycleRig?.(rp, rp.group, rig, rp.isCycling, distance, rigDelta);
+                }
                 if (rp.isClinking) {
                     rp.clinkTimer -= delta;
                     if (rp.clinkTimer <= 0) rp.isClinking = false;

@@ -5,6 +5,14 @@
 const { QUEST_DEFINITIONS } = require('./quest-definitions');
 const xpService = require('./xp-service');
 const profileRepo = require('../persistence/profile-repository');
+const {
+    RADII,
+    getSeatAnchor,
+    getObjectAnchor,
+    getNpcSpots,
+    isWithinRadius,
+    isWithinAnySpot
+} = require('../realtime/world-anchors');
 
 const questsById = new Map(QUEST_DEFINITIONS.map(quest => [quest.id, quest]));
 const trackingOrder = ['Q101', 'Q102', 'Q104', 'Q103', 'B202'];
@@ -54,13 +62,16 @@ function withinRegion(position, target, radius) {
         Math.hypot(position.x - target.x, position.z - target.z) <= radius;
 }
 
-function matchesStep(step, eventType, data, options) {
+function matchesStep(step, eventType, data, options, profile = null) {
+    const checkProximity = options.enforceProximity === true || options.position !== undefined;
+    const inValley = !options.worldId || options.worldId === 'valley';
+    const kioskRadius = options.enforceProximity === true ? RADII.kiosk : 2.5;
     if (step.type === 'inspect_hub_kiosk') {
-        return (eventType === step.type && withinRegion(options.position, step.targetPos, 2.5)) ||
+        return (eventType === step.type && inValley && withinRegion(options.position, step.targetPos, kioskRadius)) ||
             (options.canUseHostTools && eventType === 'terminal_command');
     }
     if (step.type === 'run_world_diagnostics') {
-        return (eventType === step.type && withinRegion(options.position, step.targetPos, 2.5)) ||
+        return (eventType === step.type && inValley && withinRegion(options.position, step.targetPos, kioskRadius)) ||
             (options.canUseHostTools && (eventType === 'verification_run' ||
                 (eventType === 'terminal_command' && data.isTest === true)));
     }
@@ -79,20 +90,62 @@ function matchesStep(step, eventType, data, options) {
 
     switch (eventType) {
         case 'talk_npc':
-        case 'dance_near_npc':
-            return normalizedText(data.target || data.npcName || data.npcId) === normalizedText(step.target);
+        case 'dance_near_npc': {
+            const targetName = normalizedText(data.target || data.npcName || data.npcId);
+            if (targetName !== normalizedText(step.target)) return false;
+            if (!checkProximity) return true;
+            if (!inValley) return false;
+            const spots = getNpcSpots(step.target) || (step.targetPos ? [step.targetPos] : null);
+            return spots ? isWithinAnySpot(options.position, spots, RADII.npc) : false;
+        }
         case 'terminal_command':
             return true;
-        case 'hold_item':
-        case 'drink_item':
-            return (data.itemId || data.id) === step.itemId;
-        case 'sit_anchor':
-            return Boolean((step.anchorId && (data.anchorId || data.id) === step.anchorId) ||
+        case 'hold_item': {
+            if ((data.itemId || data.id) !== step.itemId) return false;
+            if (!checkProximity) return true;
+            if (!inValley) return false;
+            const ownsItem = Boolean(profile?.inventory?.some(item => item?.id === step.itemId));
+            const anchor = getObjectAnchor(step.targetAnchorId) || step.targetPos;
+            return ownsItem || (anchor ? isWithinRadius(options.position, anchor, RADII.vending) : false);
+        }
+        case 'drink_item': {
+            if ((data.itemId || data.id) !== step.itemId) return false;
+            if (!checkProximity) return true;
+            if (!inValley) return false;
+            if (step.itemId === 'drink_green_tea') {
+                const mats = [getSeatAnchor('bamboo_tea_mat_1'), getSeatAnchor('bamboo_tea_mat_2')].filter(Boolean);
+                return isWithinAnySpot(options.position, mats, RADII.seat);
+            }
+            return true;
+        }
+        case 'sit_anchor': {
+            const anchorId = data.anchorId || data.id;
+            const matched = Boolean((step.anchorId && anchorId === step.anchorId) ||
                 (step.category && data.category === step.category));
-        case 'interact_object':
-            return (data.target || data.objectId) === step.target;
+            if (!matched) return false;
+            if (!checkProximity) return true;
+            if (!inValley) return false;
+            if (step.anchorId) {
+                const target = getSeatAnchor(step.anchorId) || step.targetPos;
+                return target ? isWithinRadius(options.position, target, RADII.seat) : false;
+            }
+            if (step.category === 'tatami') {
+                const mats = [getSeatAnchor('bamboo_tea_mat_1'), getSeatAnchor('bamboo_tea_mat_2')].filter(Boolean);
+                return isWithinAnySpot(options.position, mats, RADII.seat);
+            }
+            const target = getSeatAnchor(anchorId) || step.targetPos;
+            return target ? isWithinRadius(options.position, target, RADII.seat) : false;
+        }
+        case 'interact_object': {
+            const target = data.target || data.objectId;
+            if (target !== step.target) return false;
+            if (!checkProximity) return true;
+            if (!inValley) return false;
+            const anchor = getObjectAnchor(target) || getObjectAnchor(step.targetAnchorId) || step.targetPos;
+            return anchor ? isWithinRadius(options.position, anchor, RADII.object) : false;
+        }
         case 'reach_region':
-            return withinRegion(options.position, step.targetPos, step.radius);
+            return inValley && withinRegion(options.position, step.targetPos, step.radius);
         default:
             return false;
     }
@@ -228,10 +281,11 @@ class QuestService {
             // Snapshot eligibility before processing the event. One action cannot complete steps in a quest it just unlocked.
             const active = QUEST_DEFINITIONS.filter(def => getStatus(def, state, options) === 'ACTIVE');
 
+            const profile = profileRepo.get(userId);
             for (const def of active) {
                 const progress = state.quests[def.id];
                 const step = def.steps[progress.currentStepIndex || 0];
-                if (!step || !matchesStep(step, eventType, data, options)) continue;
+                if (!step || !matchesStep(step, eventType, data, options, profile)) continue;
 
                 updatedQuests.push(def.id);
                 if (step.type === 'command_counter') {

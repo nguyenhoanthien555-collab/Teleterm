@@ -3,36 +3,22 @@
  * TeleTerm Master Architecture v2 - Section 5, 6
  */
 
+const {
+    RADII,
+    clampCoordinate,
+    clampToWorldBounds,
+    getSeatAnchor,
+    getSeatCapacity,
+    isWithinRadius
+} = require('./world-anchors');
+
 const VISIBILITY_RADIUS = 65; // 65 meters visibility threshold
 
-// Capacity belongs to the world, never to a client-supplied slot count.
-const doubleSeats = new Set([
-    'hub_terrace_bench', 'wayside_sakura_bench', 'river_valley_bench', 'cherry_grove_bench',
-    'hilltop_panorama_bench', 'beach_pier_bench', 'beach_shore_bench', 'maple_stream_bench_1',
-    'campfire_bench_1', 'campfire_bench_2', 'campfire_bench_3'
-]);
-const singleSeats = new Set([
-    'hub_desk_chair_1', 'hub_desk_chair_2', 'hub_desk_chair_3', 'hub_desk_chair_4',
-    'hub_cafe_lounge_chair', 'hub_cafe_lounge_chair_2', 'hub_cafe_lounge_chair_3', 'hub_cafe_lounge_chair_4',
-    'bamboo_tea_mat_1', 'bamboo_tea_mat_2', 'maple_picnic_stool_1', 'maple_picnic_stool_2',
-    'maple_picnic_stool_3', 'maple_picnic_stool_4'
-]);
-
-function clampCoordinate(value, previous, min, max) {
-    return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : previous;
-}
-
 function applyPosition(target, pos, worldId) {
-    if (worldId === 'kumorin') {
-        target.x = clampCoordinate(pos?.x, target.x, -600, 600);
-        target.y = clampCoordinate(pos?.y, target.y, -40, 150);
-        target.z = clampCoordinate(pos?.z, target.z, -600, 600);
-        return target;
-    }
-    target.x = clampCoordinate(pos?.x, target.x, -65, 65);
-    target.y = clampCoordinate(pos?.y, target.y, -5, 35);
-    // Include the end of the southern pier at z = 100.5.
-    target.z = clampCoordinate(pos?.z, target.z, -85, 101);
+    const clamped = clampToWorldBounds(pos, worldId, target);
+    target.x = clamped.x;
+    target.y = clamped.y;
+    target.z = clamped.z;
     return target;
 }
 
@@ -86,7 +72,7 @@ class RoomManager {
         }
         // Valley is always an available safe exit, even if an asset fails to load.
         const entering = worldId === 'kumorin';
-        if (entering && Math.hypot(p.position.x + 31.5, p.position.z + 24) > 3.5) {
+        if (entering && Math.hypot(p.position.x + 31.5, p.position.z + 24) > RADII.kumorinGate) {
             return { success: false, reason: 'GATE_TOO_FAR' };
         }
         this.releasePlayerSeat(userId);
@@ -132,12 +118,16 @@ class RoomManager {
             return { success: true };
         }
         if (player.worldId !== 'valley') return { success: false, reason: 'INVALID_WORLD' };
-        const capacity = doubleSeats.has(anchorId) ? 2 : singleSeats.has(anchorId) ? 1 : 0;
+        const seatAnchor = getSeatAnchor(anchorId);
+        const capacity = seatAnchor?.capacity || getSeatCapacity(anchorId);
         if (!Number.isInteger(slot) || slot < 0 || slot >= capacity) {
             return { success: false, reason: 'INVALID_SLOT' };
         }
         const key = anchorId + ':' + slot;
         const owner = this.seatLocks.get(key);
+        if (owner !== userId && !isWithinRadius(player.position, seatAnchor, RADII.seat)) {
+            return { success: false, reason: 'SEAT_TOO_FAR' };
+        }
         if (owner && owner !== userId) {
             const other = 1 - slot;
             const availableSlot = capacity === 2 && !this.seatLocks.has(anchorId + ':' + other) ? other : undefined;

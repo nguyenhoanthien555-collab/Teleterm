@@ -147,11 +147,11 @@ export class SpatialBoomboxManager {
                     <div class="boombox-title-group">
                         <span class="boombox-icon">📻</span>
                         <div>
-                            <h3 class="boombox-name">Retro Party Boombox</h3>
-                            <p class="boombox-location">North River Glade • Spatial 3D Audio</p>
+                            <h3 class="boombox-name" id="boombox-modal-title">Retro Party Boombox</h3>
+                            <p class="boombox-location" id="boombox-modal-location">Campfire Beach • Spatial 3D Audio</p>
                         </div>
                     </div>
-                    <button class="boombox-close-btn" id="btn-close-boombox">✕</button>
+                    <button class="boombox-close-btn" id="btn-close-boombox" aria-label="Close">✕</button>
                 </div>
 
                 <div class="boombox-player-body">
@@ -202,6 +202,8 @@ export class SpatialBoomboxManager {
         modal.querySelector('#btn-boombox-next')?.addEventListener('click', () => {
             this.interact('next_track');
         });
+
+        window.addEventListener('teleterm-language-changed', () => this.updateControlPanelUI());
     }
 
     openControlPanel() {
@@ -212,12 +214,26 @@ export class SpatialBoomboxManager {
     }
 
     updateControlPanelUI() {
+        const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+        const nameEl = document.getElementById('boombox-modal-title');
+        const locEl = document.getElementById('boombox-modal-location');
+        const nextBtn = document.getElementById('btn-boombox-next');
+        const closeBtn = document.getElementById('btn-close-boombox');
+        if (nameEl) nameEl.textContent = vi ? 'Đài Cassette Lo-Fi' : 'Retro Party Boombox';
+        if (locEl) locEl.textContent = vi ? 'Bãi Biển Lửa Trại • Âm thanh 3D' : 'Campfire Beach • Spatial 3D Audio';
+        if (nextBtn) nextBtn.textContent = vi ? '⏭ BÀI TIẾP' : '⏭ NEXT TRACK';
+        if (closeBtn) closeBtn.setAttribute('aria-label', vi ? 'Đóng' : 'Close');
+
         const titleEl = document.getElementById('boombox-track-title');
         const playBtnText = document.getElementById('boombox-play-text');
         const reels = document.querySelectorAll('.tape-reel');
 
         if (titleEl) titleEl.textContent = this.currentTrackTitle;
-        if (playBtnText) playBtnText.textContent = this.isPlaying ? '⏸ PAUSE' : '▶ PLAY';
+        if (playBtnText) {
+            playBtnText.textContent = this.isPlaying
+                ? (vi ? '⏸ TẠM DỪNG' : '⏸ PAUSE')
+                : (vi ? '▶ PHÁT NHẠC' : '▶ PLAY');
+        }
 
         reels.forEach(r => {
             if (this.isPlaying) r.classList.add('spinning');

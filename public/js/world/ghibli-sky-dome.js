@@ -106,7 +106,7 @@ export class GhibliSkyDome {
                 vec3 skyColor = mix(uSkyHorizonColor, uSkyTopColor, 1.0 - exp(-elevation * 2.55));
                 skyColor = mix(skyColor, uSkyGroundColor, smoothstep(0.0, 0.53, -dir.y));
 
-                float longitude = atan(dir.z, dir.x) * 0.15915494;
+                float longitude = atan(dir.z, dir.x) * 0.159155;
                 vec2 cloudUv = vec2(longitude + 0.5 + uTime * 0.00040, elevation);
                 float cloud = texture2D(uCloudMask, cloudUv).r;
                 float cloudLayer = smoothstep(0.045, 0.18, elevation) * (1.0 - smoothstep(0.54, 0.91, elevation));
@@ -124,7 +124,7 @@ export class GhibliSkyDome {
                 // 3. Lunar Disc & Soft Silvery Moon Halo
                 vec3 moonDir = -sunDir;
                 float cosMoon = dot(dir, moonDir);
-                float moonDisc = smoothstep(0.99921, 0.99965, cosMoon) * 0.85 * uNightFactor;
+                float moonDisc = smoothstep(0.9992, 0.9997, cosMoon) * 0.85 * uNightFactor;
                 float moonHalo = pow(max(0.0, cosMoon), 28.0) * 0.15 * uNightFactor;
                 vec3 moonTint = vec3(0.82, 0.92, 1.0);
 

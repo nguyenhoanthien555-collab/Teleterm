@@ -1003,6 +1003,17 @@ export class PlayerInventory {
             const slotEl = this.createModalSlotElement(i, isVi);
             this.modalHotbarContainer.appendChild(slotEl);
         }
+
+        // Subtle mobile horizontal-scroll hint when 9 columns scroll horizontally
+        let hint = this.storageContainer.parentElement?.querySelector('.inv-scroll-hint');
+        if (!hint && this.storageContainer.parentElement) {
+            hint = document.createElement('div');
+            hint.className = 'inv-scroll-hint';
+            this.storageContainer.after(hint);
+        }
+        if (hint) {
+            hint.textContent = isVi ? '← Vuốt ngang để xem đủ 9 ô →' : '← Swipe sideways to see all 9 columns →';
+        }
     }
 
     createModalSlotElement(index, isVi) {

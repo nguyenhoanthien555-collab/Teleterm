@@ -129,21 +129,23 @@ export class XpShopModal {
             <div class="xp-shop-card">
                 <div class="xp-shop-header">
                     <div class="xp-shop-title-group">
-                        <span class="xp-shop-badge">CYBERPUNK PROGRESSION</span>
-                        <h2><span class="tt-icon" data-icon="shopping-bag" data-size="20" style="margin-right:8px;color:#00f0ff;"></span>CỬA HÀNG ĐỔI THƯỞNG XP</h2>
+                        <span class="xp-shop-badge" id="xp-shop-badge-text">Progression Rewards</span>
+                        <h2><span class="tt-icon" data-icon="shopping-bag" data-size="20" style="margin-right:8px;color:#efbb72;"></span><span id="xp-shop-title-text">XP Reward Shop</span></h2>
                     </div>
-                    <div class="xp-shop-balance">
-                        <span>SỐ DƯ XP:</span>
-                        <b id="xp-shop-balance-val">0 XP</b>
+                    <div class="xp-shop-header-right">
+                        <div class="xp-shop-balance">
+                            <span id="xp-shop-balance-label">XP:</span>
+                            <b id="xp-shop-balance-val">0 XP</b>
+                        </div>
+                        <button type="button" class="xp-shop-close-btn" id="xp-shop-close-btn" aria-label="Close"><span class="tt-icon" data-icon="x" data-size="18"></span></button>
                     </div>
-                    <button class="xp-shop-close-btn" id="xp-shop-close-btn" aria-label="Close"><span class="tt-icon" data-icon="x" data-size="16"></span></button>
                 </div>
 
                 <div class="xp-shop-tabs">
-                    <button class="xp-tab-btn active" data-tab="all">TẤT CẢ VẬT PHẨM</button>
-                    <button class="xp-tab-btn" data-tab="lut">BỘ LỌC LUT</button>
-                    <button class="xp-tab-btn" data-tab="aura">HÀO QUANG SÀN</button>
-                    <button class="xp-tab-btn" data-tab="emote">VŨ ĐIỆU EMOTE</button>
+                    <button type="button" class="xp-tab-btn active" data-tab="all">All</button>
+                    <button type="button" class="xp-tab-btn" data-tab="lut">Filters</button>
+                    <button type="button" class="xp-tab-btn" data-tab="aura">Auras</button>
+                    <button type="button" class="xp-tab-btn" data-tab="emote">Emotes</button>
                 </div>
 
                 <div class="xp-shop-grid" id="xp-shop-grid">
@@ -151,7 +153,7 @@ export class XpShopModal {
                 </div>
 
                 <div class="xp-shop-footer">
-                    <span><span class="tt-icon" data-icon="lightbulb" data-size="14" style="margin-right:6px;color:#00f0ff;"></span>Nhận thêm XP bằng cách làm <b>Nhiệm vụ theo giờ</b> hoặc nhảy múa cùng NPC để đạt <b>Vibe Harmony (+50 XP)</b>!</span>
+                    <span><span class="tt-icon" data-icon="lightbulb" data-size="14" style="margin-right:6px;color:#efbb72;"></span><span id="xp-shop-footer-text">Earn XP from quests or group dances (+50 XP).</span></span>
                 </div>
             </div>
         `;
@@ -171,6 +173,45 @@ export class XpShopModal {
                 this.renderGrid(btn.dataset.tab);
             });
         });
+
+        window.TeleTermIcons?.hydrate(this.modal);
+        window.addEventListener('teleterm-language-changed', () => {
+            if (this.isOpen) {
+                this.localize();
+                this.renderGrid(this.modal.querySelector('.xp-tab-btn.active')?.dataset.tab || 'all');
+            }
+        });
+    }
+
+    isVi() {
+        return window.TeleTermI18n?.getLanguage?.() === 'vi';
+    }
+
+    localize() {
+        const vi = this.isVi();
+        const badge = this.modal.querySelector('#xp-shop-badge-text');
+        const title = this.modal.querySelector('#xp-shop-title-text');
+        const balLbl = this.modal.querySelector('#xp-shop-balance-label');
+        const footer = this.modal.querySelector('#xp-shop-footer-text');
+        const closeBtn = this.modal.querySelector('#xp-shop-close-btn');
+        if (badge) badge.textContent = vi ? 'Phần thưởng tiến trình' : 'Progression Rewards';
+        if (title) title.textContent = vi ? 'Cửa hàng đổi thưởng XP' : 'XP Reward Shop';
+        if (balLbl) balLbl.textContent = vi ? 'Số dư:' : 'XP:';
+        if (closeBtn) closeBtn.setAttribute('aria-label', vi ? 'Đóng' : 'Close');
+        if (footer) {
+            footer.innerHTML = vi
+                ? 'Nhận thêm XP từ <b>nhiệm vụ theo giờ</b> hoặc nhảy cùng NPC để đạt <b>Hòa điệu (+50 XP)</b>.'
+                : 'Earn more XP from <b>hourly quests</b> or dancing with NPCs for <b>Harmony (+50 XP)</b>.';
+        }
+        const labels = {
+            all: vi ? 'Tất cả' : 'All',
+            lut: vi ? 'Bộ lọc' : 'Filters',
+            aura: vi ? 'Hào quang' : 'Auras',
+            emote: vi ? 'Cử chỉ' : 'Emotes'
+        };
+        this.modal.querySelectorAll('.xp-tab-btn').forEach(btn => {
+            btn.textContent = labels[btn.dataset.tab] || btn.textContent;
+        });
     }
 
     injectStyles() {
@@ -178,112 +219,130 @@ export class XpShopModal {
         style.textContent = `
             .xp-shop-container {
                 position: fixed;
-                top: 0; left: 0; width: 100vw; height: 100vh;
+                inset: 0;
                 display: flex; align-items: center; justify-content: center;
+                padding: 12px; box-sizing: border-box;
                 z-index: 99999;
                 font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             }
             .xp-shop-container.hidden { display: none !important; }
             .xp-shop-backdrop {
-                position: absolute;
-                width: 100%; height: 100%;
-                background: rgba(18, 17, 16, 0.82);
-                backdrop-filter: blur(12px);
+                position: absolute; inset: 0;
+                background: rgba(10, 27, 25, 0.8);
+                backdrop-filter: blur(10px);
             }
             .xp-shop-card {
                 position: relative;
-                width: 900px; max-width: 92vw;
-                max-height: 85vh;
-                background: #18181a;
-                border: 1px solid rgba(0, 240, 255, 0.35);
+                width: min(900px, 100%);
+                max-height: 88dvh;
+                background: #132d29;
+                border: 1px solid rgba(230, 203, 144, 0.36);
                 border-radius: 16px;
-                box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06);
+                box-shadow: 0 20px 52px rgba(6, 23, 18, 0.65);
                 display: flex; flex-direction: column;
                 overflow: hidden;
             }
             .xp-shop-header {
                 display: flex; align-items: center; justify-content: space-between;
-                padding: 20px 28px;
-                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-                background: linear-gradient(90deg, rgba(0, 240, 255, 0.12), transparent);
+                flex-wrap: wrap; gap: 10px 14px; flex-shrink: 0;
+                padding: 16px 20px;
+                border-bottom: 1px solid rgba(230, 203, 144, 0.18);
+                background: linear-gradient(90deg, rgba(239, 187, 114, 0.1), transparent);
+            }
+            .xp-shop-title-group { min-width: 0; flex: 1 1 190px; }
+            .xp-shop-header-right {
+                display: flex; align-items: center; gap: 10px; flex-shrink: 0;
             }
             .xp-shop-badge {
-                font-size: 11px; letter-spacing: 0.15em; color: #00f0ff; font-weight: 700; text-transform: uppercase;
+                font-size: 10.5px; letter-spacing: 0.12em; color: #efbb72; font-weight: 700; text-transform: uppercase;
             }
             .xp-shop-header h2 {
-                margin: 4px 0 0 0; font-size: 22px; color: #edeae3; font-weight: 600;
-                letter-spacing: -0.01em;
+                margin: 2px 0 0 0; font-size: 19px; color: #fff8e8; font-weight: 600;
+                display: flex; align-items: center; letter-spacing: -0.01em;
             }
             .xp-shop-balance {
-                display: flex; align-items: center; gap: 8px;
-                background: rgba(0, 240, 255, 0.12);
-                border: 1px solid rgba(0, 240, 255, 0.4);
-                padding: 6px 14px; border-radius: 20px;
-                color: #a39e93; font-size: 13px; font-weight: 500;
+                display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0;
+                background: rgba(239, 187, 114, 0.14);
+                border: 1px solid rgba(239, 187, 114, 0.42);
+                padding: 6px 12px; border-radius: 20px;
+                color: #cedacf; font-size: 12px; font-weight: 600;
             }
-            .xp-shop-balance b { color: #00f0ff; font-size: 16px; }
+            .xp-shop-balance b { color: #ffda91; font-size: 14px; font-family: 'JetBrains Mono', monospace; }
             .xp-shop-close-btn {
-                background: transparent; border: none; color: #a39e93; font-size: 22px; cursor: pointer;
-                transition: color 0.15s;
+                display: inline-flex; align-items: center; justify-content: center;
+                min-width: 44px; min-height: 44px; width: 44px; height: 44px; flex-shrink: 0;
+                background: rgba(255, 255, 255, 0.06);
+                border: 1px solid rgba(230, 203, 144, 0.25);
+                border-radius: 10px; color: #fff8e8; font-size: 20px; cursor: pointer;
+                transition: background-color 0.15s ease, border-color 0.15s ease;
             }
-            .xp-shop-close-btn:hover { color: #edeae3; }
+            .xp-shop-close-btn:hover { background: rgba(173, 68, 44, 0.35); border-color: #e66d48; }
             .xp-shop-tabs {
-                display: flex; gap: 10px; padding: 14px 28px;
-                background: rgba(20, 19, 18, 0.5);
-                border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+                display: flex; flex-shrink: 0; gap: 8px; padding: 10px 20px;
+                overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+                background: rgba(10, 27, 25, 0.55);
+                border-bottom: 1px solid rgba(230, 203, 144, 0.14);
             }
+            .xp-shop-tabs::-webkit-scrollbar { display: none; }
             .xp-tab-btn {
-                background: transparent; border: 1px solid rgba(255, 255, 255, 0.08);
-                color: #a39e93; padding: 6px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
-                transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+                flex-shrink: 0; white-space: nowrap; min-height: 40px;
+                background: #1d3933; border: 1px solid rgba(230, 203, 144, 0.18);
+                color: #cedacf; padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+                transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
             }
             .xp-tab-btn.active, .xp-tab-btn:hover {
-                background: rgba(0, 240, 255, 0.16); border-color: #00f0ff; color: #38bdf8;
+                background: rgba(239, 187, 114, 0.18); border-color: #efbb72; color: #ffda91;
             }
             .xp-shop-grid {
-                flex: 1; overflow-y: auto;
-                display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-                gap: 16px; padding: 24px 28px;
+                flex: 1; overflow-y: auto; min-height: 0;
+                display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+                gap: 12px; padding: 16px 20px;
             }
             .xp-shop-item-card {
-                background: #21201d;
-                border: 1px solid rgba(255, 255, 255, 0.06);
-                border-radius: 12px; padding: 16px;
+                background: #1d3933;
+                border: 1px solid rgba(230, 203, 144, 0.18);
+                border-radius: 12px; padding: 14px;
                 display: flex; flex-direction: column; justify-content: space-between;
-                transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+                transition: transform 0.15s ease, border-color 0.15s ease;
             }
             .xp-shop-item-card:hover {
                 transform: translateY(-2px);
-                border-color: rgba(0, 240, 255, 0.45);
-                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+                border-color: rgba(239, 187, 114, 0.55);
             }
-            .xp-item-top { display: flex; gap: 12px; margin-bottom: 8px; }
-            .xp-item-icon { font-size: 28px; }
-            .xp-item-name { font-size: 15px; font-weight: 600; color: #edeae3; }
-            .xp-item-desc { font-size: 12px; color: #a39e93; line-height: 1.45; margin-bottom: 12px; }
-            .xp-item-action { display: flex; align-items: center; justify-content: space-between; margin-top: auto; }
-            .xp-item-price { font-size: 14px; font-weight: 700; color: #d49746; }
+            .xp-item-top { display: flex; gap: 10px; margin-bottom: 8px; align-items: center; }
+            .xp-item-icon { font-size: 24px; flex-shrink: 0; }
+            .xp-item-name { font-size: 14px; font-weight: 600; color: #fff8e8; }
+            .xp-item-desc { font-size: 12px; color: #cedacf; line-height: 1.45; margin-bottom: 12px; }
+            .xp-item-action { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+            .xp-item-price { font-size: 13px; font-weight: 700; color: #efbb72; white-space: nowrap; }
             .xp-buy-btn {
-                background: #00f0ff; border: none; color: #ffffff;
-                padding: 7px 16px; border-radius: 8px; font-weight: 600; cursor: pointer;
-                transition: background 0.15s, transform 0.1s;
+                background: #ad442c; border: 1px solid #da704c; color: #fff9eb;
+                min-height: 38px; padding: 6px 14px; border-radius: 8px; font-weight: 600; cursor: pointer;
+                white-space: nowrap; transition: background-color 0.15s ease;
             }
-            .xp-buy-btn:hover { background: #38bdf8; }
-            .xp-buy-btn:active { background: #0284c7; transform: scale(0.98); }
+            .xp-buy-btn:hover { background: #be4b2d; }
             .xp-equip-btn {
-                background: rgba(82, 163, 115, 0.16); border: 1px solid rgba(82, 163, 115, 0.5); color: #52a373;
-                padding: 6px 14px; border-radius: 8px; font-weight: 600; cursor: pointer;
-                transition: background 0.15s;
+                background: rgba(82, 163, 115, 0.2); border: 1px solid rgba(82, 163, 115, 0.55); color: #a7f3d0;
+                min-height: 38px; padding: 6px 14px; border-radius: 8px; font-weight: 600; cursor: pointer;
+                white-space: nowrap; transition: background-color 0.15s ease;
             }
-            .xp-equip-btn:hover { background: rgba(82, 163, 115, 0.28); }
+            .xp-equip-btn:hover { background: rgba(82, 163, 115, 0.34); }
             .xp-equipped-badge {
-                background: #52a373; color: #141312;
-                padding: 4px 10px; border-radius: 8px; font-weight: 700; font-size: 11px;
-                letter-spacing: 0.05em;
+                background: #246756; color: #fff8e8;
+                padding: 5px 10px; border-radius: 8px; font-weight: 700; font-size: 11px;
+                letter-spacing: 0.04em; white-space: nowrap;
             }
             .xp-shop-footer {
-                padding: 12px 28px; background: rgba(20, 19, 18, 0.6);
-                font-size: 12px; color: #78716c; border-top: 1px solid rgba(255, 255, 255, 0.06);
+                flex-shrink: 0;
+                padding: 10px 20px; background: rgba(10, 27, 25, 0.65);
+                font-size: 12px; color: #a5b9ac; border-top: 1px solid rgba(230, 203, 144, 0.14);
+            }
+            @media (max-width: 520px) {
+                .xp-shop-header { padding: 12px 14px; gap: 8px; }
+                .xp-shop-header h2 { font-size: 16px; }
+                .xp-shop-tabs { padding: 8px 14px; }
+                .xp-shop-grid { padding: 12px 14px; grid-template-columns: 1fr; }
+                .xp-shop-footer { padding: 8px 14px; font-size: 11.5px; }
             }
         `;
         document.head.appendChild(style);
@@ -312,6 +371,7 @@ export class XpShopModal {
     async open() {
         await this.loadProfile();
         this.isOpen = true;
+        this.localize();
         this.modal.classList.remove('hidden');
         document.getElementById('xp-shop-balance-val').innerText = `${this.userXp} XP`;
         this.renderGrid('all');
@@ -325,6 +385,8 @@ export class XpShopModal {
     renderGrid(filter = 'all') {
         const grid = document.getElementById('xp-shop-grid');
         grid.innerHTML = '';
+        const vi = this.isVi();
+        const typeLabel = { lut: vi ? 'Bộ lọc' : 'Filter', aura: vi ? 'Hào quang' : 'Aura', emote: vi ? 'Cử chỉ' : 'Emote' };
 
         const items = (filter === 'all') 
             ? this.catalog 
@@ -336,7 +398,7 @@ export class XpShopModal {
                                (item.type === 'lut' && this.activeLut === item.id);
 
             const iconSvg = window.TeleTermIcons
-                ? window.TeleTermIcons.render(item.iconName || 'sparkles', { size: 22, color: item.iconColor || '#00f0ff' })
+                ? window.TeleTermIcons.render(item.iconName || 'sparkles', { size: 22, color: item.iconColor || '#efbb72' })
                 : '<span class="tt-icon" data-icon="sparkles" data-size="22"></span>';
 
             const card = document.createElement('div');
@@ -346,14 +408,14 @@ export class XpShopModal {
                     <div class="xp-item-top">
                         <span class="xp-item-icon" style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);">${iconSvg}</span>
                         <div>
-                            <div class="xp-item-name">${item.nameVi}</div>
-                            <span style="font-size: 11px; color: #a39e93; text-transform: uppercase; letter-spacing: 0.05em;">${item.type}</span>
+                            <div class="xp-item-name">${vi ? item.nameVi : item.name}</div>
+                            <span style="font-size: 11px; color: #a5b9ac; text-transform: uppercase; letter-spacing: 0.05em;">${typeLabel[item.type] || item.type}</span>
                         </div>
                     </div>
                     <div class="xp-item-desc">${item.desc}</div>
                 </div>
                 <div class="xp-item-action">
-                    <span class="xp-item-price">${isUnlocked ? 'ĐÃ SỞ HỮU' : `${item.cost} XP`}</span>
+                    <span class="xp-item-price">${isUnlocked ? (vi ? 'ĐÃ SỞ HỮU' : 'OWNED') : `${item.cost} XP`}</span>
                     <div class="xp-item-btn-container"></div>
                 </div>
             `;
@@ -363,18 +425,18 @@ export class XpShopModal {
             if (!isUnlocked) {
                 const buyBtn = document.createElement('button');
                 buyBtn.className = 'xp-buy-btn';
-                buyBtn.innerText = 'Mở Khóa';
+                buyBtn.innerText = vi ? 'Mở khóa' : 'Unlock';
                 buyBtn.onclick = () => this.buyItem(item);
                 btnContainer.appendChild(buyBtn);
             } else if (isEquipped) {
                 const eqBadge = document.createElement('span');
                 eqBadge.className = 'xp-equipped-badge';
-                eqBadge.innerText = 'ĐANG DÙNG';
+                eqBadge.innerText = vi ? 'ĐANG DÙNG' : 'ACTIVE';
                 btnContainer.appendChild(eqBadge);
             } else {
                 const equipBtn = document.createElement('button');
                 equipBtn.className = 'xp-equip-btn';
-                equipBtn.innerText = 'Sử Dụng';
+                equipBtn.innerText = vi ? 'Sử dụng' : 'Use';
                 equipBtn.onclick = () => this.equipItem(item);
                 btnContainer.appendChild(equipBtn);
             }
@@ -387,7 +449,9 @@ export class XpShopModal {
         if (this.userXp < item.cost) {
             console.warn(`[XpShopModal] Insufficient XP: need ${item.cost}, have ${this.userXp}`);
             const toast = document.createElement('div');
-            toast.textContent = `Bạn không đủ XP! Cần ${item.cost} XP (Hiện có: ${this.userXp} XP).`;
+            toast.textContent = this.isVi()
+                ? `Bạn không đủ XP! Cần ${item.cost} XP (Hiện có: ${this.userXp} XP).`
+                : `Not enough XP! Need ${item.cost} XP (You have: ${this.userXp} XP).`;
             Object.assign(toast.style, {
                 position: 'fixed', top: '24px', left: '50%', transform: 'translateX(-50%)',
                 background: 'rgba(239, 68, 68, 0.95)', color: '#fff', padding: '10px 22px',

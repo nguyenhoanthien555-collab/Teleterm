@@ -229,7 +229,7 @@ export class EmoteWheel {
 
         // Show player action feedback
         if (this.onToast) {
-            const toastMsg = isVi ? `${emote.icon} Bạn thực hiện: ${name}` : `${emote.icon} You performed: ${name}`;
+            const toastMsg = isVi ? `Bạn thực hiện: ${name}` : `You performed: ${name}`;
             this.onToast(toastMsg, 'info');
         }
 

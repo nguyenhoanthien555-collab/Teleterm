@@ -142,10 +142,10 @@ export class ZenGardenPomodoroSystem {
                 <div class="pomodoro-header">
                     <span class="pomodoro-icon">🧘</span>
                     <div>
-                        <h3 class="pomodoro-title">Zen Garden Focus Sanctuary</h3>
-                        <p class="pomodoro-subtitle">Synchronized 25m Pomodoro & +25% XP Buff</p>
+                        <h3 class="pomodoro-title" id="pomodoro-modal-title">Zen Garden Focus Sanctuary</h3>
+                        <p class="pomodoro-subtitle" id="pomodoro-modal-subtitle">Synchronized 25m Pomodoro & +25% XP Buff</p>
                     </div>
-                    <button id="btn-close-pomodoro" class="pomodoro-close-btn">&times;</button>
+                    <button id="btn-close-pomodoro" class="pomodoro-close-btn" aria-label="Close">&times;</button>
                 </div>
 
                 <div class="pomodoro-timer-display">
@@ -165,7 +165,7 @@ export class ZenGardenPomodoroSystem {
                 <div class="pomodoro-buff-banner">
                     <span class="buff-icon">✨</span>
                     <div class="buff-info">
-                        <span class="buff-title">Zen Mind Multiplier (+25% XP)</span>
+                        <span class="buff-title" id="pomodoro-buff-title">Zen Mind Multiplier (+25% XP)</span>
                         <span id="pomodoro-buff-timer" class="buff-timer">Complete 25m Focus to Earn</span>
                     </div>
                 </div>
@@ -207,6 +207,12 @@ export class ZenGardenPomodoroSystem {
             }
             this.updateUI();
         });
+
+        window.addEventListener('teleterm-language-changed', () => this.updateUI());
+    }
+
+    _isVi() {
+        return window.TeleTermI18n?.getLanguage?.() === 'vi';
     }
 
     open() {
@@ -247,12 +253,23 @@ export class ZenGardenPomodoroSystem {
         }
         this.playSingingBowlChime();
         if (window.openWorld3D?.onToast) {
-            window.openWorld3D.onToast('🧘 Zen Mind Buff Activated! +25% XP for 30 minutes.', 'success');
+            const vi = this._isVi();
+            window.openWorld3D.onToast(vi ? '🧘 Kích hoạt Tâm Thiền! +25% XP trong 30 phút.' : '🧘 Zen Mind Buff Activated! +25% XP for 30 minutes.', 'success');
         }
         this.updateUI();
     }
 
     updateUI() {
+        const vi = this._isVi();
+        const titleEl = document.getElementById('pomodoro-modal-title');
+        const subtitleEl = document.getElementById('pomodoro-modal-subtitle');
+        const buffTitleEl = document.getElementById('pomodoro-buff-title');
+        const closeBtn = document.getElementById('btn-close-pomodoro');
+        if (titleEl) titleEl.textContent = vi ? 'Vườn Thiền Tập Trung' : 'Zen Garden Focus Sanctuary';
+        if (subtitleEl) subtitleEl.textContent = vi ? 'Pomodoro 25 phút đồng bộ & +25% XP' : 'Synchronized 25m Pomodoro & +25% XP Buff';
+        if (buffTitleEl) buffTitleEl.textContent = vi ? 'Hiệu ứng Tâm Thiền (+25% XP)' : 'Zen Mind Multiplier (+25% XP)';
+        if (closeBtn) closeBtn.setAttribute('aria-label', vi ? 'Đóng' : 'Close');
+
         const badgeEl = document.getElementById('pomodoro-status-badge');
         const countdownEl = document.getElementById('pomodoro-countdown-text');
         const cycleLabelEl = document.getElementById('pomodoro-cycle-label');
@@ -280,18 +297,20 @@ export class ZenGardenPomodoroSystem {
             badgeEl.className = 'pomodoro-badge';
             if (this.state === 'FOCUS_ACTIVE') {
                 badgeEl.classList.add('badge-focus');
-                badgeEl.textContent = 'FOCUS ACTIVE';
+                badgeEl.textContent = vi ? 'ĐANG TẬP TRUNG' : 'FOCUS ACTIVE';
             } else if (this.state === 'BREAK_ACTIVE') {
                 badgeEl.classList.add('badge-break');
-                badgeEl.textContent = 'BREAK REST';
+                badgeEl.textContent = vi ? 'NGHỈ NGƠI' : 'BREAK REST';
             } else {
                 badgeEl.classList.add('badge-idle');
-                badgeEl.textContent = 'IDLE';
+                badgeEl.textContent = vi ? 'CHỜ' : 'IDLE';
             }
         }
 
         if (cycleLabelEl) {
-            cycleLabelEl.textContent = this.state === 'BREAK_ACTIVE' ? 'Restorative Break' : 'Deep Work Cadence';
+            cycleLabelEl.textContent = this.state === 'BREAK_ACTIVE'
+                ? (vi ? 'Giờ nghỉ thư giãn' : 'Restorative Break')
+                : (vi ? 'Phiên tập trung sâu' : 'Deep Work Cadence');
         }
 
         // SVG Ring progress (circumference = 2 * PI * 70 = 439.82)
@@ -304,8 +323,8 @@ export class ZenGardenPomodoroSystem {
             if (this.state === 'BREAK_ACTIVE') {
                 ringProgressEl.style.stroke = '#10b981'; // Emerald break
             } else {
-                // Color lerp from azure to gold
-                ringProgressEl.style.stroke = progressRatio > 0.3 ? '#38bdf8' : '#fbbf24';
+                // Color lerp from warm gold to amber
+                ringProgressEl.style.stroke = progressRatio > 0.3 ? '#efbb72' : '#e66d48';
             }
         }
 
@@ -315,31 +334,35 @@ export class ZenGardenPomodoroSystem {
 
         if (actionBtn) {
             if (this.state === 'IDLE') {
-                actionBtn.textContent = '▶ Start 25m Focus Session';
+                actionBtn.textContent = vi ? '▶ Bắt đầu phiên 25 phút' : '▶ Start 25m Focus Session';
                 actionBtn.disabled = false;
             } else if (this.state === 'FOCUS_ACTIVE') {
-                actionBtn.textContent = '⏳ Focus in Progress...';
+                actionBtn.textContent = vi ? '⏳ Đang tập trung...' : '⏳ Focus in Progress...';
                 actionBtn.disabled = true;
             } else {
-                actionBtn.textContent = '🍵 Break in Progress...';
+                actionBtn.textContent = vi ? '🍵 Đang nghỉ giải lao...' : '🍵 Break in Progress...';
                 actionBtn.disabled = true;
             }
         }
 
         if (optInBtn) {
-            optInBtn.textContent = isJoined ? '✓ Studying with Group (Joined)' : '✨ Join Group Focus';
-            optInBtn.style.borderColor = isJoined ? '#10b981' : '#38bdf8';
+            optInBtn.textContent = isJoined
+                ? (vi ? '✓ Đang học cùng nhóm' : '✓ Studying with Group')
+                : (vi ? '✨ Tham gia cùng nhóm' : '✨ Join Group Focus');
+            optInBtn.style.borderColor = isJoined ? '#10b981' : '#efbb72';
         }
 
         // Buff Timer
         if (buffTimerEl) {
             if (this.activeBuff && this.activeBuff.expiresAt > now) {
                 const buffRemMin = Math.ceil((this.activeBuff.expiresAt - now) / 60000);
-                buffTimerEl.textContent = `Active: +25% XP Multiplier (${buffRemMin}m remaining)`;
-                buffTimerEl.style.color = '#38bdf8';
+                buffTimerEl.textContent = vi
+                    ? `Đang bật: +25% XP (còn ${buffRemMin} phút)`
+                    : `Active: +25% XP Multiplier (${buffRemMin}m remaining)`;
+                buffTimerEl.style.color = '#efbb72';
             } else {
-                buffTimerEl.textContent = 'Complete 25m Focus to Earn';
-                buffTimerEl.style.color = '#94a3b8';
+                buffTimerEl.textContent = vi ? 'Hoàn thành 25 phút để nhận' : 'Complete 25m Focus to Earn';
+                buffTimerEl.style.color = '#a5b9ac';
             }
         }
     }
@@ -405,7 +428,8 @@ export class ZenGardenPomodoroSystem {
                 if (changed) {
                     if (window.multiplayerClient) window.multiplayerClient.sendPomodoroLeave();
                     if (window.openWorld3D?.onToast) {
-                        window.openWorld3D.onToast('Exited Zen Garden Focus Zone. Focus session paused.', 'warning');
+                        const vi = this._isVi();
+                        window.openWorld3D.onToast(vi ? 'Đã rời khu vực Vườn Thiền. Tạm dừng phiên tập trung.' : 'Exited Zen Garden Focus Zone. Focus session paused.', 'warning');
                     }
                     this.updateUI();
                 }

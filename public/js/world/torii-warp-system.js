@@ -310,8 +310,8 @@ export class ToriiWarpSystem {
                             <button id="btn-close-torii-modal" class="modal-close-btn" title="Close"><span class="tt-icon tt-icon-16" data-icon="x"></span></button>
                         </div>
                         <div class="torii-warp-body">
-                            <div class="torii-warp-subtitle">
-                                Select a Torii Waystone destination to warp instantaneously across the archipelago.
+                            <div class="torii-warp-subtitle" id="torii-warp-subtitle">
+                                Select a Torii Waystone destination to warp instantaneously across the valley.
                             </div>
                             <div class="torii-dest-grid" id="torii-destinations-list">
                                 <!-- Dynamic Destinations -->
@@ -330,40 +330,39 @@ export class ToriiWarpSystem {
             style.textContent = `
                 .torii-warp-card {
                     max-width: 680px; width: 92vw;
-                    background: rgba(24, 24, 26, 0.96) !important;
-                    border: 1.5px solid rgba(0, 240, 255, 0.4) !important;
-                    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.8), 0 0 24px rgba(0, 240, 255, 0.2) !important;
+                    background: rgba(19, 45, 41, 0.96) !important;
+                    border: 1.5px solid rgba(230, 203, 144, 0.42) !important;
+                    box-shadow: 0 16px 48px rgba(6, 23, 18, 0.72) !important;
                     border-radius: 14px;
                 }
                 .torii-warp-body {
-                    padding: 18px 22px;
-                    display: flex; flex-direction: column; gap: 14px;
+                    padding: 16px 20px;
+                    display: flex; flex-direction: column; gap: 12px;
                 }
                 .torii-warp-subtitle {
-                    font-size: 0.84rem; color: #a39e93;
+                    font-size: 0.84rem; color: #cedacf;
                 }
                 .torii-dest-grid {
-                    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-                    gap: 12px; margin-top: 6px;
+                    display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+                    gap: 10px; margin-top: 4px;
                 }
                 .torii-dest-card {
-                    display: flex; align-items: center; gap: 14px;
-                    background: rgba(33, 32, 29, 0.7);
-                    border: 1px solid rgba(255, 255, 255, 0.08);
+                    display: flex; align-items: center; gap: 12px;
+                    background: #1d3933;
+                    border: 1px solid rgba(230, 203, 144, 0.22);
                     border-radius: 10px; padding: 12px 14px;
                     cursor: pointer; text-align: left;
-                    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+                    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
                 }
                 .torii-dest-card:not(:disabled):hover,
                 .torii-dest-card:focus-visible {
-                    background: rgba(0, 240, 255, 0.14);
-                    border-color: #00f0ff;
-                    box-shadow: 0 0 16px rgba(0, 240, 255, 0.25);
+                    background: rgba(239, 187, 114, 0.16);
+                    border-color: #efbb72;
                     transform: translateY(-2px);
                 }
                 .torii-dest-card.current {
-                    opacity: 0.55; cursor: not-allowed;
-                    border-color: rgba(255, 255, 255, 0.1);
+                    opacity: 0.58; cursor: not-allowed;
+                    border-color: rgba(230, 203, 144, 0.14);
                 }
                 .torii-dest-icon {
                     width: 36px; height: 36px; min-width: 36px; min-height: 36px;
@@ -378,14 +377,14 @@ export class ToriiWarpSystem {
                     display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;
                 }
                 .torii-dest-title {
-                    font-size: 0.92rem; font-weight: 700; color: #edeae3;
+                    font-size: 0.92rem; font-weight: 700; color: #fff8e8;
                 }
                 .torii-dest-desc {
-                    font-size: 0.72rem; color: #a39e93; line-height: 1.25;
+                    font-size: 0.74rem; color: #cedacf; line-height: 1.3;
                 }
                 .torii-dest-badge {
                     display: inline-flex; align-items: center; gap: 5px;
-                    font-size: 0.65rem; color: #00f0ff; font-weight: 600; text-transform: uppercase;
+                    font-size: 0.68rem; color: #efbb72; font-weight: 600; text-transform: uppercase;
                     margin-top: 2px;
                 }
                 .torii-dest-badge .tt-icon,
@@ -463,6 +462,25 @@ export class ToriiWarpSystem {
 
         const i18n = window.TeleTermI18n;
         const isVi = i18n && i18n.getLanguage() === 'vi';
+        const titleEl = document.getElementById('torii-warp-title');
+        if (titleEl) {
+            const icon = titleEl.querySelector('.tt-icon');
+            titleEl.textContent = isVi ? ' Dịch chuyển nhanh' : ' Fast Travel';
+            if (icon) titleEl.prepend(icon);
+        }
+        const subEl = document.getElementById('torii-warp-subtitle');
+        if (subEl) {
+            subEl.textContent = isVi
+                ? 'Chọn một cổng Torii để dịch chuyển tức thì trong thung lũng.'
+                : 'Select a Torii Waystone destination to warp instantaneously across the valley.';
+        }
+        const cancelBtn = document.getElementById('btn-cancel-torii-modal');
+        if (cancelBtn) cancelBtn.textContent = isVi ? 'Hủy' : 'Cancel';
+        const closeBtn = document.getElementById('btn-close-torii-modal');
+        if (closeBtn) {
+            closeBtn.title = isVi ? 'Đóng' : 'Close';
+            closeBtn.setAttribute('aria-label', isVi ? 'Đóng' : 'Close');
+        }
 
         list.innerHTML = '';
         TORII_DESTINATIONS.forEach((dest) => {
@@ -478,7 +496,7 @@ export class ToriiWarpSystem {
                 ? (window.TeleTermIcons ? window.TeleTermIcons.render('map', { size: 12 }) : '')
                 : (window.TeleTermIcons ? window.TeleTermIcons.render('zap', { size: 12, className: 'tt-icon-accent' }) : '');
             const badgeText = isCurrent
-                ? (isVi ? 'Vị trí hiện tại (Current Location)' : 'Current Location')
+                ? (isVi ? 'Vị trí hiện tại' : 'Current Location')
                 : (isVi ? 'Dịch chuyển' : 'Warp');
 
             const card = document.createElement('button');

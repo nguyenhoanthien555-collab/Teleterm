@@ -59,7 +59,7 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
 
             // Gerstner Wave Displacement Solver (Analytical Fluid Dynamics)
             vec3 gerstnerWave(vec2 dir, float steepness, float wavelength, float speed, vec3 pos, inout vec3 tangent, inout vec3 binormal) {
-                float k = 6.28318530718 / wavelength;
+                float k = 6.2831853 / wavelength;
                 float c = sqrt(9.8 / k);
                 vec2 d = normalize(dir);
                 float f = k * (dot(d, pos.xz) - c * speed * uTime * 0.45);

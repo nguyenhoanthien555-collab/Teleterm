@@ -186,9 +186,13 @@ function updateInventory(userId, { inventory, equippedItem, inventoryRevision } 
     });
 }
 
-function inventoryAction(userId, operationId, fingerprint, change) {
-    if (operationId != null && (typeof operationId !== 'string' || !/^[\w.-]{1,80}$/.test(operationId))) {
-        return { success: false, error: 'invalid_operation_id' };
+function isValidOperationId(operationId) {
+    return typeof operationId === 'string' && /^[\w.-]{1,80}$/.test(operationId);
+}
+
+function inventoryAction(userId, operationId, fingerprint, change, { requireOperationId = false } = {}) {
+    if (requireOperationId ? !isValidOperationId(operationId) : (operationId != null && !isValidOperationId(operationId))) {
+        return { success: false, error: 'invalid_operation_id', operationId };
     }
     return profileRepo.transaction(() => {
         const profile = profileRepo.get(userId);
@@ -276,6 +280,6 @@ function vend(userId, { itemId = 'drink_green_tea', operationId } = {}) {
 }
 
 module.exports = {
-    SHOP_CATALOG, FISH_SELL_PRICES, inventorySnapshot, getReadyProfile, updateInventory,
+    SHOP_CATALOG, FISH_SELL_PRICES, isValidOperationId, inventorySnapshot, getReadyProfile, updateInventory,
     inventoryAction, addItem, removeItem, buy, sell, sellAllFish, vend
 };

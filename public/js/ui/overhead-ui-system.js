@@ -177,9 +177,11 @@ export class OverheadUiSystem {
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            padding: 4px 9px;
+            padding: 4px 10px;
             border-radius: 6px;
+            box-sizing: border-box;
             max-width: 175px;
+            overflow: hidden;
             background: rgba(20, 19, 17, 0.92);
             border: 1px solid rgba(255, 255, 255, 0.12);
             box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
@@ -219,6 +221,13 @@ export class OverheadUiSystem {
         const nameEl = document.createElement('div');
         nameEl.className = 'badge-name-row';
         nameEl.style.cssText = `
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            max-width: 155px;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
             font-size: 11px;
             font-weight: 700;
             letter-spacing: 0.02em;
@@ -348,8 +357,9 @@ export class OverheadUiSystem {
 
         // Line 2: NAME
         const isSpeaking = Boolean(entry.isSpeaking);
-        const waveSvg = `<span class="overhead-voice-indicator" style="display:${isSpeaking ? 'inline-flex' : 'none'}; vertical-align: middle; margin-right: 4px;"><svg class="voice-wave-svg" width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M3 6V10M8 3V13M13 6V10" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/></svg></span>`;
-        entry.nameEl.innerHTML = `${waveSvg}<span>${entry.name}</span>`;
+        const waveSvg = `<span class="overhead-voice-indicator" style="display:${isSpeaking ? 'inline-flex' : 'none'}; flex-shrink:0; vertical-align: middle; margin-right: 4px;"><svg class="voice-wave-svg" width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M3 6V10M8 3V13M13 6V10" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/></svg></span>`;
+        const safeName = String(entry.name ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        entry.nameEl.innerHTML = `${waveSvg}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${safeName}</span>`;
 
         // Line 3: LEVEL
         const levelPrefix = lang === 'vi' ? 'Cấp ' : 'Lv. ';

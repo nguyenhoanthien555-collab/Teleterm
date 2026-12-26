@@ -50,7 +50,7 @@ export function riceBermHeight(x, z) {
 }
 
 export const PIER = { x: 10.5, rampStart: 74.5, start: 76, length: 24, width: 3.4, headWidth: 5.9, headLength: 4, top: 0.20, benchOffsetX: -1.55 };
-export const VILLAGE_BOARD = { x: 1.2, z: -23.5 };
+export const VILLAGE_BOARD = { x: 0.7, z: -23.5 };
 export const SUMMIT = { x: 0, z: -66.8 };
 export const CEDAR_WOODS = { x: -25, z: -47 };
 export const CAMPFIRE = { x: 14, z: 18.5 };
@@ -113,7 +113,7 @@ export const MAPLE_PONDSIDE = {
     bench: { x: 38.8, z: -31.45, rotationY: -0.19, exitOffset: { x: 0, z: 0.72 } },
     sign: { x: 36.8, z: -30.57, rotationY: -0.93 },
     bowl: { x: 36.15, z: -33.05 },
-    lantern: { x: 40.35, z: -31.2 }
+    lantern: { x: 39.85, z: -30.45 }
 };
 export const MAPLE_TRAIL = [
     { x: 26, z: -22 }, { x: 29, z: -28.7 },

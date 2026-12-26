@@ -1234,7 +1234,7 @@ export class LandmarksSystem {
         const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
         const tatamiMat = new THREE.MeshStandardMaterial({ color: 0xa3b18a, roughness: 0.85 }); // Woven straw reed
         const borderMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 }); // Black fabric edge
-        const bambooMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.65 });
+        const bambooMat = new THREE.MeshStandardMaterial({ color: 0x6b7f4a, roughness: 0.86, metalness: 0.02 });
         const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.94 });
         const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, transparent: true, opacity: 0.8 });
 
@@ -1432,10 +1432,11 @@ export class LandmarksSystem {
 
         // Hanging Japanese Paper Lantern (Chochin) with warm interior illumination
         const lanternGroup = new THREE.Group();
-        lanternGroup.position.set(0, 2.18, -1.32);
+        lanternGroup.position.set(0, 2.43, -1.32);
+        lanternGroup.scale.setScalar(0.72);
 
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.25, 6), borderMat);
-        cord.position.y = 0.30;
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 6), borderMat);
+        cord.position.y = 0.21;
         lanternGroup.add(cord);
 
         const lanternMat = new THREE.MeshStandardMaterial({

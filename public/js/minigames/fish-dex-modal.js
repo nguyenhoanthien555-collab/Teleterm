@@ -180,12 +180,17 @@ export class FishDexModal {
             }
             .fish-dex-tabs {
                 display: flex;
+                flex-shrink: 0;
                 gap: 8px;
                 padding: 12px 24px;
                 background: rgba(0, 0, 0, 0.25);
                 border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
             }
             .fish-dex-tab {
+                flex-shrink: 0;
+                white-space: nowrap;
                 background: transparent;
                 border: 1px solid transparent;
                 border-radius: 6px;

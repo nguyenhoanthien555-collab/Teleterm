@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HUB_DECK, HUB_PERGOLA } from './hub-layout.js';
+import { HUB_DECK, HUB_PERGOLA, HUB_BAR } from './hub-layout.js';
 import { TEA_PAVILION, riverCenterZ } from './landmark-layout.js';
 
 const riverRoofZ = riverCenterZ(-25) + 7.9;
@@ -8,11 +8,13 @@ const cloudTint = new THREE.Color(0x8096aa);
 const stormTop = new THREE.Color(0x536979);
 const nightCloud = new THREE.Color(0x23304a);
 
-// Exclude entire columns so sloping drops cannot bleed through eaves.
+// Exclude entire columns so sloping drops cannot bleed through eaves, pergola, or brew bar overhang.
 export function underRoof(x, z) {
     return (Math.abs(x - TEA_PAVILION.x) < teaHalfSpan && Math.abs(z - TEA_PAVILION.z) < teaHalfSpan)
-        || (x > HUB_DECK.x + HUB_PERGOLA.left - .47 && x < HUB_DECK.x + HUB_PERGOLA.right + .47
-            && z > HUB_DECK.z + HUB_PERGOLA.back - .63 && z < HUB_DECK.z + HUB_PERGOLA.front + .63)
+        || (x > HUB_DECK.x + HUB_PERGOLA.left - .65 && x < HUB_DECK.x + HUB_PERGOLA.right + .65
+            && z > HUB_DECK.z + HUB_PERGOLA.back - .75 && z < HUB_DECK.z + HUB_PERGOLA.front + .75)
+        || (x > HUB_DECK.x + HUB_BAR.x - 1.85 && x < HUB_DECK.x + HUB_BAR.x + 2.35
+            && z > HUB_DECK.z + HUB_BAR.z - HUB_BAR.length / 2 - .45 && z < HUB_DECK.z + HUB_BAR.z + HUB_BAR.length / 2 + .45)
         || (Math.abs(x + 25) < 2.5 && Math.abs(z - riverRoofZ) < 1.82);
 }
 
@@ -113,9 +115,9 @@ export class WeatherSystem {
         const tex = new THREE.CanvasTexture(canvas);
         const mat = new THREE.PointsMaterial({
             map: tex,
-            size: 0.55,
+            size: 0.24,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.62,
             blending: THREE.AdditiveBlending,
             depthWrite: false
         });
@@ -159,7 +161,7 @@ export class WeatherSystem {
             const y = data[i + 1] = wrap(data[i + 1] - delta * (13 + i % 5), floor, 12);
             const z = data[i + 2] = wrap(data[i + 2], back, 26);
             const size = .18 + .026 * (i % 7);
-            const length = underRoof(x, z) || underRoof(x-.09*size, z) ? 0 : size;
+            const length = underRoof(x, z) || underRoof(x - .09 * size, z) || underRoof(x + .09 * size, z) ? 0 : size;
             data[i + 3] = x - .09 * length;
             data[i + 4] = y + length;
             data[i + 5] = z;

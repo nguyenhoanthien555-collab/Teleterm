@@ -9,6 +9,7 @@ export class TerrainStreamManager {
         this.nearRadius = options.nearRadius || 35.0; // Full simulation tier (~35m)
         this.midRadius = options.midRadius || 90.0;   // Throttled / simplified tier (~90m)
         this.farRadius = options.farRadius || 250.0;  // Distant horizon tier (~250m)
+        this.hysteresis = options.hysteresis ?? 4.0;  // ±4m deadband prevents tier thrashing
 
         this.entities = new Map(); // id -> { object, onLodChange, currentTier }
     }
@@ -36,15 +37,21 @@ export class TerrainStreamManager {
             const dz = pos.z - playerZ;
             const dist = Math.hypot(dx, dz);
 
-            let newTier = 'far';
-            if (dist <= this.nearRadius) {
-                newTier = 'near';
-            } else if (dist <= this.midRadius) {
-                newTier = 'mid';
+            const h = this.hysteresis;
+            const prevTier = entry.currentTier;
+            let newTier = prevTier;
+            if (prevTier === 'near') {
+                if (dist > this.midRadius + h) newTier = 'far';
+                else if (dist > this.nearRadius + h) newTier = 'mid';
+            } else if (prevTier === 'mid') {
+                if (dist < this.nearRadius - h) newTier = 'near';
+                else if (dist > this.midRadius + h) newTier = 'far';
+            } else {
+                if (dist < this.nearRadius - h) newTier = 'near';
+                else if (dist < this.midRadius - h) newTier = 'mid';
             }
 
-            if (newTier !== entry.currentTier) {
-                const prevTier = entry.currentTier;
+            if (newTier !== prevTier) {
                 entry.currentTier = newTier;
                 if (entry.onTierChange) {
                     entry.onTierChange(newTier, prevTier, dist);

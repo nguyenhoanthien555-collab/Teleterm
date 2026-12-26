@@ -146,16 +146,21 @@ function joinViewer(t, id, position, deltaSnapshots = true) {
 
 test('validates world seats and suggests one free side before the next snapshot', async t => {
     const { InteractionManager } = await import('../public/js/interaction/interaction-manager.js');
+    const { getSeatAnchor } = require('../src/server/realtime/world-anchors');
     const alice = joinViewer(t, 'seat_a', { x: 10, y: 0.2, z: 98 });
     const bob = joinViewer(t, 'seat_b', { x: 11, y: 0.2, z: 98 });
-    const third = joinViewer(t, 'seat_c');
+    const third = joinViewer(t, 'seat_c', { x: 9, y: 0.2, z: 98 });
     const seats = [...new InteractionManager().anchors.values()].filter(a => a.type === 'seat');
     for (let i = 1; i <= 3; i++) seats.push({ id: 'campfire_bench_' + i, capacity: 2 });
     for (const seat of seats) {
         const capacity = seat.capacity || 1;
+        const anchor = getSeatAnchor(seat.id);
+        assert.ok(anchor, 'missing anchor ' + seat.id);
+        roomManager.getPlayer('seat_a').position = { x: anchor.x, y: anchor.y, z: anchor.z };
         assert.ok(roomManager.claimSeatAnchor(seat.id, 'seat_a', capacity - 1).success, seat.id);
         assert.equal(roomManager.claimSeatAnchor(seat.id, 'seat_a', capacity).reason, 'INVALID_SLOT', seat.id);
     }
+    roomManager.getPlayer('seat_a').position = { x: 10, y: 0.2, z: 98 };
     const claim = { seatAnchorId: 'beach_pier_bench', seatSlot: 0, seatRevision: 7, anim: 'SitIdle' };
     alice.send('move', claim);
     bob.send('move', { ...claim, position: { x: 10 } });
@@ -305,7 +310,10 @@ test('Kumorin validates gates, separates overlapping coordinates and restores Va
     const enter = { worldId: 'kumorin', position: { x: -31.5, z: -24 } };
     a.send('world_change', enter);
     assert.equal(a.take('world_changed')[0].reason, 'GATE_TOO_FAR');
-    a.send('move', { position: enter.position, seatAnchorId: 'hub_desk_chair_1' });
+    a.send('move', { position: { x: 17.75, y: 1.19, z: -13.45 } });
+    a.send('move', { seatAnchorId: 'hub_desk_chair_1' });
+    assert.equal(roomManager.seatLocks.size, 1);
+    a.send('move', { position: enter.position });
     a.send('pet_sync', { species: 'shiba' });
     gateway.broadcastWorldSnapshots();
     assert.equal(b.take('world_snapshot')[0].players[0].id, 'portal_a');
@@ -431,6 +439,7 @@ test('keeps two players synchronized and restores durable gameplay after reconne
     await bob.packet('fish_catch_update', message => message.fishId === caught.item.id);
 
     const recipe = { operationId: 'alice-cook', slotIndex: caught.item.slotIndex };
+    newAlice.send('move', { position: { x: 14, y: 0.55, z: 19.5 } });
     newAlice.send('cook_start', recipe);
     assert.equal((await newAlice.packet('cook_start_ack')).slotIndex, recipe.slotIndex);
     await delay(4100);

@@ -336,16 +336,41 @@ export class ZenFishingSystem {
         const fish = FISH_SPECIES.find(species => species.id === packet.fishId);
         if (!fish) return;
         this.recordCatch(fish, packet.weight, true);
-        this.celebrateCatch(fish, packet.weight.toFixed(1), packet.activeReel);
+        this.celebrateCatch(fish, Number(packet.weight).toFixed(1), packet.activeReel);
+    }
+
+    /**
+     * Sync an authoritative server catch into the local Fish Dex catchLog
+     * without duplicating coins, XP, or inventory items.
+     */
+    recordServerCatch(result) {
+        if (!result || result.success === false) return false;
+        const opId = result.operationId;
+        if (!this._recordedServerCatchOps) this._recordedServerCatchOps = new Set();
+        if (opId && this._recordedServerCatchOps.has(opId)) return false;
+        const fishId = result.fishId || result.fish?.id;
+        const fish = FISH_SPECIES.find(species => species.id === fishId) || result.fish;
+        if (!fish || !fish.id) return false;
+        const weight = Number(result.weight);
+        if (opId) {
+            this._recordedServerCatchOps.add(opId);
+            if (this._recordedServerCatchOps.size > 128) {
+                const oldest = this._recordedServerCatchOps.values().next().value;
+                this._recordedServerCatchOps.delete(oldest);
+            }
+        }
+        this.recordCatch(fish, Number.isFinite(weight) ? weight : (fish.minWeight || 1), true);
+        return true;
     }
 
     recordCatch(fish, weight, authoritative = false) {
+        const w = Number(weight) || 0;
         if (!this.catchLog[fish.id]) {
             this.catchLog[fish.id] = { count: 0, maxWeight: 0 };
         }
         this.catchLog[fish.id].count += 1;
-        if (weight > this.catchLog[fish.id].maxWeight) {
-            this.catchLog[fish.id].maxWeight = weight;
+        if (w > Number(this.catchLog[fish.id].maxWeight || 0)) {
+            this.catchLog[fish.id].maxWeight = w;
         }
         this.saveCatchLog();
 

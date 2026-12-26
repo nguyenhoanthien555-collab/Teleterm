@@ -176,6 +176,10 @@ export class KumorinPortal {
         document.body.classList.toggle('in-kumorin',entering);
         if (entering) {
             this.oldCamera = { pitch:w.targetCameraRotation.pitch, distance:w.targetCameraDistance };
+            if (w.rodTipObject) {
+                if (typeof window.playerInventory?.unequip === 'function') window.playerInventory.unequip();
+                else w.unequipHandheldItem?.();
+            }
             this.forest.update(0,position);
         }
         w.cameraRotation.yaw = w.targetCameraRotation.yaw = 0;

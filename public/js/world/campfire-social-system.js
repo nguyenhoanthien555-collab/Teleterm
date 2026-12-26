@@ -351,11 +351,26 @@ export class CampfireSocialSystem {
         posAttr.setUsage(THREE.DynamicDrawUsage);
         geo.setAttribute('position', posAttr);
 
+        const sparkCanvas = document.createElement('canvas');
+        sparkCanvas.width = 64;
+        sparkCanvas.height = 64;
+        const sCtx = sparkCanvas.getContext('2d');
+        const grad = sCtx.createRadialGradient(32, 32, 1, 32, 32, 30);
+        grad.addColorStop(0.0, 'rgba(255, 248, 220, 1.0)');
+        grad.addColorStop(0.28, 'rgba(253, 186, 116, 0.92)');
+        grad.addColorStop(0.65, 'rgba(249, 115, 22, 0.36)');
+        grad.addColorStop(1.0, 'rgba(249, 115, 22, 0.0)');
+        sCtx.fillStyle = grad;
+        sCtx.fillRect(0, 0, 64, 64);
+        const sparkTex = new THREE.CanvasTexture(sparkCanvas);
+
         const pMat = new THREE.PointsMaterial({
-            color: 0xfdba74, // Luminous ember spark
-            size: 0.075,
+            map: sparkTex,
+            color: 0xfdba74, // Luminous warm ember spark
+            size: 0.14,
             transparent: true,
-            opacity: 0.88,
+            opacity: 0.90,
+            alphaTest: 0.02,
             blending: THREE.AdditiveBlending,
             depthWrite: false
         });

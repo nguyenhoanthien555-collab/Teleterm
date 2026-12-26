@@ -5,18 +5,33 @@
 const express = require('express');
 const questService = require('./quest-service');
 const roomManager = require('../realtime/room-manager');
+const { clockSnapshot } = require('../realtime/world-clock');
+const { getDayPhase } = require('../realtime/world-anchors');
 const logger = require('../logger');
 
 const router = express.Router();
+
+function getServerPhase() {
+    try {
+        const realtimeGateway = require('../realtime/gateway');
+        if (!realtimeGateway?.serverGameTime) return undefined;
+        return getDayPhase(clockSnapshot(realtimeGateway.serverGameTime).gameTime);
+    } catch {
+        return undefined;
+    }
+}
 
 function handleAction(action) {
     return (req, res) => {
         const userId = req.authSession?.userId;
         if (!userId) return res.status(401).json({ success: false, error: 'sign_in_required' });
+        const player = roomManager.getPlayer(userId);
         const options = {
             canUseHostTools: req.authSession?.isOwner === true,
-            position: roomManager.getPlayer(userId)?.position,
-            phase: req.body?.phase || req.query.phase
+            position: player?.position,
+            worldId: player?.worldId,
+            phase: getServerPhase(),
+            enforceProximity: true
         };
 
         try {

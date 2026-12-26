@@ -275,7 +275,8 @@ export class UniversalSettingsModal {
         const action = btn.dataset.action;
         this.listeningKeybindAction = action;
         btn.classList.add('capturing');
-        btn.textContent = 'PRESS KEY...';
+        const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
+        btn.textContent = vi ? 'NHẤN PHÍM...' : 'PRESS KEY...';
     }
 
     bindGameUIEvents() {

@@ -372,9 +372,11 @@ export class DesktopLauncher {
     async runBootPipeline() {
         this.stateMachine.transition(LauncherState.BOOTING, { progress: 20, message: 'Booting...' });
 
-        // Step 1: Check existing authenticated session
+        // Step 1: Check existing authenticated session (skip on pure web ?login=1 Guest flow to avoid 401 console noise)
         this.stateMachine.transition(LauncherState.CHECKING_SESSION, { progress: 40, message: 'Checking session...' });
-        const sessionValid = await this.verifyAndLoadSession();
+        const isDesktop = Boolean(this.platform?.isDesktop?.());
+        const loginRequested = new URLSearchParams(window.location.search).get('login') === '1';
+        const sessionValid = (!isDesktop && loginRequested) ? false : await this.verifyAndLoadSession();
 
         // If no valid session, load stored guest profile or show ready state
         if (!sessionValid) {
@@ -392,10 +394,11 @@ export class DesktopLauncher {
     }
 
     async initDefaultAccount() {
+        const vi = window.TeleTermI18n?.getLanguage?.() === 'vi';
         const profile = {
-            displayName: 'Đăng nhập để chơi',
+            displayName: vi ? 'Đăng nhập để chơi' : 'Sign in to play',
             level: 1,
-            title: 'Novice'
+            title: vi ? 'Khách' : 'Guest'
         };
         this.currentUser = profile;
         this.updateProfileUI(profile);

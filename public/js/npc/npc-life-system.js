@@ -1,7 +1,42 @@
 import * as THREE from 'three';
 import { npcNavSystem } from './npc-navigation-system.js';
 import { CHERRY_GROVE_BENCH, HUB_KIOSK, hubPosition } from '../world/hub-layout.js';
-import { MAPLE_PONDSIDE } from '../world/landmark-layout.js';
+import { GALLERY, MAPLE_PONDSIDE } from '../world/landmark-layout.js';
+
+const GALLERY_COS = Math.cos(GALLERY.yaw);
+const GALLERY_SIN = Math.sin(GALLERY.yaw);
+const GALLERY_PAD_W = GALLERY.width / 2 + 1.15;
+const GALLERY_PAD_D = GALLERY.depth / 2 + 0.90;
+
+function segmentCrossesGallery(a, b) {
+    const samples = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.45));
+    for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const dx = a.x + (b.x - a.x) * t - GALLERY.x;
+        const dz = a.z + (b.z - a.z) * t - GALLERY.z;
+        const localX = dx * GALLERY_COS - dz * GALLERY_SIN;
+        const localZ = dx * GALLERY_SIN + dz * GALLERY_COS;
+        if (Math.abs(localX) < GALLERY_PAD_W && Math.abs(localZ) < GALLERY_PAD_D) return true;
+    }
+    return false;
+}
+
+function avoidGalleryWaypoints(start, waypoints) {
+    const out = [];
+    let prev = start;
+    const west = { x: GALLERY.x - GALLERY_COS * GALLERY_PAD_W, z: GALLERY.z + GALLERY_SIN * GALLERY_PAD_W };
+    const east = { x: GALLERY.x + GALLERY_COS * GALLERY_PAD_W, z: GALLERY.z - GALLERY_SIN * GALLERY_PAD_W };
+    for (const wp of waypoints) {
+        if (segmentCrossesGallery(prev, wp)) {
+            const westLen = Math.hypot(west.x - prev.x, west.z - prev.z) + Math.hypot(wp.x - west.x, wp.z - west.z);
+            const eastLen = Math.hypot(east.x - prev.x, east.z - prev.z) + Math.hypot(wp.x - east.x, wp.z - east.z);
+            out.push(westLen <= eastLen ? west : east);
+        }
+        out.push(wp);
+        prev = wp;
+    }
+    return out;
+}
 
 const monitor = hubPosition(HUB_KIOSK.x,HUB_KIOSK.z);
 const reviewSpots = [1.05,-1.05].map(offset =>
@@ -459,12 +494,13 @@ export class NpcLifeAgent {
             }
             const nav = window.npcNavSystem || npcNavSystem;
             if (nav) {
-                this.pathWaypoints = nav.planPath(
+                const rawWaypoints = nav.planPath(
                     { x: curX, z: curZ },
                     { x: targetX, z: targetZ }
                 );
+                this.pathWaypoints = avoidGalleryWaypoints({ x: curX, z: curZ }, rawWaypoints);
             } else {
-                this.pathWaypoints = [{ x: targetX, z: targetZ }];
+                this.pathWaypoints = avoidGalleryWaypoints({ x: curX, z: curZ }, [{ x: targetX, z: targetZ }]);
             }
             this.currentWaypointIdx = 0;
             const firstWp = this.pathWaypoints[0];

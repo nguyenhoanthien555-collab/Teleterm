@@ -118,7 +118,9 @@ const ICON_PATHS = {
     'bath': '<path d="M9 6 6.5 3.5a1.5 1.5 0 0 0-1-1C4.7 2.5 4 3.2 4 4v3h5"></path><path d="M2 12h20"></path><path d="M7 19v2"></path><path d="M17 19v2"></path><path d="M20 12v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5"></path>',
     'fish': '<path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.46-3.44 6-7 6s-7.56-2.54-8.5-6Z"></path><path d="M18 12v.5"></path><path d="M16 17.93a7 7 0 0 1-4.9-2.93"></path><path d="M2 7l4 5-4 5"></path>',
     'flower': '<path d="M12 7.5a4.5 4.5 0 1 1 4.5 4.5M12 7.5A4.5 4.5 0 1 0 7.5 12M12 7.5V12m0 0a4.5 4.5 0 1 0 4.5 4.5M12 12a4.5 4.5 0 1 1-4.5 4.5m4.5-4.5h4.5m-4.5 0H7.5"></path><circle cx="12" cy="12" r="2"></circle>',
-    'timer': '<circle cx="12" cy="14" r="8"></circle><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="10" x2="12" y2="14"></line><line x1="12" y1="14" x2="15" y2="17"></line>'
+    'timer': '<circle cx="12" cy="14" r="8"></circle><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="10" x2="12" y2="14"></line><line x1="12" y1="14" x2="15" y2="17"></line>',
+    'bike': '<circle cx="18.5" cy="17.5" r="3.5"></circle><circle cx="5.5" cy="17.5" r="3.5"></circle><circle cx="15" cy="5" r="1"></circle><path d="M12 17.5V14l-3-3 4-3 2 3h2"></path>',
+    'log-out': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line>'
 };
 
 export class TeleTermIcons {

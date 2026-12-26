@@ -311,8 +311,9 @@ export class RadialEmoteWheel {
             this.centerY = window.innerHeight / 2;
         }
 
+        const isVi = window.TeleTermI18n?.getLanguage?.() === 'vi';
         if (this.centerIconEl) this.centerIconEl.textContent = '✨';
-        if (this.centerLabelEl) this.centerLabelEl.textContent = 'EMOTE';
+        if (this.centerLabelEl) this.centerLabelEl.textContent = isVi ? 'CỬ CHỈ' : 'EMOTE';
     }
 
     close() {
@@ -334,8 +335,9 @@ export class RadialEmoteWheel {
         if (dist < 35) {
             this.activeSliceIdx = -1;
             this.clearSliceHighlights();
+            const isVi = window.TeleTermI18n?.getLanguage?.() === 'vi';
             if (this.centerIconEl) this.centerIconEl.textContent = '✨';
-            if (this.centerLabelEl) this.centerLabelEl.textContent = 'CANCEL';
+            if (this.centerLabelEl) this.centerLabelEl.textContent = isVi ? 'HỦY' : 'CANCEL';
             return;
         }
 

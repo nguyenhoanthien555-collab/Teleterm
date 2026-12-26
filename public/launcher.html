@@ -27,7 +27,7 @@
                 TeleTerm Workstation
             </span>
         </div>
-        <div class="titlebar-actions">
+        <div class="titlebar-actions" id="desktop-titlebar-actions">
             <button id="btn-tb-minimize" class="tb-btn" title="Minimize Window"><span class="tt-icon tt-icon-14" data-icon="minus"></span></button>
             <button id="btn-tb-close" class="tb-btn tb-btn-close" title="Exit Launcher"><span class="tt-icon tt-icon-14" data-icon="x"></span></button>
         </div>
@@ -259,7 +259,26 @@
             applyLanguage(l) {
                 document.querySelectorAll('[data-i18n]').forEach(el => {
                     const k = el.getAttribute('data-i18n');
-                    if (k) el.textContent = this.t(k);
+                    if (!k) return;
+                    const translated = this.t(k);
+                    const icon = el.querySelector('.tt-icon');
+                    if (icon) {
+                        const labelSpan = el.querySelector('.tt-btn-label, .tt-nav-label, .tt-label');
+                        if (labelSpan) {
+                            labelSpan.textContent = translated;
+                        } else {
+                            const iconClone = icon.cloneNode(true);
+                            el.innerHTML = '';
+                            el.appendChild(iconClone);
+                            const span = document.createElement('span');
+                            span.className = 'tt-label';
+                            span.textContent = translated;
+                            el.appendChild(document.createTextNode(' '));
+                            el.appendChild(span);
+                        }
+                    } else {
+                        el.textContent = translated;
+                    }
                 });
             }
         }

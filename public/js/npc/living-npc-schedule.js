@@ -26,6 +26,7 @@ export class LivingNpcScheduleManager {
         // Active umbrella meshes per NPC: npcId -> THREE.Group
         this.umbrellas = new Map();
         this.umbrellaGrip = new THREE.Vector3();
+        this.handWorldQuat = new THREE.Quaternion();
 
         // Stagger delays to eliminate CPU frame spikes
         this.npcStaggers = new Map(); // npcId -> remainingDelaySec
@@ -96,8 +97,8 @@ export class LivingNpcScheduleManager {
         const hand = retargeter?.mappedBones?.RightHand;
         if (!hand) return;
         const wet = weatherType === 'neon_rain' || weatherType === 'rain' || weatherType === 'drizzle';
-        const holding = wet && !underRoof(group.position.x,group.position.z) &&
-            !/Typing|Coffee|Reading|Dance|Meditate/.test(retargeter.currentAnim);
+        const holding = wet && !underRoof(group.position.x, group.position.z) &&
+            !/Typing|Dance|Meditate/.test(retargeter.currentAnim);
         retargeter.holdingUmbrella = holding;
         let umbrella = this.umbrellas.get(id);
         if (holding && !umbrella) {
@@ -107,7 +108,13 @@ export class LivingNpcScheduleManager {
         }
         if (!umbrella) return;
         umbrella.visible = holding;
-        if (holding) umbrella.position.copy(group.worldToLocal(hand.getWorldPosition(this.umbrellaGrip)));
+        if (holding) {
+            if (umbrella.parent !== group) group.add(umbrella);
+            // Sync bone transforms from the current animation frame so the shaft tracks the wrist with zero lag.
+            group.updateMatrixWorld(true);
+            umbrella.position.copy(group.worldToLocal(hand.getWorldPosition(this.umbrellaGrip)));
+            umbrella.rotation.set(0, 0, 0);
+        }
     }
 
     _createCyberUmbrella() {
@@ -127,12 +134,17 @@ export class LivingNpcScheduleManager {
         canopy.position.y = 0.89;
         group.add(canopy);
 
-        // Shaft & Handle
+        // Shaft & Handle (grip collar sits at y=0 so the shaft centers cleanly in the wrist bone)
         const shaftGeom = new THREE.CylinderGeometry(0.012, 0.012, 0.98, 8);
         const shaftMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8 });
         const shaft = new THREE.Mesh(shaftGeom, shaftMat);
         shaft.position.y = 0.40;
         group.add(shaft);
+        const gripGeom = new THREE.CylinderGeometry(0.02, 0.02, 0.14, 8);
+        const gripMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.85 });
+        const grip = new THREE.Mesh(gripGeom, gripMat);
+        grip.position.y = 0.0;
+        group.add(grip);
 
         return group;
     }

@@ -24,7 +24,7 @@ import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { WorldComposition } from './world/world-composition.js?v=46';
 import { CrowdRenderer } from './animation/crowd-renderer.js';
-import { HUB_DECK, HUB_PERGOLA, HUB_ENTRANCE_POSTS, crossesHubRoof, hubEntranceClearance, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
+import { HUB_DECK, HUB_BAR, HUB_PERGOLA, HUB_ENTRANCE_POSTS, crossesHubRoof, hubEntranceClearance, hubPosition, isOnHubDeck, isOnHubStairs } from './world/hub-layout.js';
 import { WorldCollisionSystem } from './world/world-collision-system.js?v=39';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, VILLAGE_BOARD } from './world/landmark-layout.js';
 import { OverheadUiSystem } from './ui/overhead-ui-system.js?v=36';
@@ -98,7 +98,7 @@ const anchorPrompts = {
     coding_desk: ['terminal', 'prompt_coding_desk', 'Sit at Coding Desk', 1.0],
     vending_machine: ['coffee', 'prompt_buy_drink', 'Buy Drink', 1.2],
     terminal_kiosk: ['terminal', 'prompt_terminal', 'Terminal', 1.35],
-    bicycle: ['bell', 'prompt_ride', 'Ride bicycle', 0.95],
+    bicycle: ['bike', 'prompt_ride', 'Ride bicycle', 0.95],
     trail_sign: ['compass', 'trail_map', 'Valley guide', 1.5],
     notice_board: ['file-text', 'prompt_notice_board', 'Read Notice Board', 1.25],
     telescope: ['compass', 'anchor_alpine_telescope', 'Look through telescope', 1.25],
@@ -2374,12 +2374,23 @@ export class OpenWorld3D {
         if (!anchor) return;
         if (!this.interactionManager.claimAnchor(anchor.id, 'player', this.player.position)) {
             if (this.onToast) {
-                const t = window.TeleTermI18n ? window.TeleTermI18n.t.bind(window.TeleTermI18n) : null;
-                this.onToast(t ? t('toast_seat_occupied') : 'This seat is currently occupied!', 'warning');
+                const i18n = window.TeleTermI18n;
+                const isVi = i18n?.getLanguage?.() === 'vi';
+                const occupantId = this.interactionManager.getOccupants?.(anchor.id)?.[0];
+                const occName = occupantId
+                    ? (this.npcs.find(n => n.userData?.id === occupantId)?.userData?.name ??
+                        window.multiplayerClient?.remotePlayers?.get(occupantId)?.username)
+                    : null;
+                const msg = occName
+                    ? (isVi ? `Ghế đang có ${occName} ngồi` : `Occupied by ${occName}`)
+                    : (i18n ? i18n.t('toast_seat_occupied') : 'This seat is currently occupied!');
+                this.onToast(msg, 'warning');
             }
             return;
         }
         this.cancelPlayerAction();
+        // Flush standing position before locking the seat so server proximity matches immediately.
+        window.multiplayerClient?.sendMovementTick?.();
         this.isSitting = true;
         this.currentSeatAnchor = anchor;
         this.seatRevision = (this.seatRevision || 0) + 1;
@@ -2536,6 +2547,11 @@ export class OpenWorld3D {
         if (!this.player) return;
         if (this.isSitting) this.standUp();
         this.clearPlayerInput();
+        this.playerEmote = null;
+        if (this.retargeter && Object.hasOwn(EMOTE_DURATION, this.retargeter.getAnimation())) {
+            this.retargeter.phaseLockEmoteTime = null;
+            this.retargeter.setAnimation('Idle');
+        }
         this.resetJump();
         this.retargeter?.footContact.reset();
         const exit = !this.kumorin?.active && this.collisionSystem?.buildingExit?.(x,z);
@@ -2545,6 +2561,7 @@ export class OpenWorld3D {
         this.playerContactShadow?.position.set(x, position.y + 0.02, z);
         this.zenFishing?.cancelFishing();
         this.updateCamera(0);
+        window.multiplayerClient?.sendMovementTick?.();
         return position;
     }
 
@@ -2605,7 +2622,8 @@ export class OpenWorld3D {
 
     canCancelPlayerAction() {
         const pose = this.retargeter?.getAnimation();
-        return this.isSitting || this.isDrinkingHolding || !!this.retargeter?.drinkAnimState ||
+        return this.isSitting || this.isCycling || !!this.keys.autoRun ||
+            this.isDrinkingHolding || !!this.retargeter?.drinkAnimState ||
             !!(this.zenFishing && this.zenFishing.state !== 'IDLE') ||
             !!this.worldComposition?.bambooOnsen?.isPlayerSoaking ||
             (pose != null && Object.hasOwn(EMOTE_DURATION, pose));
@@ -2614,9 +2632,12 @@ export class OpenWorld3D {
     cancelPlayerAction() {
         if (!this.canCancelPlayerAction()) return false;
 
-        if (this.isSitting) this.standUp();
+        const wasDrinking = this.isDrinkingHolding || !!this.retargeter?.drinkAnimState;
+        if (this.keys.autoRun) this.setAutoRun(false);
+        if (this.isCycling) this.setCycling(false);
         if (this.isDrinkingHolding) this.stopDrinkingHold();
         if (this.retargeter?.drinkAnimState) this.retargeter.drinkAnimState = null;
+        if (this.isSitting && !wasDrinking) this.standUp();
         if (this.zenFishing?.state && this.zenFishing.state !== 'IDLE') this.zenFishing.cancelFishing();
         const onsen = this.worldComposition?.bambooOnsen;
         if (onsen?.isPlayerSoaking) onsen.toggleSoaking(this.player.position);
@@ -2634,7 +2655,7 @@ export class OpenWorld3D {
         if (emote && this.retargeter?.getAnimation() !== emote.animation) this.playerEmote = null;
         else if (emote && (emote.remaining -= delta) <= 0) this.cancelPlayerAction();
 
-        const show = !blocked && (!this.isSitting || this.isDrinkingHolding) && this.canCancelPlayerAction();
+        const show = !blocked && this.canCancelPlayerAction();
         if (show !== this.showCancelAction) {
             this.showCancelAction = show;
             this.cancelActionButton?.classList.toggle('hidden', !show);
@@ -3725,7 +3746,7 @@ export class OpenWorld3D {
 
         if (!blocked && playerPos && !this.isDrinkingHolding && (!this.zenFishing || this.zenFishing.state === 'IDLE')) {
             if (this.isCycling) {
-                addInteractionCandidate('cycle_exit', null, 0, playerPos, playerPos.y + 1.25, 'bell', i18n?.t('prompt_dismount') ?? 'Dismount');
+                addInteractionCandidate('cycle_exit', null, 0, playerPos, playerPos.y + 1.25, 'log-out', i18n?.t('prompt_dismount') ?? 'Dismount');
             } else if (this.isSitting) {
                 addInteractionCandidate('seat_exit', null, 0, playerPos, playerPos.y + 1.25, 'chair', i18n?.t('prompt_stand') ?? 'Stand Up');
             } else if (this.isGrounded && this.kumorin?.actionAt(playerPos)) {
@@ -3768,8 +3789,10 @@ export class OpenWorld3D {
                 // The radio sits on a stump above the logs. Prefer it within arm's
                 // reach, without penalising its height against ground-level seats.
                 const radio = candidate.data?.category === 'party_boombox' && dx*dx + dz*dz <= .9*.9;
+                const occupiedPenalty = candidate.type === 'anchor' && candidate.data?.type === 'seat' &&
+                    this.interactionManager?.isOccupied(candidate.data.id) ? 0.35 : 0;
                 const score = radio ? Math.hypot(dx, dz) - .35 :
-                    station ? candidate.dist - 1 : candidate.dist + 0.6 * (1 - ahead) - sticky;
+                    station ? candidate.dist - 1 : candidate.dist + 0.6 * (1 - ahead) + occupiedPenalty - sticky;
                 if (score < bestScore) {
                     bestScore = score;
                     target = candidate;
@@ -3789,9 +3812,10 @@ export class OpenWorld3D {
         for (const anchor of manager.anchors.values()) {
             const prompt = anchorPrompts[anchor.category] ?? anchorPrompts[anchor.type];
             const isSeat = anchor.type === 'seat';
-            if ((!prompt && typeof anchor.action !== 'function') || (isSeat && manager.isOccupied(anchor.id))) continue;
+            if (!prompt && typeof anchor.action !== 'function') continue;
 
             const capacity = anchor.capacity || (anchor.category === 'bench' ? 2 : 1);
+            const occupiedSingle = isSeat && capacity === 1 && manager.isOccupied(anchor.id);
             const position = isSeat && capacity > 1
                 ? (manager.getSeatSlotPosition(anchor.id, 'player', playerPos) ?? anchor.position)
                 : anchor.position;
@@ -3808,7 +3832,17 @@ export class OpenWorld3D {
             const icon = prompt?.[0] ?? 'circle';
             const height = y + (prompt?.[3] ?? 0.95);
             let label = prompt ? (i18n?.t(prompt[1]) ?? prompt[2]) : (anchor.label || 'Interact');
-            if (isSeat && capacity > 1) {
+            if (occupiedSingle) {
+                const isVi = i18n?.getLanguage?.() === 'vi';
+                const occupantId = manager.getOccupants(anchor.id)?.[0];
+                const occName = occupantId
+                    ? (this.npcs.find(npc => npc.userData.id === occupantId)?.userData.name ??
+                        window.multiplayerClient?.remotePlayers?.get(occupantId)?.username)
+                    : null;
+                label = occName
+                    ? (isVi ? `Đang có ${occName} ngồi` : `Occupied by ${occName}`)
+                    : (isVi ? 'Ghế đã có người ngồi' : 'Seat occupied');
+            } else if (isSeat && capacity > 1) {
                 const occupantId = manager.getOccupants(anchor.id)?.[0];
                 if (occupantId) {
                     const name = this.npcs.find(npc => npc.userData.id === occupantId)?.userData.name ??
@@ -3824,6 +3858,7 @@ export class OpenWorld3D {
 
     collectNearbyNpcs(playerPos, i18n) {
         const time = (performance.now() - this.worldStartTime) / 1000;
+        const barFront = hubPosition(HUB_BAR.stoolX, HUB_BAR.z);
         for (const npc of this.npcs) {
             if (isOnHubDeck(npc.position.x, npc.position.z) && !isOnHubDeck(playerPos.x, playerPos.z) &&
                 !isOnHubStairs(playerPos.x, playerPos.z)) {
@@ -3838,6 +3873,20 @@ export class OpenWorld3D {
             if (ring) {
                 ring.visible = distanceSq < 12.96;
                 if (ring.visible) ring.material.opacity = 0.42 + Math.sin(time * 3) * 0.11;
+            }
+            // Allow guest-facing Slow Bar ordering directly in front of the counter without walking behind it.
+            if (npc.userData?.id === 'kaito' && isOnHubDeck(playerPos.x, playerPos.z)) {
+                const bx = playerPos.x - barFront.x;
+                const bz = playerPos.z - barFront.z;
+                const bDist = Math.hypot(bx, bz);
+                if (playerPos.x <= HUB_DECK.x + HUB_BAR.x - 0.3 && bDist <= 2.35 && Math.abs(bz) <= HUB_BAR.length / 2 + 0.25) {
+                    const isVi = i18n?.getLanguage?.() === 'vi';
+                    // Keep score gently behind adjacent cafe stools so sitting on stools 1-4 stays easy.
+                    addInteractionCandidate('npc', npc, bDist + 0.45,
+                        hubPosition(HUB_BAR.x - 0.55, HUB_BAR.z), HUB_DECK.surfaceY + 1.35,
+                        'coffee', isVi ? 'Đặt đồ tại Slow Bar (Kaito)' : 'Order at Slow Bar (Kaito)');
+                    continue;
+                }
             }
             if (distanceSq > 12.25) continue;
             const name = npc.userData?.name || 'NPC';

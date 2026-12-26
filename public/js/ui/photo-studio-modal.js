@@ -13,11 +13,19 @@ import { persistenceManager } from '../core/persistence-manager.js';
  */
 
 export const STUDIO_FILTERS = [
-    { id: 'original', name: 'Original', filterStr: 'none' },
-    { id: 'shinkai', name: 'Shinkai Vibrant', filterStr: 'saturate(1.4) contrast(1.1) brightness(1.05)' },
-    { id: 'cyberpunk', name: 'Cyber Neon', filterStr: 'saturate(1.5) hue-rotate(12deg) contrast(1.25)' },
-    { id: 'zen_film', name: 'Zen Vintage', filterStr: 'sepia(0.25) contrast(1.1) brightness(0.98)' },
-    { id: 'anime_bloom', name: 'Soft Bloom', filterStr: 'brightness(1.08) contrast(1.08) saturate(1.2)' }
+    { id: 'original', name: 'Original', nameVi: 'Gốc', filterStr: 'none' },
+    { id: 'shinkai', name: 'Sunlit Clear', nameVi: 'Nắng trong', filterStr: 'saturate(1.32) contrast(1.08) brightness(1.04)' },
+    { id: 'cyberpunk', name: 'Evening Glow', nameVi: 'Hoàng hôn ấm', filterStr: 'saturate(1.25) hue-rotate(-8deg) contrast(1.12) brightness(1.02)' },
+    { id: 'zen_film', name: 'Zen Film', nameVi: 'Phim trầm', filterStr: 'sepia(0.24) contrast(1.08) brightness(0.98)' },
+    { id: 'anime_bloom', name: 'Soft Bloom', nameVi: 'Dịu sáng', filterStr: 'brightness(1.08) contrast(1.05) saturate(1.15)' }
+];
+
+const STUDIO_POSES = [
+    { id: 'PhotoPose', en: 'Peace', vi: 'V-Sign' },
+    { id: 'VibeDance', en: 'Dance', vi: 'Nhảy' },
+    { id: 'Wave', en: 'Wave', vi: 'Vẫy tay' },
+    { id: 'Bow', en: 'Bow', vi: 'Cúi chào' },
+    { id: 'Meditate', en: 'Zen', vi: 'Thiền' }
 ];
 
 export class PhotoStudioModal {
@@ -53,14 +61,14 @@ export class PhotoStudioModal {
                 <!-- Top Header & Controls -->
                 <div class="studio-top-bar">
                     <div class="studio-title">
-                        <span class="studio-icon tt-icon" data-icon="camera" data-size="16" style="margin-right:6px;color:#00f0ff;"></span>
-                        <span>PHOTO STUDIO • TELETERM 3D</span>
+                        <span class="studio-icon tt-icon" data-icon="camera" data-size="16" style="color:#efbb72;"></span>
+                        <span id="studio-title-label">Photo Studio</span>
                     </div>
                     <div class="studio-top-actions">
-                        <button id="btn-studio-grid" class="studio-btn-toggle" title="Toggle Rule of Thirds Grid"><span class="tt-icon" data-icon="ruler" data-size="12" style="margin-right:4px;"></span>GRID</button>
-                        <button id="btn-studio-watermark" class="studio-btn-toggle active" title="Toggle Watermark"><span class="tt-icon" data-icon="tag" data-size="12" style="margin-right:4px;"></span>WATERMARK</button>
-                        <button id="btn-studio-gallery" class="studio-btn-toggle" title="View Saved Photos"><span class="tt-icon" data-icon="image" data-size="12" style="margin-right:4px;"></span>GALLERY</button>
-                        <button id="btn-studio-close" class="studio-btn-close" title="Close Photo Studio" aria-label="Close"><span class="tt-icon" data-icon="x" data-size="15"></span></button>
+                        <button id="btn-studio-grid" class="studio-btn-toggle" type="button" title="Toggle Rule of Thirds Grid"><span class="tt-icon" data-icon="ruler" data-size="13"></span><span class="studio-btn-label" id="studio-grid-label">Grid</span></button>
+                        <button id="btn-studio-watermark" class="studio-btn-toggle active" type="button" title="Toggle Watermark"><span class="tt-icon" data-icon="tag" data-size="13"></span><span class="studio-btn-label" id="studio-wm-label">Mark</span></button>
+                        <button id="btn-studio-gallery" class="studio-btn-toggle" type="button" title="View Saved Photos"><span class="tt-icon" data-icon="image" data-size="13"></span><span class="studio-btn-label" id="studio-gallery-label">Gallery</span></button>
+                        <button id="btn-studio-close" class="studio-btn-close" type="button" title="Close Photo Studio" aria-label="Close"><span class="tt-icon" data-icon="x" data-size="16"></span></button>
                     </div>
                 </div>
 
@@ -68,37 +76,35 @@ export class PhotoStudioModal {
                 <div class="studio-dock">
                     <!-- Filters -->
                     <div class="studio-dock-section">
-                        <div class="dock-label">FILTERS</div>
+                        <div class="dock-label" id="studio-filters-heading">FILTERS</div>
                         <div class="dock-pill-group" id="studio-filter-pills">
                             ${STUDIO_FILTERS.map(f => `
-                                <button class="dock-pill ${f.id === 'original' ? 'active' : ''}" data-filter="${f.id}">${f.name}</button>
+                                <button type="button" class="dock-pill ${f.id === 'original' ? 'active' : ''}" data-filter="${f.id}">${f.name}</button>
                             `).join('')}
                         </div>
                     </div>
 
                     <!-- Poses -->
                     <div class="studio-dock-section">
-                        <div class="dock-label">AVATAR POSE</div>
+                        <div class="dock-label" id="studio-poses-heading">AVATAR POSE</div>
                         <div class="dock-pill-group" id="studio-pose-pills">
-                            <button class="dock-pill active" data-pose="PhotoPose">Peace</button>
-                            <button class="dock-pill" data-pose="VibeDance">Dance</button>
-                            <button class="dock-pill" data-pose="Wave">Wave</button>
-                            <button class="dock-pill" data-pose="Bow">Bow</button>
-                            <button class="dock-pill" data-pose="Meditate">Zen</button>
+                            ${STUDIO_POSES.map((p, idx) => `
+                                <button type="button" class="dock-pill ${idx === 0 ? 'active' : ''}" data-pose="${p.id}">${p.en}</button>
+                            `).join('')}
                         </div>
                     </div>
 
                     <!-- Time of Day Slider -->
-                    <div class="studio-dock-section">
-                        <div class="dock-label">TIME OF DAY: <b id="studio-time-label">12:00</b></div>
-                        <input type="range" id="studio-time-slider" min="0" max="24" step="0.25" value="12" class="cyber-range" style="width: 140px;">
+                    <div class="studio-dock-section studio-time-section">
+                        <div class="dock-label"><span id="studio-time-heading">TIME OF DAY</span>: <b id="studio-time-label">12:00</b></div>
+                        <input type="range" id="studio-time-slider" min="0" max="24" step="0.25" value="12" class="studio-range">
                     </div>
 
                     <!-- Shutter Action Button -->
                     <div class="studio-dock-action">
-                        <button id="btn-studio-shutter" class="studio-shutter-btn">
-                            <span class="shutter-icon tt-icon" data-icon="camera" data-size="20"></span>
-                            <span>CHỤP ẢNH</span>
+                        <button type="button" id="btn-studio-shutter" class="studio-shutter-btn">
+                            <span class="shutter-icon tt-icon" data-icon="camera" data-size="18"></span>
+                            <span id="studio-shutter-label">Capture</span>
                         </button>
                     </div>
                 </div>
@@ -106,11 +112,11 @@ export class PhotoStudioModal {
                 <!-- Photo Gallery Drawer -->
                 <div id="studio-gallery-drawer" class="studio-gallery-drawer hidden">
                     <div class="gallery-header">
-                        <span>BỘ SƯU TẬP ẢNH ĐÃ CHỤP</span>
-                        <button id="btn-close-gallery" class="gallery-close-btn" aria-label="Close"><span class="tt-icon" data-icon="x" data-size="15"></span></button>
+                        <span id="studio-gallery-title">Saved Photos</span>
+                        <button type="button" id="btn-close-gallery" class="gallery-close-btn" aria-label="Close"><span class="tt-icon" data-icon="x" data-size="16"></span></button>
                     </div>
                     <div id="gallery-grid" class="gallery-grid">
-                        <div class="gallery-empty">Chưa có ảnh nào được lưu trong bộ nhớ. Hãy bấm "CHỤP ẢNH" để lưu giữ khoảnh khắc!</div>
+                        <div class="gallery-empty">No saved photos yet. Tap Capture to save your first snapshot!</div>
                     </div>
                 </div>
 
@@ -120,20 +126,69 @@ export class PhotoStudioModal {
         `;
 
         document.body.insertAdjacentHTML('beforeend', modalHtml);
+        window.TeleTermIcons?.hydrate(document.getElementById('photo-studio-modal'));
         this._injectStyles();
         this._bindEvents();
+        this._applyLocalization();
+        window.addEventListener('teleterm-language-changed', () => this._applyLocalization());
+    }
+
+    _isVi() {
+        return window.TeleTermI18n?.getLanguage?.() === 'vi';
+    }
+
+    _applyLocalization() {
+        const vi = this._isVi();
+        const set = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        };
+        set('studio-title-label', vi ? 'Phòng chụp ảnh' : 'Photo Studio');
+        set('studio-grid-label', vi ? 'Lưới' : 'Grid');
+        set('studio-wm-label', vi ? 'Dấu ảnh' : 'Mark');
+        set('studio-gallery-label', vi ? 'Bộ sưu tập' : 'Gallery');
+        set('studio-filters-heading', vi ? 'Bộ lọc màu' : 'Filters');
+        set('studio-poses-heading', vi ? 'Tạo dáng' : 'Pose');
+        set('studio-time-heading', vi ? 'Giờ trong ngày' : 'Time');
+        set('studio-shutter-label', vi ? 'Chụp ảnh' : 'Capture');
+        set('studio-gallery-title', vi ? 'Ảnh đã chụp' : 'Saved Photos');
+
+        const closeBtn = document.getElementById('btn-studio-close');
+        if (closeBtn) {
+            const label = vi ? 'Đóng' : 'Close';
+            closeBtn.title = label;
+            closeBtn.setAttribute('aria-label', label);
+        }
+        const closeGal = document.getElementById('btn-close-gallery');
+        if (closeGal) closeGal.setAttribute('aria-label', vi ? 'Đóng' : 'Close');
+
+        document.querySelectorAll('#studio-filter-pills .dock-pill').forEach(btn => {
+            const def = STUDIO_FILTERS.find(f => f.id === btn.dataset.filter);
+            if (def) btn.textContent = vi ? def.nameVi : def.name;
+        });
+        document.querySelectorAll('#studio-pose-pills .dock-pill').forEach(btn => {
+            const def = STUDIO_POSES.find(p => p.id === btn.dataset.pose);
+            if (def) btn.textContent = vi ? def.vi : def.en;
+        });
     }
 
     _injectStyles() {
         const style = document.createElement('style');
         style.textContent = `
             .photo-studio-modal {
-                position: fixed; inset: 0; z-index: 9995;
+                position: fixed; inset: 0; z-index: 100040;
                 pointer-events: none;
                 display: flex; flex-direction: column; justify-content: space-between;
+                box-sizing: border-box;
                 user-select: none;
             }
             .photo-studio-modal.hidden { display: none !important; }
+            body.photo-studio-open :is(#mobile-rpg-actions, #virtual-joystick-zone, #world-interact-prompt,
+                #player-inventory-hotbar, #hotbar-item-title-banner, #btn-floating-chat-open,
+                .genshin-quest-tracker, .tod-quest-toast, #trail-bearing, #campfire-lofi-badge,
+                .cyber-top-nav, #desktop-titlebar) {
+                display: none !important;
+            }
 
             /* Rule of Thirds */
             .studio-grid-overlay {
@@ -141,7 +196,7 @@ export class PhotoStudioModal {
             }
             .studio-grid-overlay.hidden { display: none; }
             .grid-line {
-                position: absolute; background: rgba(255, 255, 255, 0.22);
+                position: absolute; background: rgba(255, 248, 232, 0.28);
             }
             .grid-line.h-1 { top: 33.33%; left: 0; right: 0; height: 1px; }
             .grid-line.h-2 { top: 66.66%; left: 0; right: 0; height: 1px; }
@@ -151,115 +206,164 @@ export class PhotoStudioModal {
             /* Top Bar */
             .studio-top-bar {
                 pointer-events: auto;
-                display: flex; justify-content: space-between; align-items: center;
-                padding: 16px 24px;
-                background: linear-gradient(180deg, rgba(20, 19, 18, 0.88) 0%, rgba(20, 19, 18, 0) 100%);
+                box-sizing: border-box;
+                width: 100%;
+                display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 8px;
+                padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+                background: linear-gradient(180deg, rgba(10, 27, 25, 0.94) 0%, rgba(10, 27, 25, 0.55) 75%, rgba(10, 27, 25, 0) 100%);
             }
             .studio-title {
-                display: flex; align-items: center; gap: 8px;
-                font-family: system-ui, sans-serif; font-weight: 800; font-size: 15px;
-                color: #00f0ff; letter-spacing: 1px; text-shadow: 0 0 12px rgba(0, 240, 255, 0.4);
+                display: flex; align-items: center; gap: 6px; min-width: 0;
+                font-family: var(--font-display, 'Newsreader', Georgia, serif);
+                font-weight: 600; font-size: 16px; line-height: 1.1;
+                color: #fff8e8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             }
             .studio-top-actions {
-                display: flex; align-items: center; gap: 10px;
+                display: flex; align-items: center; gap: 6px; flex-shrink: 0;
             }
             .studio-btn-toggle {
-                background: rgba(33, 32, 29, 0.7); border: 1px solid rgba(255, 255, 255, 0.15);
-                color: #a39e93; font-size: 12px; font-weight: 600; padding: 6px 12px;
-                border-radius: 6px; cursor: pointer; transition: all 0.2s;
+                display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+                min-height: 36px; padding: 6px 10px;
+                background: rgba(19, 45, 41, 0.88);
+                border: 1px solid rgba(230, 203, 144, 0.28);
+                color: #cedacf; font-size: 12px; font-weight: 600;
+                border-radius: 9px; cursor: pointer; white-space: nowrap;
+                transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
             }
             .studio-btn-toggle.active {
-                background: rgba(0, 240, 255, 0.18); border-color: #00f0ff; color: #00f0ff;
-                box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+                background: rgba(239, 187, 114, 0.2);
+                border-color: #efbb72;
+                color: #ffda91;
             }
             .studio-btn-close {
-                background: rgba(214, 96, 96, 0.2); border: 1px solid rgba(214, 96, 96, 0.4);
-                color: #d66060; width: 32px; height: 32px; border-radius: 50%;
+                background: rgba(173, 68, 44, 0.25);
+                border: 1px solid rgba(230, 109, 72, 0.55);
+                color: #fff8e8; min-width: 40px; min-height: 40px; width: 40px; height: 40px;
+                border-radius: 10px; flex-shrink: 0;
                 display: flex; align-items: center; justify-content: center;
-                cursor: pointer; font-size: 14px; font-weight: bold; transition: all 0.2s;
+                cursor: pointer; transition: background-color 0.15s ease;
             }
-            .studio-btn-close:hover {
-                background: #d66060; color: #fff;
-            }
+            .studio-btn-close:hover { background: #ad442c; color: #fff; }
 
             /* Bottom Dock */
             .studio-dock {
                 pointer-events: auto;
-                margin: 0 auto 28px;
-                background: rgba(24, 24, 26, 0.94);
-                border: 1px solid rgba(0, 240, 255, 0.35);
-                box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7), 0 0 20px rgba(0, 240, 255, 0.18);
+                box-sizing: border-box;
+                margin: 0 auto calc(14px + env(safe-area-inset-bottom));
+                max-width: calc(100% - 20px);
+                background: rgba(15, 39, 35, 0.94);
+                border: 1px solid rgba(230, 203, 144, 0.36);
+                box-shadow: 0 12px 32px rgba(6, 23, 18, 0.55);
                 border-radius: 16px;
-                padding: 12px 24px;
-                display: flex; align-items: center; gap: 24px;
-                backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+                padding: 12px 16px;
+                display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: center;
+                backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
             }
             .studio-dock-section {
-                display: flex; flex-direction: column; gap: 6px;
+                display: flex; flex-direction: column; gap: 5px; min-width: 0; max-width: 100%;
             }
             .dock-label {
-                font-family: monospace; font-size: 11px; font-weight: bold; color: #00f0ff;
-                letter-spacing: 0.5px;
+                font-size: 11px; font-weight: 700; color: #efbb72;
+                letter-spacing: 0.04em; text-transform: uppercase;
             }
             .dock-pill-group {
-                display: flex; gap: 6px;
+                display: flex; gap: 5px; overflow-x: auto; max-width: 100%;
+                scrollbar-width: none; -webkit-overflow-scrolling: touch;
             }
+            .dock-pill-group::-webkit-scrollbar { display: none; }
             .dock-pill {
-                background: rgba(33, 32, 29, 0.65); border: 1px solid rgba(255, 255, 255, 0.12);
-                color: #edeae3; font-size: 12px; font-weight: 600; padding: 4px 10px;
-                border-radius: 8px; cursor: pointer; transition: all 0.15s;
+                flex-shrink: 0; white-space: nowrap;
+                background: #1d3933; border: 1px solid rgba(230, 203, 144, 0.22);
+                color: #cedacf; font-size: 12px; font-weight: 600;
+                min-height: 34px; padding: 5px 10px;
+                border-radius: 8px; cursor: pointer;
+                transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
             }
-            .dock-pill:hover { border-color: #00f0ff; color: #fff; }
+            .dock-pill:hover { border-color: #efbb72; color: #fff8e8; }
             .dock-pill.active {
-                background: rgba(0, 240, 255, 0.22); border-color: #00f0ff; color: #00f0ff;
-                box-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
+                background: rgba(239, 187, 114, 0.22); border-color: #efbb72; color: #ffda91;
+            }
+            .studio-range {
+                width: 140px; accent-color: #efbb72; cursor: pointer; min-height: 28px;
             }
             .studio-shutter-btn {
-                background: linear-gradient(135deg, #00f0ff 0%, #0284c7 100%);
-                border: none; color: #ffffff; font-weight: 800; font-size: 13px;
-                padding: 10px 22px; border-radius: 12px; cursor: pointer;
-                display: flex; align-items: center; gap: 8px;
-                box-shadow: 0 4px 18px rgba(0, 240, 255, 0.45);
-                transition: transform 0.15s, box-shadow 0.15s;
+                background: #ad442c; border: 1px solid #da704c; color: #fff9eb;
+                font-weight: 700; font-size: 13px; min-height: 44px;
+                padding: 10px 18px; border-radius: 12px; cursor: pointer;
+                display: flex; align-items: center; justify-content: center; gap: 7px;
+                white-space: nowrap; transition: background-color 0.15s ease, transform 0.12s ease;
             }
-            .studio-shutter-btn:hover {
-                transform: scale(1.05); box-shadow: 0 0 25px rgba(0, 240, 255, 0.65);
-            }
+            .studio-shutter-btn:hover { background: #be4b2d; }
+            .studio-shutter-btn:active { transform: scale(0.97); }
 
             /* Flash animation */
             .studio-flash {
-                position: absolute; inset: 0; background: #fff; opacity: 0;
+                position: absolute; inset: 0; background: #fff8e8; opacity: 0;
                 pointer-events: none; transition: opacity 0.35s ease-out;
             }
-            .studio-flash.active { opacity: 0.75; transition: none; }
+            .studio-flash.active { opacity: 0.72; transition: none; }
 
             /* Gallery Drawer */
             .studio-gallery-drawer {
-                position: absolute; right: 24px; top: 72px; bottom: 100px; width: 340px;
-                background: rgba(24, 24, 26, 0.95); border: 1px solid rgba(0, 240, 255, 0.35);
-                border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
-                pointer-events: auto; backdrop-filter: blur(16px);
-                box-shadow: 0 16px 48px rgba(0, 0, 0, 0.8);
+                position: absolute; right: 12px; top: calc(64px + env(safe-area-inset-top));
+                bottom: calc(92px + env(safe-area-inset-bottom)); width: min(320px, calc(100% - 24px));
+                background: rgba(15, 39, 35, 0.96); border: 1px solid rgba(230, 203, 144, 0.38);
+                border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+                pointer-events: auto; backdrop-filter: blur(14px);
+                box-shadow: 0 14px 36px rgba(6, 23, 18, 0.65);
             }
             .studio-gallery-drawer.hidden { display: none; }
             .gallery-header {
                 display: flex; justify-content: space-between; align-items: center;
-                font-size: 13px; font-weight: bold; color: #00f0ff; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-                padding-bottom: 8px;
+                font-size: 13px; font-weight: 700; color: #efbb72;
+                border-bottom: 1px solid rgba(230, 203, 144, 0.2); padding-bottom: 8px;
             }
             .gallery-close-btn {
-                background: none; border: none; color: #94a3b8; font-size: 16px; cursor: pointer;
+                background: none; border: none; color: #cedacf; cursor: pointer;
+                min-width: 40px; min-height: 40px; display: flex; align-items: center; justify-content: center;
             }
             .gallery-grid {
                 flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
             }
             .gallery-item {
                 position: relative; border-radius: 8px; overflow: hidden;
-                border: 1px solid rgba(255, 255, 255, 0.15);
+                border: 1px solid rgba(230, 203, 144, 0.25);
             }
             .gallery-item img { width: 100%; display: block; border-radius: 6px; }
             .gallery-empty {
-                font-size: 12px; color: #64748b; text-align: center; margin-top: 40px; line-height: 1.5;
+                font-size: 12px; color: #a5b9ac; text-align: center; margin-top: 32px; line-height: 1.5;
+            }
+
+            /* Mobile Portrait & Narrow Viewports */
+            @media (max-width: 640px) {
+                .studio-top-bar { padding: calc(8px + env(safe-area-inset-top)) 10px 8px; gap: 6px; }
+                .studio-title { font-size: 14px; }
+                .studio-btn-toggle { min-width: 40px; min-height: 40px; padding: 6px 8px; }
+                .studio-btn-label { display: none; }
+                .studio-btn-close { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+                .studio-dock {
+                    width: calc(100% - 16px); max-width: none;
+                    margin: 0 8px calc(10px + env(safe-area-inset-bottom));
+                    padding: 10px 12px; gap: 8px;
+                    display: grid; grid-template-columns: 1fr auto; align-items: center;
+                }
+                .studio-dock-section:nth-child(1),
+                .studio-dock-section:nth-child(2) { grid-column: 1 / -1; }
+                .studio-time-section { grid-column: 1; }
+                .studio-range { width: 100%; }
+                .studio-dock-action { grid-column: 2; }
+                .dock-pill { min-height: 36px; padding: 5px 10px; font-size: 12px; }
+            }
+            @media (max-height: 480px) {
+                .studio-top-bar { padding: 6px 10px; }
+                .studio-dock {
+                    padding: 8px 12px; gap: 8px 12px; margin-bottom: 8px;
+                    display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: space-between;
+                    overflow-x: auto; max-width: calc(100% - 16px);
+                }
+                .studio-dock-section { flex: 0 1 auto; }
+                .studio-range { width: 110px; }
+                .studio-shutter-btn { padding: 8px 14px; min-height: 40px; }
             }
         `;
         document.head.appendChild(style);
@@ -351,6 +455,8 @@ export class PhotoStudioModal {
         if (slider && clock) slider.value = clock.time;
         if (label && clock) label.textContent = clock.getTimeString();
         this.isOpen = true;
+        document.body.classList.add('photo-studio-open');
+        this._applyLocalization();
         document.getElementById('photo-studio-modal')?.classList.remove('hidden');
         const ret = this.world?.retargeter || this.world?.playerRetargeter;
         if (ret?.setAnimation) {
@@ -361,6 +467,7 @@ export class PhotoStudioModal {
     close() {
         if (!this.isOpen) return;
         this.isOpen = false;
+        document.body.classList.remove('photo-studio-open');
         document.getElementById('photo-studio-modal')?.classList.add('hidden');
         document.getElementById('studio-gallery-drawer')?.classList.add('hidden');
         if (this.canvas) {
@@ -421,11 +528,11 @@ export class PhotoStudioModal {
         if (this.showWatermark) {
             const pad = Math.round(w * 0.02);
             const fontSize = Math.round(Math.max(14, w * 0.016));
-            ctx.font = `800 ${fontSize}px system-ui, sans-serif`;
-            ctx.fillStyle = 'rgba(0, 240, 255, 0.9)';
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+            ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+            ctx.fillStyle = 'rgba(255, 248, 232, 0.92)';
+            ctx.shadowColor = 'rgba(10, 27, 25, 0.85)';
             ctx.shadowBlur = 6;
-            ctx.fillText('TELETERM 3D • LIVING METAVERSE', pad, h - pad);
+            ctx.fillText('TELETERM • SAKURA VALLEY', pad, h - pad);
         }
 
         // 4. Save to IndexedDB & download
@@ -475,7 +582,8 @@ export class PhotoStudioModal {
 
                 // Toast feedback
                 if (this.world?.onToast) {
-                    this.world.onToast('Đã lưu ảnh vào Bộ sưu tập & Thư mục Tải về!', 'success');
+                    const vi = this._isVi();
+                    this.world.onToast(vi ? 'Đã lưu ảnh vào Bộ sưu tập & Tải về!' : 'Saved photo to Gallery & Downloads!', 'success');
                 }
 
                 resolve(photoId);
@@ -489,7 +597,8 @@ export class PhotoStudioModal {
 
         const photos = await persistenceManager.getPhotos(12);
         if (photos.length === 0) {
-            grid.innerHTML = '<div class="gallery-empty">Chưa có ảnh nào được lưu. Hãy bấm "CHỤP ẢNH" để bắt đầu!</div>';
+            const vi = this._isVi();
+            grid.innerHTML = `<div class="gallery-empty">${vi ? 'Chưa có ảnh nào được lưu. Hãy bấm "Chụp ảnh" để bắt đầu!' : 'No saved photos yet. Tap "Capture" to start!'}</div>`;
             return;
         }
 

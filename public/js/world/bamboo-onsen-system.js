@@ -356,6 +356,7 @@ export class BambooOnsenSystem {
 
         this.rippleMesh = new THREE.Mesh(ringGeo, ringMat);
         this.rippleMesh.name = 'OnsenSoakingRipples';
+        this.rippleMesh.matrixAutoUpdate = true;
         this.rippleMesh.position.set(this.center.x, this.waterY + 0.02, this.center.z);
         this.group.add(this.rippleMesh);
     }
@@ -497,10 +498,15 @@ export class BambooOnsenSystem {
             this.soakTimer += delta;
             this.soakTotalSeconds += delta;
 
-            // Expand and pulse ripples
+            // Keep ripples centered on the soaking avatar and pulse outward
             if (this.rippleMesh) {
+                if (playerPos) {
+                    this.rippleMesh.position.set(playerPos.x, this.waterY + 0.02, playerPos.z);
+                }
                 const scale = 1.0 + (this.soakTimer % 2.5) * 0.6;
                 this.rippleMesh.scale.set(scale, scale, scale);
+                this.rippleMesh.updateMatrix();
+                this.rippleMesh.updateMatrixWorld(true);
                 this.rippleMesh.material.opacity = Math.max(0.0, 0.32 - (this.soakTimer % 2.5) * 0.128);
             }
 

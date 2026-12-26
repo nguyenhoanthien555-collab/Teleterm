@@ -366,12 +366,33 @@ function buildStool(group, m, fabric) {
 function buildPlanter(group, m, x, z) {
     box(group, m.walnut, [0.77, 0.33, 0.55], [x, 0.165, z], 0.037);
     box(group, m.soil, [0.69, 0.028, 0.46], [x, 0.32, z], 0.012);
-    for (let i = 0; i < 9; i++) {
-        const foliage = new THREE.IcosahedronGeometry(0.19, 1);
-        foliage.scale(0.81, 0.63 + (i % 3) * 0.28, 0.79);
-        const leaf = part(group, foliage, i % 3 === 0 ? m.leafTip : m.leaf,
-            x + (i % 3 - 1) * 0.20, 0.44 + Math.sin(i * 3.16 + 0.9) * 0.035, z + (Math.floor(i / 3) - 1) * 0.14);
-        leaf.rotation.y = i * 2.4;
+    // Woody branching stems emerging from soil
+    for (const [sx, sz, tiltZ, tiltX, h] of [[-0.14, -0.04, 0.14, 0.08, 0.36], [0.15, 0.05, -0.12, -0.09, 0.42]]) {
+        const stem = part(group, new THREE.CylinderGeometry(0.016, 0.026, h, 6), m.walnut, x + sx, 0.33 + h * 0.5, z + sz);
+        stem.rotation.set(tiltX, 0, tiltZ);
+    }
+    // Layered botanical leaf sprays across 3 tiers (avoids primitive sphere look)
+    const tiers = [
+        { count: 7, rx: 0.24, rz: 0.16, y: 0.40, pitch: 0.52, sx: 1.55, sy: 0.28, sz: 0.72, radius: 0.105 },
+        { count: 6, rx: 0.18, rz: 0.12, y: 0.52, pitch: 0.34, sx: 1.40, sy: 0.28, sz: 0.68, radius: 0.095 },
+        { count: 5, rx: 0.09, rz: 0.06, y: 0.65, pitch: 0.18, sx: 1.25, sy: 0.30, sz: 0.62, radius: 0.082 }
+    ];
+    let idx = 0;
+    for (const tier of tiers) {
+        for (let i = 0; i < tier.count; i++) {
+            const angle = (i / tier.count) * Math.PI * 2 + tier.y * 5.7;
+            const spray = new THREE.DodecahedronGeometry(tier.radius, 0);
+            spray.scale(tier.sx, tier.sy, tier.sz);
+            const mat = (idx % 3 === 0 || tier.y > 0.6) ? m.leafTip : m.leaf;
+            const lx = x + Math.cos(angle) * tier.rx;
+            const lz = z + Math.sin(angle) * tier.rz;
+            const ly = tier.y + Math.sin(idx * 2.31) * 0.032;
+            const leaf = part(group, spray, mat, lx, ly, lz);
+            leaf.rotation.order = 'YXZ';
+            leaf.rotation.y = -angle;
+            leaf.rotation.z = -tier.pitch + Math.cos(idx * 1.9) * 0.08;
+            idx++;
+        }
     }
 }
 
