@@ -76,6 +76,14 @@ export function getRankMotifSvg(motif, color = '#38bdf8', size = 13) {
     }
 }
 
+// Undo the CSS quarter turn before comparing screen-space HUD and world labels.
+function logicalRect(element, rotated, height) {
+    const rect = element.getBoundingClientRect();
+    if (!rotated) return rect;
+    return {left:rect.top, right:rect.bottom, top:height-rect.right, bottom:height-rect.left,
+        width:rect.height, height:rect.width};
+}
+
 export class OverheadUiSystem {
     constructor(scene, camera) {
         this.scene = scene;
@@ -139,10 +147,7 @@ export class OverheadUiSystem {
             el.className = 'world-overhead-container';
             el.style.cssText = `
                 position: fixed;
-                top: 0;
-                left: 0;
-                width: 100vw;
-                height: 100vh;
+                inset: 0;
                 pointer-events: none;
                 z-index: 45;
                 overflow: hidden;
@@ -538,8 +543,11 @@ export class OverheadUiSystem {
         if (!this.camera) return;
 
         this.camera.getWorldDirection(this.camDir);
-        const w = window.innerWidth;
-        const h = window.innerHeight;
+        const rotated = window.innerWidth < window.innerHeight && window.innerWidth <= 900 &&
+            document.body.classList.contains('force-landscape');
+        const w = this.viewportWidth = rotated ? window.innerHeight : window.innerWidth;
+        const h = this.viewportHeight = rotated ? window.innerWidth : window.innerHeight;
+        this.chatRect = null;
 
         const minX = 75;
         const maxX = w - 75;
@@ -568,13 +576,13 @@ export class OverheadUiSystem {
 
         const mmoChatEl = document.getElementById('mmo-chat-container');
         const isMmoChatOpen = mmoChatEl && !mmoChatEl.classList.contains('chat-closed') && getComputedStyle(mmoChatEl).display !== 'none';
-        const chatRect = isMmoChatOpen ? mmoChatEl.getBoundingClientRect() : null;
+        const chatRect = this.chatRect = isMmoChatOpen ? logicalRect(mmoChatEl, rotated, h) : null;
 
         const candidates = [];
         // Sample once before writing badge styles. Controls resize with input mode and language.
         for (const element of this.hudElements) {
             if (element.classList.contains('hidden')) continue;
-            const bounds = element.getBoundingClientRect();
+            const bounds = logicalRect(element, rotated, h);
             if (bounds.width && bounds.height) this.hudRects.push(bounds);
         }
 

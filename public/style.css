@@ -10214,10 +10214,40 @@ button.g-tracker-bookmark-tab {
     }
 }
 @media (max-height: 680px) and (orientation: portrait) {
+    body.mode-explore:not(.force-landscape) .hotbar-item-title-banner {
+        max-width: calc(50vw - 18px);
+        white-space: normal;
+        line-height: 1.25;
+    }
     body.mode-explore:not(.force-landscape) .tod-quest-toast {
         max-width: calc(50vw - 18px);
         left: 8px;
     }
+}
+/* Leave the centre clear for the avatar, with the joystick to the left. */
+body.mode-explore.touch-wide {
+    --touch-rail-y: 48vmin;
+    --touch-rail-x: clamp(137px, 25vmax, 210px);
+    --touch-rail-width: max(86px, calc(50vmax - var(--touch-rail-x) - 35px));
+}
+body.mode-explore.touch-wide .world-interact-prompt.touch-prompt.docked-bottom,
+body.mode-explore.touch-wide .hotbar-item-title-banner {
+    left: var(--touch-rail-x) !important;
+    transform: none !important;
+    max-width: var(--touch-rail-width);
+    white-space: normal;
+    padding: 6px 8px;
+    line-height: 1.2;
+    font-size: 12px;
+    box-sizing: border-box;
+}
+body.mode-explore.touch-wide .world-interact-prompt.touch-prompt.docked-bottom {
+    top: var(--touch-rail-y) !important;
+    bottom: auto !important;
+    min-height: 44px;
+}
+body.mode-explore.touch-wide .hotbar-item-title-banner {
+    bottom: calc(100vmin - var(--touch-rail-y) + 6px);
 }
 
 #btn-auto-run[aria-pressed=true] { background:#246756; color:white; outline:2px solid #e6c88b; }

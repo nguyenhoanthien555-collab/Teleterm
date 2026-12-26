@@ -607,18 +607,21 @@ class MmoChatClient {
                 continue;
             }
 
-            const rawX = (screenCoords.x * 0.5 + 0.5) * window.innerWidth;
-            const rawY = (-(screenCoords.y * 0.5) + 0.5) * window.innerHeight;
+            const ui = openWorld3D.overheadUi;
+            const width = ui?.viewportWidth ?? window.innerWidth;
+            const height = ui?.viewportHeight ?? window.innerHeight;
+            const rawX = (screenCoords.x * 0.5 + 0.5) * width;
+            const rawY = (-(screenCoords.y * 0.5) + 0.5) * height;
 
             // Use the label's inline position after badge collision resolution, without a layout read.
             const badge = openWorld3D.overheadUi?.getEntry?.(isLocalPlayer ? 'player' : userId)?.badgeEl
                 || window.multiplayerClient?.remotePlayers.get(userId)?.nameplate;
             const labelY = badge?.style.display === 'flex' ? parseFloat(badge.style.top) : rawY;
-            const y = Math.min(rawY, labelY || rawY, window.innerHeight - 65) - 58;
+            const y = Math.min(rawY, labelY || rawY, height - 65) - 58;
             const halfW = bubble.halfWidth;
-            const rightLimit = window.innerWidth - halfW - 12;
+            const rightLimit = width - halfW - 12;
             let x = Math.max(halfW + 12, Math.min(rightLimit, rawX));
-            const panel = this.chatBounds;
+            const panel = ui ? ui.chatRect : this.chatBounds;
             if (panel && y - bubble.height < panel.bottom + 8 && x - halfW < panel.right + 8) {
                 x = panel.right + halfW + 8;
             }

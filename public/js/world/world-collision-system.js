@@ -8,6 +8,10 @@ import {
 import { ALPINE_CRAGS, PIER, VILLAGE_BOARD, isOnFootbridge, isOnPier, pierHalfWidth, riceBermHeight, riverStoneAt, MAPLE_PONDSIDE, ONSEN_BRIDGE, RICE_BRIDGE, RIVER_BRIDGE, TEA_PAVILION, teaStepAt, onTeaPaver, VILLAGE_COURT, ZEN_POND,
     getMapleBridgeFloor, getOnsenBridgeFloor, getOverlookFloor, getRiceBridgeFloor, isInVillageCourt, isOnMapleBridge, isOnRiverBridge, riverBridgeHeight } from './landmark-layout.js';
 
+// Machine, recycling bin and bicycle share a pad. The gap between the bin
+// and the rack is narrower than a walking avatar.
+const VENDING_PAD = { minX: 3.10, minZ: -22.10, maxX: 4.10, maxZ: -20.10 };
+
 function hubObstacle(x, z, width, depth) {
     const pos = hubPosition(x, z);
     return { minX: pos.x - width / 2, maxX: pos.x + width / 2, minZ: pos.z - depth / 2, maxZ: pos.z + depth / 2 };
@@ -84,7 +88,7 @@ export class WorldCollisionSystem {
             { minX: TEA_PAVILION.x - 0.35, maxX: TEA_PAVILION.x + 0.35,
                 minZ: TEA_PAVILION.z - 0.25, maxZ: TEA_PAVILION.z + 0.25 },
             // Village Vending Machine (Roadside Rest Stop)
-            { minX: 3.10, minZ: -22.0, maxX: 4.10, maxZ: -21.0 },
+            VENDING_PAD,
             // Village Notice Board
             { minX: VILLAGE_BOARD.x - 1.03, minZ: VILLAGE_BOARD.z - 0.14, maxX: VILLAGE_BOARD.x + 1.03, maxZ: VILLAGE_BOARD.z + 0.14 },
             // Parked Vintage Bicycle in Village Roadside Rest Stop
@@ -151,9 +155,13 @@ export class WorldCollisionSystem {
         }));
     }
 
-    // Only correct landings inside closed buildings. Seats, decks and bridges
+    // Only correct landings inside buildings and the vending pad. Seats, decks and bridges
     // have their own arrival poses and must not be displaced by this check.
     buildingExit(x, z) {
+        const pad = VENDING_PAD;
+        if (x > pad.minX - .28 && x < pad.maxX + .28 && z > pad.minZ - .28 && z < pad.maxZ + .28) {
+            return this.resolveCollision(x, z, pad.minX - .42, z);
+        }
         const b = this.buildings.find(h => x >= h.minX && x <= h.maxX && z >= h.minZ && z <= h.maxZ);
         if (!b) return null;
         const dz = .42 + (b.awning ?? .48);

@@ -256,6 +256,7 @@ export class OpenWorld3D {
 
         const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768 || window.matchMedia('(pointer: coarse)').matches;
         this.isMobileDevice = isMobileDevice;
+        document.body.classList.toggle('touch-wide', isMobileDevice && width > height && height <= 420);
 
         // Load Initial Graphics Quality Settings from LocalStorage or Defaults
         let initialGfx = {
@@ -4067,6 +4068,7 @@ export class OpenWorld3D {
         }
         const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 768 || window.matchMedia('(pointer: coarse)').matches;
         this.isMobileDevice = isMobileDevice;
+        document.body.classList.toggle('touch-wide', isMobileDevice && width > height && height <= 420);
     }
 
     getNpcVnDialogueData(npcId) {

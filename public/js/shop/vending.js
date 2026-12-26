@@ -27,6 +27,20 @@ const css = `
  #valley-vending section button {font-size:12px;padding:3px}
  #valley-vending footer {bottom:-9px}
 }
+/* Modal dialogs are in the browser top layer, outside the rotated game. */
+@media (orientation:portrait) and (max-width:900px) {
+ body.force-landscape #valley-vending {
+    position:fixed;inset:auto;left:50%;top:50%;margin:0;
+    transform:translate(-50%,-50%) rotate(90deg);
+    max-width:96dvh;max-height:95dvw;
+ }
+}
+@media (orientation:portrait) and (max-width:520px) {
+ body.force-landscape #valley-vending {width:min(650px,96dvh);padding:9px}
+ body.force-landscape #valley-vending section {grid-template-columns:repeat(5,1fr);margin:6px 0}
+ body.force-landscape #valley-vending section button {font-size:12px;padding:3px}
+ body.force-landscape #valley-vending footer {bottom:-9px}
+}
 `;
 
 // A lost response is ambiguous. Reuse its receipt when retrying that drink.
@@ -34,10 +48,11 @@ const pending = new Map();
 async function purchase(inventory, drink) {
     await inventory.inventoryWriteQueue;
     if (inventory.inventoryRevision == null && !document.body.classList.contains('game-only')) {
-        if (inventory.getTeleCoins() < drink.price) return 'insufficient_coins';
-        if (!inventory.addItem(drink)) return 'inventory_full';
+        if (inventory.getTeleCoins() < drink.price) return {error:'insufficient_coins'};
+        const slotIndex = inventory.slots.findIndex(item => !item);
+        if (!inventory.addItem(drink)) return {error:'inventory_full'};
         inventory.setTeleCoins(inventory.getTeleCoins() - drink.price);
-        return null;
+        return {slotIndex};
     }
     const operationId = pending.get(drink.id) || window.multiplayerClient?.createInventoryOperationId?.()
         || Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16)).join('-');
@@ -49,7 +64,7 @@ async function purchase(inventory, drink) {
     const data = await response.json();
     if (response.status < 500) pending.delete(drink.id);
     inventory.applyServerInventory(data);
-    return response.ok && data.success ? null : data.error || 'unavailable';
+    return response.ok && data.success ? {slotIndex:data.slotIndex} : {error:data.error || 'unavailable'};
 }
 
 export function openVending(world) {
@@ -90,7 +105,7 @@ export function openVending(world) {
         const drink = selected;
         for (const button of dialog.querySelectorAll('button')) button.disabled = true;
         status.textContent = vi ? 'Đang mua…' : 'Purchasing…';
-        const error = await purchase(inventory, drink).catch(() => 'unavailable');
+        const {error, slotIndex} = await purchase(inventory, drink).catch(() => ({error:'unavailable'}));
         if (error) {
             status.textContent = ({
                 inventory_full: vi ? 'Túi đồ đã đầy.' : 'Inventory full.',
@@ -102,7 +117,16 @@ export function openVending(world) {
         }
         dialog.close();
         world.playVendingSound();
-        world.onToast((vi ? 'Đã mua ' : 'Purchased ') + name(drink), 'success');
+        const inBar = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < 9 &&
+            inventory.slots[slotIndex]?.id === drink.id;
+        let hint = vi ? 'Trong túi' : 'In bag';
+        if (inBar && inventory.equippedSlot == null) {
+            inventory.equipSlot(slotIndex);
+            hint = world.isMobileDevice ? (vi ? 'Chạm Uống' : 'Tap Drink') : (vi ? 'Nhấp chuột phải' : 'Right-click to drink');
+        } else if (inBar) {
+            hint = (vi ? 'Ô ' : 'Slot ') + (slotIndex + 1);
+        }
+        inventory.showItemTitleBanner({name: name(drink) + ' · ' + hint});
         void world.questManager?.recordEvent('hold_item', { itemId: drink.id });
     };
     document.body.appendChild(dialog);

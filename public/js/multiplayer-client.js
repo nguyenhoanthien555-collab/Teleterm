@@ -1671,6 +1671,8 @@ class MultiplayerClient {
 
         // Use the current overhead pass without forcing layout for each player.
         const local = ui?.getEntry('player');
+        const width = ui?.viewportWidth ?? window.innerWidth;
+        const height = ui?.viewportHeight ?? window.innerHeight;
         this.plateLayout.begin(local?.badgeX, local?.badgeY, local);
         if (!world?.kumorin?.active && ui?.signRects) {
             for (const r of ui.hudRects) this.plateLayout.append((r.left+r.right)/2,
@@ -1693,16 +1695,16 @@ class MultiplayerClient {
             let box = null;
             if (distanceSq <= 45*45 && (!ui?.headVisible || world.kumorin?.active ||
                 ui.headVisible(vecA.copy(rp.group.position).setY(rp.group.position.y +
-                    (rp.seatAnchorId ? 1.10 : 1.70)), window.innerWidth, window.innerHeight))) {
+                    (rp.seatAnchorId ? 1.10 : 1.70)), width, height))) {
                 headPos.copy(rp.group.position);
                 headPos.y += rp.seatAnchorId ? 1.45 : 2.05;
                 screenCoords.copy(headPos).project(camera);
                 if (Math.abs(screenCoords.z) <= 1 && Math.abs(screenCoords.y) <= 1 &&
                     Math.abs(screenCoords.x) <= 1 && !world?.collisionSystem?.labelOccluded?.(camera.position,headPos)) {
-                    const x = (screenCoords.x * .5 + .5) * window.innerWidth;
-                    const y = (.5 - screenCoords.y * .5) * window.innerHeight;
+                    const x = (screenCoords.x * .5 + .5) * width;
+                    const y = (.5 - screenCoords.y * .5) * height;
                     const sharedSeat = rp.seatAnchorId && rp.seatAnchorId === world?.currentSeatAnchor?.id;
-                    box = this.plateLayout.place(x,y,window.innerWidth,window.mmoChat?.chatBounds,crowded,sharedSeat);
+                    box = this.plateLayout.place(x,y,width,ui ? ui.chatRect : window.mmoChat?.chatBounds,crowded,sharedSeat);
                 }
             }
             if (!box) {

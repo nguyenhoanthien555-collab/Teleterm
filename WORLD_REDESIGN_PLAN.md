@@ -1,5 +1,15 @@
 # Kế hoạch thiết kế lại thế giới TeleTerm 3D
 
+## Cập nhật ngày 26/12/2026
+
+### Quầy nước trong làng và giao diện khi xoay ngang
+
+Đã mở rộng vùng va chạm đến hết thùng tái chế. Điểm thử (3.6, −20.72) nay đưa nhân vật ra trước máy tại (2.68, −20.72). Mua khi tay trống sẽ tự cầm món mới nếu nằm trong 9 ô nhanh. Khi đang cầm cần câu, game giữ nguyên cần và báo ô chứa nước. Nếu món nằm trong túi, game báo vị trí lưu thay vì tự đổi trang bị.
+
+Đã dời nút tương tác và tên món sang trái trên màn hình ngang thấp. Quầy nước xoay theo chế độ ngang của game. Bảng tên, bong bóng chat và vùng tránh giao diện dùng cùng kích thước khung hình. Đã kiểm tra hình ảnh bảng tên trong hai phiên Chrome ở PC và màn hình 390 × 844 ép ngang.
+
+Chạy `node test/valley-vending.cjs` và chạy lại với `--forced` trên máy chủ loopback qua `TELETERM_QA_URL`. Hai chế độ đều chọn được 9 món, hủy uống giữ nguyên trà, uống xong mất đúng một món, mua khi cầm cần câu giữ nguyên cần. Ba lần mua trà thảo mộc đưa số dư từ 120 xuống 15 TC, lần kế tiếp bị từ chối. `test/valley-inputs.cjs` đã qua 42 điểm bằng phím, chuột và chạm, kiểm lại 42 điểm chạm sau khi sửa khung bảng tên. Đây là kiểm tra cảm ứng giả lập.
+
 ## Cập nhật ngày 21/12/2026
 
 ### Câu cá ở cầu cảng và đồng bộ khi vào muộn
