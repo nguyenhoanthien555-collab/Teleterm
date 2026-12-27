@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ancientMossyBark, graniteMoss } from './kumorin-craft.js';
+import { forestResources, randomStream } from './kumorin-flora.js';
 
 // Flank the cedar walk without planting across its northern sight line.
 const cedarRows = [
@@ -31,64 +33,172 @@ export class PineForestSystem {
         const pineGroup = new THREE.Group();
         pineGroup.name = 'PineForestSystem';
 
-        // 1. Materials
+        // 1. PBR Mossy Bark, Granite Boulders & Alpha-Tested Kumorin Conifer Needle Materials
+        const barkTex = ancientMossyBark();
+        const barkPbr = barkTex.userData?.pbr;
         const barkMat = new THREE.MeshStandardMaterial({
-            color: 0x3d2817, // Rugged dark pine bark
-            roughness: 0.92
+            color: 0x8e7c6c,
+            map: barkTex,
+            normalMap: barkPbr?.normalMap || null,
+            normalScale: new THREE.Vector2(barkPbr?.normalScale || 1.1, barkPbr?.normalScale || 1.1),
+            roughnessMap: barkPbr?.roughnessMap || null,
+            roughness: barkPbr?.roughnessMap ? 1.0 : 0.92,
+            metalness: 0.0
         });
 
-        const needleLowerMat = new THREE.MeshStandardMaterial({
-            color: 0x14532d, // Deep alpine evergreen
-            roughness: 0.78,
-            metalness: 0.02
-        });
+        const needleMap = forestResources()?.needles?.map || null;
+        const pineWind = { value: 0 };
+        const createPineNeedleMat = (tintHex) => {
+            const mat = new THREE.MeshStandardMaterial({
+                color: tintHex,
+                map: needleMap,
+                alphaTest: 0.30,
+                side: THREE.DoubleSide,
+                vertexColors: true,
+                roughness: 0.84,
+                metalness: 0.01
+            });
+            mat.onBeforeCompile = (shader) => {
+                shader.uniforms.uPineWind = pineWind;
+                shader.vertexShader = 'uniform float uPineWind;\n' + shader.vertexShader.replace(
+                    '#include <begin_vertex>',
+                    `#include <begin_vertex>
+                    float pPhase = dot(instanceMatrix[3].xz, vec2(0.11, 0.17)) + position.y * 0.25;
+                    float pSway = sin(pPhase + uPineWind * 1.05) + 0.36 * sin(pPhase * 1.25 - uPineWind * 2.10);
+                    transformed.x += uv.y * pSway * 0.09;
+                    transformed.z += uv.y * cos(pPhase * 0.85 + uPineWind * 0.92) * 0.065;`
+                );
+            };
+            return mat;
+        };
 
-        const needleMidMat = new THREE.MeshStandardMaterial({
-            color: 0x166534, // Mountain pine green
-            roughness: 0.75,
-            metalness: 0.02
-        });
+        const needleLowerMat = createPineNeedleMat(0xdbe8dc);
+        const needleMidMat = createPineNeedleMat(0xe2eee2);
+        const needleCapMat = createPineNeedleMat(0xeaf4ec);
 
-        const needleCapMat = new THREE.MeshStandardMaterial({
-            color: 0x34d399, // Frosted snow-kissed pine cap
-            roughness: 0.65,
-            metalness: 0.05
-        });
-
+        const stoneTex = graniteMoss();
+        const stonePbr = stoneTex.userData?.pbr;
         const stoneMat = new THREE.MeshStandardMaterial({
-            color: 0x64748b, // Weathered mountain granite
-            roughness: 0.94
+            color: 0x858d82,
+            map: stoneTex,
+            normalMap: stonePbr?.normalMap || null,
+            normalScale: new THREE.Vector2(stonePbr?.normalScale || 0.8, stonePbr?.normalScale || 0.8),
+            roughnessMap: stonePbr?.roughnessMap || null,
+            roughness: stonePbr?.roughnessMap ? 1.0 : 0.94
         });
 
-        // 2. Geometries (Tall conical pine silhouette with scalloped needle skirts)
-        const trunkGeo = new THREE.CylinderGeometry(0.15, 0.28, 4.5, 8);
-        trunkGeo.translate(0, 2.25, 0);
+        // 2. Geometries: Fluted Tapered Pine Trunk + Layered Alpha-Tested Conifer Needle Bough Tiers
+        const trunkGeo = new THREE.CylinderGeometry(0.10, 0.34, 6.2, 10, 4);
+        const tPos = trunkGeo.attributes.position;
+        for (let i = 0; i < tPos.count; i++) {
+            const vx = tPos.getX(i);
+            const vy = tPos.getY(i);
+            const vz = tPos.getZ(i);
+            const ang = Math.atan2(vz, vx);
+            const baseFlare = vy < -2.2 ? (1.0 + ((-2.2 - vy) / 0.9) * 0.34 * (1 + 0.22 * Math.cos(ang * 5))) : 1.0;
+            const flute = 1.0 + 0.06 * Math.sin(ang * 4 + vy * 1.2);
+            tPos.setX(i, vx * flute * baseFlare);
+            tPos.setZ(i, vz * flute * baseFlare);
+        }
+        trunkGeo.computeVertexNormals();
+        trunkGeo.translate(0, 3.1, 0);
 
-        // Helper: Organic scalloped pine needle skirt with radial flutes & edge droop
-        const createScallopedPineTierGeo = (radius, height, segments) => {
-            const geo = new THREE.ConeGeometry(radius, height, segments, 3, false);
-            const pos = geo.attributes.position;
-            for (let i = 0; i < pos.count; i++) {
-                const y = pos.getY(i);
-                // Perturb lower and mid skirt rings, leaving the peak sharp
-                if (y < height * 0.4) {
-                    const x = pos.getX(i);
-                    const z = pos.getZ(i);
-                    const angle = Math.atan2(z, x);
-                    const scallop = 1.0 + Math.sin(angle * 8.0) * 0.14 + (Math.sin(angle * 16.0) * 0.04);
-                    pos.setX(i, x * scallop);
-                    pos.setZ(i, z * scallop);
-                    pos.setY(i, y - Math.abs(Math.sin(angle * 4.0)) * 0.12);
+        // Helper: Layered Alpha-Tested Kumorin Conifer Needle Bough Tier (replaces faceted ConeGeometry!)
+        const createPineSprayTierGeo = (radius, height, subLayers, spraysPerLayer, baseHex, midHex, tipHex, seed, isApex = false) => {
+            const pos = [];
+            const uv = [];
+            const colors = [];
+            const indices = [];
+            const rand = randomStream(seed);
+            const colBase = new THREE.Color();
+            const colMid = new THREE.Color();
+            const colTip = new THREE.Color();
+
+            const pushPineSpray = (ox, oy, oz, dirX, dirY, dirZ, len, wing, roll, droop, bright) => {
+                const horiz = Math.hypot(dirX, dirZ) || 1;
+                const fx = dirX / horiz;
+                const fz = dirZ / horiz;
+                const sx = -fz;
+                const sz = fx;
+                const cosR = Math.cos(roll);
+                const sinR = Math.sin(roll);
+                const wx = sx * cosR;
+                const wy = sinR;
+                const wz = sz * cosR;
+
+                const shade = (0.82 + rand() * 0.32) * bright;
+                colBase.setHex(baseHex).multiplyScalar(shade);
+                colMid.setHex(midHex).multiplyScalar(shade);
+                colTip.setHex(tipHex).multiplyScalar(shade);
+
+                const baseV = pos.length / 3;
+                const steps = [
+                    { t: 0.0,  w: 0.72, yDrop: 0.0,                        col: colBase },
+                    { t: 0.52, w: 1.05, yDrop: len * (dirY * 0.52 + 0.06), col: colMid },
+                    { t: 1.0,  w: 0.86, yDrop: len * (dirY - droop),       col: colTip }
+                ];
+                for (const st of steps) {
+                    const dist = st.t * len;
+                    const cx = ox + fx * dist;
+                    const cy = oy + st.yDrop;
+                    const cz = oz + fz * dist;
+                    const hw = wing * st.w;
+                    for (const k of [-1, 1]) {
+                        pos.push(cx + wx * k * hw, cy + wy * k * hw, cz + wz * k * hw);
+                        uv.push(k < 0 ? 0 : 1, st.t);
+                        const sTint = k > 0 ? 1.06 : 0.95;
+                        colors.push(st.col.r * sTint, st.col.g * sTint, st.col.b * sTint);
+                    }
+                }
+                indices.push(
+                    baseV + 0, baseV + 1, baseV + 3,
+                    baseV + 0, baseV + 3, baseV + 2,
+                    baseV + 2, baseV + 3, baseV + 5,
+                    baseV + 2, baseV + 5, baseV + 4
+                );
+            };
+
+            for (let li = 0; li < subLayers; li++) {
+                const lf = subLayers > 1 ? li / (subLayers - 1) : 0.5;
+                const layerY = height * (0.06 + lf * 0.80);
+                const layerReach = radius * (isApex ? (1.0 - lf * 0.74) : (1.0 - lf * 0.28));
+                const count = Math.max(5, Math.round(spraysPerLayer * (1.0 - lf * (isApex ? 0.35 : 0.14))));
+                for (let i = 0; i < count; i++) {
+                    const ang = (i / count) * Math.PI * 2 + li * 0.78 + (rand() - 0.5) * 0.28;
+                    const c = Math.cos(ang);
+                    const s = Math.sin(ang);
+                    const len = layerReach * (0.86 + rand() * 0.30);
+                    const wing = len * (0.58 + rand() * 0.14);
+                    const roll = (i % 2 === 0 ? 1 : -1) * (0.22 + rand() * 0.38);
+                    const lift = isApex ? (0.16 + lf * 0.44) : (-0.04 + lf * 0.18);
+                    const droop = isApex ? (0.16 * (1 - lf * 0.65)) : (0.28 - lf * 0.08);
+                    pushPineSpray(
+                        c * 0.14, layerY + (rand() - 0.5) * 0.18, s * 0.14,
+                        c, lift + (rand() - 0.5) * 0.10, s,
+                        len, wing, roll, droop, 0.94 + lf * 0.14
+                    );
                 }
             }
+            if (isApex) {
+                // Soft natural ascending leader tuft crowning the alpine pine peak
+                for (let k = 0; k < 4; k++) {
+                    const ang = (k / 4) * Math.PI * 2 + 0.35;
+                    pushPineSpray(0, height * 0.78, 0, Math.cos(ang), 0.78, Math.sin(ang), 0.82, 0.44, k % 2 ? 0.32 : -0.32, 0.05, 1.12);
+                }
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geo.setIndex(indices);
             geo.computeVertexNormals();
-            geo.translate(0, height / 2, 0);
             return geo;
         };
 
-        const tier1Geo = createScallopedPineTierGeo(2.05, 2.68, 16);
-        const tier2Geo = createScallopedPineTierGeo(1.8, 2.4, 16);
-        const tier3Geo = createScallopedPineTierGeo(1.2, 2.0, 14);
+        const tier1Geo = createPineSprayTierGeo(2.35, 2.25, 3, 7, 0x0e2b20, 0x22553a, 0x417751, 3101, false);
+        const tier2Geo = createPineSprayTierGeo(1.92, 2.15, 3, 6, 0x133326, 0x2c6343, 0x4f875c, 4207, false);
+        const tier3Geo = createPineSprayTierGeo(1.42, 2.25, 3, 6, 0x1a3e2e, 0x3b7451, 0x6c9c7d, 5309, true);
 
         const boulderGeo = new THREE.DodecahedronGeometry(0.85, 1);
 
@@ -97,14 +207,24 @@ export class PineForestSystem {
         this.trunkMesh.castShadow = true;
         this.trunkMesh.receiveShadow = true;
 
+        const updatePineWind = () => {
+            pineWind.value = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+        };
+
         this.crownTier1Mesh = new THREE.InstancedMesh(tier1Geo, needleLowerMat, this.count);
         this.crownTier1Mesh.castShadow = true;
+        this.crownTier1Mesh.receiveShadow = true;
+        this.crownTier1Mesh.onBeforeRender = updatePineWind;
 
         this.crownTier2Mesh = new THREE.InstancedMesh(tier2Geo, needleMidMat, this.count);
         this.crownTier2Mesh.castShadow = true;
+        this.crownTier2Mesh.receiveShadow = true;
+        this.crownTier2Mesh.onBeforeRender = updatePineWind;
 
         this.crownTier3Mesh = new THREE.InstancedMesh(tier3Geo, needleCapMat, this.count);
         this.crownTier3Mesh.castShadow = true;
+        this.crownTier3Mesh.receiveShadow = true;
+        this.crownTier3Mesh.onBeforeRender = updatePineWind;
 
         const boulderCount = 30;
         this.boulderMesh = new THREE.InstancedMesh(boulderGeo, stoneMat, boulderCount);

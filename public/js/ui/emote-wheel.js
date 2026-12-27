@@ -1,6 +1,6 @@
 /**
  * TELETERM 3D — RADIAL EMOTE WHEEL ENGINE
- * 6-Slice Anime Radial Wheel triggered by 'G' key with quest unlock gates and retargeter triggers.
+ * 7-Slice Anime Radial Wheel triggered by 'G' key with quest unlock gates and retargeter triggers.
  */
 
 export class EmoteWheel {
@@ -27,6 +27,14 @@ export class EmoteWheel {
                 name: { en: 'Bow', vi: 'Cúi chào' },
                 desc: { en: 'Respectful anime bow with graceful spinal curvature', vi: 'Cúi người chào trang trọng và kính cẩn phong cách Nhật Bản' },
                 anim: 'Bow',
+                defaultUnlocked: true
+            },
+            {
+                id: 'pray',
+                iconName: 'flower',
+                name: { en: 'Pray', vi: 'Cầu nguyện' },
+                desc: { en: 'Reverent Japanese Gassho prayer with clasped hands and serene breath', vi: 'Chắp tay cầu nguyện trang nghiêm và an yên trước thần điện' },
+                anim: 'Pray',
                 defaultUnlocked: true
             },
             {
@@ -143,7 +151,7 @@ export class EmoteWheel {
         const isVi = lang === 'vi';
 
         const total = this.emotes.length;
-        const radius = 130; // px distance from center
+        const radius = total >= 7 ? 136 : 130; // px distance from center
 
         this.emotes.forEach((emote, idx) => {
             const isUnlocked = emote.defaultUnlocked || unlockedList.includes(emote.id);

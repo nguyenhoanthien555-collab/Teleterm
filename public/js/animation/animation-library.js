@@ -81,62 +81,63 @@ export class AnimationLibrary {
         targets.LeftFoot = { x: nz(-kneeFlexL * 0.3), y: 0, z: 0 };
         targets.RightFoot = { x: nz(-kneeFlexR * 0.3), y: 0, z: 0 };
 
-        // Naturally hanging arms with cascaded breath lag and gentle weight-shift sway
-        targets.LeftUpperArm = { x: -0.11 + weightShift * 1.1, y: 0.05, z: -1.42 - breathShoulder * 0.55 - breathArmLag * 0.4 };
-        targets.RightUpperArm = { x: -0.06 - weightShift * 1.1, y: -0.035, z: 1.39 + breathShoulder * 0.55 + breathArmLag * 0.4 };
-        targets.LeftLowerArm = { x: -0.04, y: -0.23 - breathArmLag * 0.9, z: 0.035 + weightShift * 0.25 };
-        targets.RightLowerArm = { x: -0.07, y: 0.18 + breathArmLag * 0.9, z: -0.03 + weightShift * 0.25 };
-        targets.LeftHand = { x: -0.02 + breathArmLag * 0.35, y: 0, z: -0.02 - breathArmLag * 0.25 };
-        targets.RightHand = { x: -0.02 + breathArmLag * 0.35, y: 0, z: 0.02 + breathArmLag * 0.25 };
+        // Naturally hanging arms clear of the puffed skirt with cascaded breath lag and gentle sway
+        targets.LeftUpperArm = { x: -0.09 + weightShift * 0.9, y: -0.04, z: -1.26 - breathShoulder * 0.45 - breathArmLag * 0.35 };
+        targets.RightUpperArm = { x: -0.07 - weightShift * 0.9, y: 0.04, z: 1.24 + breathShoulder * 0.45 + breathArmLag * 0.35 };
+        targets.LeftLowerArm = { x: -0.04, y: -0.22 - breathArmLag * 0.8, z: -0.04 + weightShift * 0.2 };
+        targets.RightLowerArm = { x: -0.05, y: 0.19 + breathArmLag * 0.8, z: 0.04 + weightShift * 0.2 };
+        targets.LeftHand = { x: 0.02 + breathArmLag * 0.3, y: 0, z: -0.04 - breathArmLag * 0.2 };
+        targets.RightHand = { x: 0.02 + breathArmLag * 0.3, y: 0, z: 0.04 + breathArmLag * 0.2 };
     }
 
     /**
-     * PRAY (Gassho): Reverent shrine prayer with hands clasped gently at sternum height,
-     * tucked elbows, serene spinal/head bow, and calm slow breathing.
+     * PRAY (Gassho): Reverent shrine prayer with palms meeting cleanly at sternum centerline,
+     * elbows tucked comfortably beside ribcage, gentle ~14° head/spine bow, and serene slow breathing.
      */
     static solvePray(time, targets, restHipsY = 0.75) {
-        // Gentle entry blend over first 0.35s, then serene slow ~5.5s breathing
-        const settle = Math.max(0, Math.min(1, time / 0.35));
+        // Gentle entry blend over first 0.32s, then serene slow ~5.5s breathing
+        const settle = Math.max(0, Math.min(1, time / 0.32));
         const ease = settle * settle * (3 - 2 * settle);
         const breath = Math.sin(time * 1.14) * 0.5 + 0.5; // 0..1 calm ~5.5s cycle
-        const breathLift = breath * 0.018;
-        const microSway = Math.sin(time * 0.57) * 0.006;
+        const breathLift = breath * 0.016;
+        const microSway = Math.sin(time * 0.57) * 0.005;
 
         targets.Hips = {
             x: 0.015 * ease,
             y: 0,
-            z: microSway * 0.5,
-            posY: restHipsY - 0.010 * ease + breath * 0.004,
+            z: microSway * 0.4,
+            posY: restHipsY - 0.004 * ease + breath * 0.003,
             posX: 0
         };
 
-        // Slight reverent bow of upper spine, neck, and head
-        targets.Spine = { x: 0.055 * ease + breathLift * 0.25, y: 0, z: -microSway * 0.4 };
-        targets.Chest = { x: 0.065 * ease + breathLift * 0.65, y: 0, z: 0 };
-        targets.UpperChest = { x: 0.045 * ease + breathLift, y: 0, z: 0 };
-        targets.Neck = { x: 0.075 * ease - breathLift * 0.15, y: 0, z: 0 };
-        targets.Head = { x: 0.165 * ease - breathLift * 0.2, y: 0, z: microSway * 0.4 };
+        // Gentle reverent ~14° bow of upper spine, neck, and head
+        targets.Spine = { x: 0.045 * ease + breathLift * 0.25, y: 0, z: -microSway * 0.3 };
+        targets.Chest = { x: 0.055 * ease + breathLift * 0.65, y: 0, z: 0 };
+        targets.UpperChest = { x: 0.040 * ease + breathLift, y: 0, z: 0 };
+        targets.Neck = { x: 0.065 * ease - breathLift * 0.15, y: 0, z: 0 };
+        targets.Head = { x: 0.145 * ease - breathLift * 0.2, y: 0, z: microSway * 0.35 };
 
-        targets.LeftShoulder = { x: 0.04 * ease, y: 0.10 * ease, z: -0.025 * ease - breathLift * 0.4 };
-        targets.RightShoulder = { x: 0.04 * ease, y: -0.10 * ease, z: 0.025 * ease + breathLift * 0.4 };
+        targets.LeftShoulder = { x: 0.04 * ease, y: -0.08 * ease, z: -0.02 * ease - breathLift * 0.35 };
+        targets.RightShoulder = { x: 0.04 * ease, y: 0.08 * ease, z: 0.02 * ease + breathLift * 0.35 };
 
-        // Calm grounded stance with gentle symmetrical knee ease
-        targets.LeftUpperLeg = { x: -0.03, y: 0, z: -0.015 };
-        targets.RightUpperLeg = { x: -0.03, y: 0, z: 0.015 };
-        targets.LeftLowerLeg = { x: 0.06, y: 0, z: 0 };
-        targets.RightLowerLeg = { x: 0.06, y: 0, z: 0 };
-        targets.LeftFoot = { x: -0.03, y: 0, z: 0 };
-        targets.RightFoot = { x: -0.03, y: 0, z: 0 };
+        // Calm grounded stance with symmetrical soft knees keeping soles flat on ground
+        targets.LeftUpperLeg = { x: -0.025, y: 0, z: -0.015 };
+        targets.RightUpperLeg = { x: -0.025, y: 0, z: 0.015 };
+        targets.LeftLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.LeftFoot = { x: -0.025, y: 0, z: 0 };
+        targets.RightFoot = { x: -0.025, y: 0, z: 0 };
 
-        // Gassho clasp: upper arms tucked softly forward-inward, forearms meeting at sternum centerline
-        const handBreath = breathLift * 0.55;
-        targets.LeftUpperArm = { x: -0.58 * ease - handBreath, y: 0.34 * ease, z: -1.10 + 0.14 * ease };
-        targets.RightUpperArm = { x: -0.58 * ease - handBreath, y: -0.34 * ease, z: 1.10 - 0.14 * ease };
-        targets.LeftLowerArm = { x: -0.26 * ease, y: -1.42 * ease, z: 0.52 * ease + handBreath * 0.4 };
-        targets.RightLowerArm = { x: -0.26 * ease, y: 1.42 * ease, z: -0.52 * ease - handBreath * 0.4 };
-        // Palms upright together at chest height
-        targets.LeftHand = { x: 0.22 * ease, y: 0.28 * ease, z: -0.34 * ease };
-        targets.RightHand = { x: 0.22 * ease, y: -0.28 * ease, z: 0.34 * ease };
+        // Gassho clasp: upper arms tucked softly forward-down beside ribcage; negative LeftLowerArm.z
+        // and positive RightLowerArm.z fold forearms INWARD toward sternum (never outward T-pose)
+        const handBreath = breathLift * 0.5;
+        targets.LeftUpperArm = { x: -0.52 * ease - handBreath, y: -0.26 * ease, z: -1.24 + 0.06 * ease };
+        targets.RightUpperArm = { x: -0.52 * ease - handBreath, y: 0.26 * ease, z: 1.24 - 0.06 * ease };
+        targets.LeftLowerArm = { x: 0.12 * ease, y: -1.52 * ease, z: -0.44 * ease - handBreath * 0.3 };
+        targets.RightLowerArm = { x: 0.12 * ease, y: 1.52 * ease, z: 0.44 * ease + handBreath * 0.3 };
+        // Palms upright facing each other at sternum centerline
+        targets.LeftHand = { x: 0.08 * ease, y: 0.18 * ease, z: -0.18 * ease };
+        targets.RightHand = { x: 0.08 * ease, y: -0.18 * ease, z: 0.18 * ease };
     }
 
     /**
@@ -510,7 +511,7 @@ export class AnimationLibrary {
 
     /**
      * DRINKING POSE SOLVER: Explicit mouth alignment with anatomically accurate arm raise,
-     * elbow flexion, wrist tilt toward lips, and head tilt back.
+     * elbow kept comfortably below eye level, wrist tilt toward lips, and subtle head tilt back.
      * Implements Sections 13, 14, 15 of Master Interaction & Inventory Spec.
      */
     static solveDrinkingPose(raiseFactor, tiltFactor, targets, restHipsY = 0.75) {
@@ -520,273 +521,377 @@ export class AnimationLibrary {
         if (targets.Hips && targets.Hips.posY === undefined) {
             targets.Hips = { x: 0, y: 0, z: 0, posY: restHipsY };
         }
-        // Head tilts gently back to drink as can reaches mouth
-        targets.Head = { x: -0.22 * t, y: 0, z: 0 };
+        // Gentle head tilt back to sip while keeping face brightly visible
+        targets.Head = { x: -0.15 * t, y: -0.04 * s, z: 0.04 * s };
+        targets.Neck = { x: -0.04 * t, y: 0, z: 0 };
 
-        // Right arm raises smoothly from idle to mouth
-        const armX = THREE_LERP(-0.16, -1.20, s);
-        const armY = THREE_LERP(-0.08, 1.10, s);
-        const armZ = THREE_LERP(1.06, 0.94, s);
+        // Right upper arm lifts forward & comfortably down-outward so elbow stays below face
+        const armX = THREE_LERP(-0.08, -0.78, s);
+        const armY = THREE_LERP(0.04, 0.54, s);
+        const armZ = THREE_LERP(1.24, 1.04, s);
 
-        // Forearm flexes upward and inward directly toward the lips
-        const foreX = THREE_LERP(-0.12, -0.16, s);
-        const foreY = THREE_LERP(0.24, 2.20, s);
-        const foreZ = THREE_LERP(-0.06, 0.10, s);
+        // Forearm flexes cleanly upward-inward toward mouth without crossing across eyes
+        const foreX = THREE_LERP(-0.05, 0.12, s);
+        const foreY = THREE_LERP(0.20, 1.88, s);
+        const foreZ = THREE_LERP(0.04, 0.38, s);
 
-        // Wrist tilts can rim to mouth contact
-        const handX = THREE_LERP(-0.05, -0.48, s);
-        const handY = THREE_LERP(0.0, -0.56, s);
-        const handZ = THREE_LERP(0.04, -0.48, s);
+        // Wrist tilts rim smoothly toward lips
+        const handX = THREE_LERP(0.02, -0.24 - 0.16 * t, s);
+        const handY = THREE_LERP(0.0, -0.32, s);
+        const handZ = THREE_LERP(0.04, 0.16, s);
 
         targets.RightUpperArm = { x: armX, y: armY, z: armZ };
         targets.RightLowerArm = { x: foreX, y: foreY, z: foreZ };
         targets.RightHand = { x: handX, y: handY, z: handZ };
 
         if (!targets.LeftUpperArm) {
-            targets.LeftUpperArm = { x: -0.16, y: 0.08, z: -1.06 };
-            targets.LeftLowerArm = { x: -0.12, y: -0.24, z: 0.06 };
-            targets.LeftHand = { x: -0.05, y: 0, z: -0.04 };
+            targets.LeftUpperArm = { x: -0.09, y: -0.04, z: -1.26 };
+            targets.LeftLowerArm = { x: -0.04, y: -0.22, z: -0.04 };
+            targets.LeftHand = { x: 0.02, y: 0, z: -0.04 };
         }
     }
 
     /**
-     * DRINK CAN: One-shot progress evaluation
+     * DRINK CAN / KANPAI: Cheerful toast raise -> natural sip arc -> graceful lower
      */
     static solveDrinkCan(progress, targets, restHipsY = 0.75) {
         const p = Math.max(0, Math.min(1, progress));
         let raiseFactor = 0;
         let tiltFactor = 0;
+        let toastLift = 0;
 
-        if (p < 0.35) {
-            raiseFactor = p / 0.35;
-            tiltFactor = raiseFactor * 0.5;
-        } else if (p < 0.70) {
-            raiseFactor = 1.0;
-            const sipProgress = (p - 0.35) / 0.35;
-            tiltFactor = 0.5 + Math.sin(sipProgress * Math.PI) * 0.5;
+        if (p < 0.28) {
+            // Phase 1: Cheerful Kanpai toast raise forward-up
+            const u = p / 0.28;
+            toastLift = u * u * (3 - 2 * u);
+            raiseFactor = toastLift * 0.72;
+            tiltFactor = 0.10 * toastLift;
+        } else if (p < 0.72) {
+            // Phase 2: Bring hand smoothly to mouth and take a refreshing sip
+            const u = (p - 0.28) / 0.44;
+            const sipCurve = Math.sin(u * Math.PI);
+            toastLift = Math.max(0, 1 - u * 2.4);
+            raiseFactor = THREE_LERP(0.72, 1.0, Math.min(1, u * 2.2));
+            tiltFactor = 0.25 + sipCurve * 0.75;
         } else {
-            raiseFactor = 1.0 - (p - 0.70) / 0.30;
-            tiltFactor = raiseFactor * 0.5;
+            // Phase 3: Graceful lower back to relaxed side
+            const u = (p - 0.72) / 0.28;
+            const down = 1 - u * u * (3 - 2 * u);
+            raiseFactor = down;
+            tiltFactor = down * 0.25;
         }
 
+        targets.Hips = { x: -0.01 * raiseFactor, y: -0.04 * toastLift, z: 0.02 * toastLift, posY: restHipsY + 0.005 * toastLift };
+        targets.Spine = { x: -0.03 * toastLift, y: -0.05 * toastLift, z: -0.015 * toastLift };
+        targets.Chest = { x: -0.02 * toastLift, y: -0.04 * toastLift, z: 0 };
+        targets.RightShoulder = { x: -0.03 * raiseFactor, y: 0.04 * toastLift, z: -0.03 * toastLift };
+        targets.LeftShoulder = { x: 0, y: 0, z: -0.01 };
+
         this.solveDrinkingPose(raiseFactor, tiltFactor, targets, restHipsY);
+
+        // During cheerful toast peak, extend slightly forward-out so face stays bright & open
+        if (toastLift > 0.01 && targets.RightUpperArm && targets.RightLowerArm) {
+            targets.RightUpperArm.x -= 0.16 * toastLift;
+            targets.RightUpperArm.z -= 0.16 * toastLift;
+            targets.RightLowerArm.y -= 0.35 * toastLift;
+        }
+        // Keep left arm neatly relaxed outside skirt
+        targets.LeftUpperArm = { x: -0.09, y: -0.04, z: -1.26 };
+        targets.LeftLowerArm = { x: -0.04, y: -0.22, z: -0.04 };
+        targets.LeftHand = { x: 0.02, y: 0, z: -0.04 };
     }
 
     /**
-     * CELEBRATE: Joyful anime cheer with energetic bounce, alternating arm pump, and wrist flourish
+     * CELEBRATE: Joyful anime cheer with both arms raised cleanly in an open overhead V,
+     * energetic bounce, alternating arm pump, and wrist flourish (ZERO crossed arms!).
      */
     static solveCelebrate(time, targets, restHipsY = 0.75) {
         const beat = time * 6.2;
-        const bounce = Math.sin(beat) * 0.028;
+        const bounce = Math.sin(beat) * 0.022;
         const sway = Math.sin(beat * 0.5) * 0.045;
         const armPump = Math.sin(beat - 0.25) * 0.14;
         const wristLag = Math.sin(beat - 0.65) * 0.18;
-        const kneeSpring = Math.max(0, -Math.sin(beat)) * 0.14;
+        const kneeSpring = Math.max(0, -Math.sin(beat)) * 0.12;
 
-        targets.Hips = { x: -0.03, y: sway * 0.5, z: sway * 0.45, posY: restHipsY + bounce, posX: sway * 0.22 };
-        targets.Spine = { x: -0.05 + bounce * 0.8, y: -sway * 0.4, z: -sway * 0.3 };
-        targets.Chest = { x: -0.04 + bounce * 0.6, y: 0, z: -sway * 0.2 };
+        targets.Hips = { x: -0.025, y: sway * 0.5, z: sway * 0.45, posY: restHipsY - kneeSpring * 0.06 + Math.max(0, bounce) * 0.65, posX: sway * 0.22 };
+        targets.Spine = { x: -0.045 + bounce * 0.6, y: -sway * 0.4, z: -sway * 0.3 };
+        targets.Chest = { x: -0.04 + bounce * 0.5, y: 0, z: -sway * 0.2 };
         targets.UpperChest = { x: 0.03 + Math.sin(beat - 0.2) * 0.03, y: 0, z: 0 };
         targets.Neck = { x: -0.04, y: 0, z: sway * 0.3 };
-        targets.Head = { x: -0.20 + Math.sin(beat - 0.4) * 0.05, y: sway * 0.8, z: sway * 1.1 };
+        targets.Head = { x: -0.14 + Math.sin(beat - 0.4) * 0.05, y: sway * 0.8, z: sway * 1.0 };
 
-        targets.LeftShoulder = { x: 0, y: 0, z: -0.06 - armPump * 0.15 };
-        targets.RightShoulder = { x: 0, y: 0, z: 0.06 + armPump * 0.15 };
+        targets.LeftShoulder = { x: 0, y: 0, z: 0.08 + armPump * 0.15 };
+        targets.RightShoulder = { x: 0, y: 0, z: -0.08 - armPump * 0.15 };
 
-        targets.LeftUpperLeg = { x: -kneeSpring * 0.5, y: 0, z: -0.04 };
-        targets.RightUpperLeg = { x: -kneeSpring * 0.5, y: 0, z: 0.04 };
+        targets.LeftUpperLeg = { x: -kneeSpring * 0.52, y: 0, z: -0.04 };
+        targets.RightUpperLeg = { x: -kneeSpring * 0.52, y: 0, z: 0.04 };
         targets.LeftLowerLeg = { x: kneeSpring, y: 0, z: 0 };
         targets.RightLowerLeg = { x: kneeSpring, y: 0, z: 0 };
-        targets.LeftFoot = { x: -kneeSpring * 0.4, y: 0, z: 0 };
-        targets.RightFoot = { x: -kneeSpring * 0.4, y: 0, z: 0 };
+        targets.LeftFoot = { x: -kneeSpring * 0.48, y: 0, z: 0 };
+        targets.RightFoot = { x: -kneeSpring * 0.48, y: 0, z: 0 };
 
-        targets.LeftUpperArm = { x: -1.52 + armPump, y: 0.06, z: -2.42 - armPump * 0.35 };
-        targets.LeftLowerArm = { x: -0.06, y: -0.42 + armPump * 0.4, z: 0.08 + wristLag * 0.25 };
-        targets.LeftHand = { x: 0.08 + wristLag * 0.5, y: 0, z: -0.10 - wristLag };
+        // Positive LeftUpperArm.z / negative RightUpperArm.z raises arms cleanly UPWARD in an open V!
+        targets.LeftUpperArm = { x: 0.18 + armPump * 0.35, y: -0.22, z: 0.96 + armPump * 0.35 };
+        targets.LeftLowerArm = { x: 0.06, y: -0.28 + armPump * 0.25, z: 0.22 + wristLag * 0.20 };
+        targets.LeftHand = { x: 0.08 + wristLag * 0.4, y: 0, z: 0.12 + wristLag * 0.6 };
 
-        targets.RightUpperArm = { x: -1.52 - armPump, y: -0.06, z: 2.42 - armPump * 0.35 };
-        targets.RightLowerArm = { x: -0.06, y: 0.42 - armPump * 0.4, z: -0.08 - wristLag * 0.25 };
-        targets.RightHand = { x: 0.08 - wristLag * 0.5, y: 0, z: 0.10 + wristLag };
+        targets.RightUpperArm = { x: 0.18 - armPump * 0.35, y: 0.22, z: -0.96 + armPump * 0.35 };
+        targets.RightLowerArm = { x: 0.06, y: 0.28 - armPump * 0.25, z: -0.22 - wristLag * 0.20 };
+        targets.RightHand = { x: 0.08 - wristLag * 0.4, y: 0, z: -0.12 - wristLag * 0.6 };
     }
 
     /**
-     * WAVE: Friendly lively greeting with organic shoulder lead, breathing, and delayed wrist follow-through
+     * WAVE: Friendly raised hand wave beside head/shoulder with natural ~95° elbow bend,
+     * playful delayed wrist sway, charming head tilt, and opposite arm neatly beside skirt.
      */
     static solveWave(time, targets, restHipsY = 0.75, hand = 'Right') {
         const other = hand === 'Right' ? 'Left' : 'Right';
         const side = hand === 'Right' ? 1 : -1;
-        const lift = Math.max(0, Math.min(1, time / .28, (2.4 - time) / .40));
+        const lift = Math.max(0, Math.min(1, time / 0.28, (2.4 - time) / 0.40));
         const raised = lift * lift * (3 - 2 * lift);
         const breath = Math.sin(time * 2.1) * 0.012;
-        const sway = Math.sin(time * 3.5) * 0.014 * raised;
-        const wave = Math.sin((time - .25) * 8.7) * 0.21 * raised;
-        const wristWave = Math.sin((time - .35) * 8.7) * 0.24 * raised;
+        const sway = Math.sin(time * 3.2) * 0.014 * raised;
+        const wave = Math.sin((time - 0.22) * 8.4) * 0.20 * raised;
+        const wristWave = Math.sin((time - 0.34) * 8.4) * 0.26 * raised;
 
-        targets.Hips = { x: 0, y: sway * 0.5, z: sway, posY: restHipsY + Math.abs(sway) * 0.005 + breath * 0.15 };
-        targets.Spine = { x: 0.02 + breath * 0.3, y: sway * 0.8, z: -sway * 0.35 };
-        targets.Chest = { x: 0.02 + breath * 0.7, y: 0, z: -sway * 0.2 };
+        targets.Hips = { x: 0.01, y: sway * 0.45, z: sway * 0.9, posY: restHipsY - 0.004 + breath * 0.12 };
+        targets.Spine = { x: 0.015 + breath * 0.3, y: sway * 0.7, z: -sway * 0.4 };
+        targets.Chest = { x: 0.015 + breath * 0.65, y: -0.04 * side * raised, z: -sway * 0.25 };
         targets.UpperChest = { x: breath, y: 0, z: 0 };
-        targets.Head = { x: -0.04, y: -0.10 * side, z: (0.08 + Math.sin(time * 3.5 - 0.3) * 0.045) * side };
-        targets.Neck = { x: 0, y: -0.03 * side, z: 0.025 * side };
+        targets.Neck = { x: 0, y: -0.03 * side * raised, z: 0.03 * side * raised };
+        targets.Head = {
+            x: -0.04,
+            y: -0.08 * side * raised,
+            z: (0.11 + Math.sin(time * 3.2 - 0.3) * 0.04) * side * raised
+        };
 
-        // A small shoulder lift leads the elbow; the wrist follows the forearm with phase delay.
-        targets[hand + 'Shoulder'] = { x: 0, y: 0, z: (0.05 * raised + breath * 0.4) * side };
-        targets[other + 'Shoulder'] = { x: 0, y: 0, z: (-0.015 - breath * 0.4) * side };
+        // Soft stance legs grounded cleanly
+        targets.LeftUpperLeg = { x: -0.025, y: 0, z: -0.02 };
+        targets.RightUpperLeg = { x: -0.025, y: 0, z: 0.02 };
+        targets.LeftLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.LeftFoot = { x: -0.025, y: 0, z: 0 };
+        targets.RightFoot = { x: -0.025, y: 0, z: 0 };
 
-        targets[hand + 'UpperArm'] = { x: -.08 - raised * .36, y: (-.04 + raised * .16) * side, z: (1.26 - raised * 1.45) * side };
-        targets[hand + 'LowerArm'] = { x: -.06 - raised * .12, y: (.18 + wave * .5) * side, z: (-.12 - raised * .84 + wave) * side };
-        targets[hand + 'Hand'] = { x: raised * .12, y: wave * .24 * side, z: wristWave * side };
+        // Gentle shoulder lead on waving side
+        targets[hand + 'Shoulder'] = { x: 0, y: 0.04 * side * raised, z: (-0.06 * raised + breath * 0.35) * side };
+        targets[other + 'Shoulder'] = { x: 0, y: 0, z: (-0.01 - breath * 0.35) * side };
 
-        targets[other + 'UpperArm'] = { x: -.14 + sway * 0.6, y: .06 * side, z: (-1.20 - breath * 0.3) * side };
-        targets[other + 'LowerArm'] = { x: -.08, y: (-.22 + sway * 0.8) * side, z: .08 * side };
-        targets[other + 'Hand'] = { x: -.04, y: 0, z: -.02 * side };
+        // Waving arm: elbow stays near shoulder height (z ≈ +0.16*side) with cheerful ~95° upward wave beside face
+        targets[hand + 'UpperArm'] = {
+            x: THREE_LERP(-0.08, -0.24, raised),
+            y: THREE_LERP(0.04, 0.32, raised) * side,
+            z: THREE_LERP(1.24, 0.16, raised) * side
+        };
+        targets[hand + 'LowerArm'] = {
+            x: THREE_LERP(-0.05, 0.10, raised),
+            y: THREE_LERP(0.19, 0.34, raised) * side + wave * 0.32 * side,
+            z: THREE_LERP(0.04, -1.56, raised) * side + wave * side
+        };
+        targets[hand + 'Hand'] = {
+            x: 0.08 * raised,
+            y: wave * 0.24 * side,
+            z: (0.04 + wristWave) * side
+        };
+
+        // Opposite arm hangs cleanly just outside skirt (zero outward flare!)
+        targets[other + 'UpperArm'] = { x: -0.09 + sway * 0.5, y: -0.04 * side, z: (-1.26 - breath * 0.3) * side };
+        targets[other + 'LowerArm'] = { x: -0.04, y: (-0.22 + sway * 0.5) * side, z: -0.04 * side };
+        targets[other + 'Hand'] = { x: 0.02, y: 0, z: -0.04 * side };
     }
 
     /**
-     * BOW: Respectful Japanese anime bow with graceful spinal curvature and delayed arm follow-through
+     * BOW: Respectful Japanese ~35° anime bow (descend -> hold -> rise) with grounded legs
+     * and both arms hanging neatly along the front of the thighs (ZERO outward flaring!).
      */
     static solveBow(time, targets, restHipsY = 0.75) {
-        // Smooth cyclical bow curve: descend, hold, rise
-        const cycle = (time * 1.5) % (Math.PI * 2);
-        const bowCurve = Math.max(0, Math.sin(cycle));
-        const s = bowCurve * bowCurve * (3 - 2 * bowCurve); // S-curve ease
-        const lagCurve = Math.max(0, Math.sin(Math.max(0, cycle - 0.14)));
-        const sLag = lagCurve * lagCurve * (3 - 2 * lagCurve);
-        const breath = Math.sin(time * 1.7) * 0.010 * (1 - s * 0.7);
+        // Synced cleanly to 1.8s duration (descend 0..0.52s -> hold 0.52..1.18s -> rise 1.18..1.80s)
+        const period = 1.85;
+        const phase = ((time % period) + period) % period;
+        const evalBow = (t) => {
+            if (t < 0.52) {
+                const u = t / 0.52;
+                return u * u * (3 - 2 * u);
+            }
+            if (t < 1.18) return 1.0;
+            const u = Math.min(1, (t - 1.18) / 0.62);
+            return 1.0 - u * u * (3 - 2 * u);
+        };
+        const s = evalBow(phase);
+        const sLag = evalBow(Math.max(0, phase - 0.10));
+        const breath = Math.sin(time * 1.7) * 0.008 * (1 - s * 0.75);
 
-        targets.Hips = { x: -0.08 * s, y: 0, z: 0, posY: restHipsY - 0.03 * s + breath * 0.1 };
-        targets.Spine = { x: 0.34 * s + breath * 0.3, y: 0, z: 0 };
-        targets.Chest = { x: 0.22 * s + breath * 0.6, y: 0, z: 0 };
-        targets.UpperChest = { x: 0.12 * s + breath, y: 0, z: 0 };
-        targets.Head = { x: 0.24 * sLag, y: 0, z: 0 }; // Natural gaze lowered slightly lagging spine
-        targets.Neck = { x: 0.08 * sLag, y: 0, z: 0 };
+        // Grounded legs with matching tiny knee flex so boots stay firmly on top of the floor
+        const knee = 0.06 * s;
+        targets.Hips = { x: 0.07 * s, y: 0, z: 0, posY: restHipsY - 0.005 * s + breath * 0.1 };
+        targets.Spine = { x: 0.25 * s + breath * 0.25, y: 0, z: 0 };
+        targets.Chest = { x: 0.18 * s + breath * 0.5, y: 0, z: 0 };
+        targets.UpperChest = { x: 0.10 * s + breath, y: 0, z: 0 };
+        targets.Neck = { x: 0.07 * sLag, y: 0, z: 0 };
+        targets.Head = { x: 0.17 * sLag, y: 0, z: 0 }; // Respectful lowered gaze
 
-        targets.LeftShoulder = { x: 0.05 * s, y: 0, z: -0.02 * s };
-        targets.RightShoulder = { x: 0.05 * s, y: 0, z: 0.02 * s };
+        targets.LeftShoulder = { x: 0.05 * s, y: -0.04 * s, z: -0.02 * s };
+        targets.RightShoulder = { x: 0.05 * s, y: 0.04 * s, z: 0.02 * s };
 
-        // Grounded stance with slight knee flex
-        targets.LeftUpperLeg = { x: 0.06 * s, y: 0, z: -0.02 };
-        targets.RightUpperLeg = { x: 0.06 * s, y: 0, z: 0.02 };
-        targets.LeftLowerLeg = { x: -0.04 * s, y: 0, z: 0 };
-        targets.RightLowerLeg = { x: -0.04 * s, y: 0, z: 0 };
+        targets.LeftUpperLeg = { x: -knee * 0.5, y: 0, z: -0.015 };
+        targets.RightUpperLeg = { x: -knee * 0.5, y: 0, z: 0.015 };
+        targets.LeftLowerLeg = { x: knee, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: knee, y: 0, z: 0 };
+        targets.LeftFoot = { x: -knee * 0.5, y: 0, z: 0 };
+        targets.RightFoot = { x: -knee * 0.5, y: 0, z: 0 };
 
-        // Hands slide gracefully along front of thighs with soft elbow/wrist lag
-        targets.LeftUpperArm = { x: -0.26 * s - 0.10, y: 0.15 * s, z: -1.10 + 0.25 * s };
-        targets.RightUpperArm = { x: -0.26 * s - 0.10, y: -0.15 * s, z: 1.10 - 0.25 * s };
-        targets.LeftLowerArm = { x: -0.15 * sLag, y: -0.45 * sLag, z: 0.12 * sLag };
-        targets.RightLowerArm = { x: -0.15 * sLag, y: 0.45 * sLag, z: -0.12 * sLag };
-        targets.LeftHand = { x: 0.10 * sLag, y: 0, z: -0.03 * sLag };
-        targets.RightHand = { x: 0.10 * sLag, y: 0, z: 0.03 * sLag };
+        // Both arms hang neatly along the front-outer thighs (clear of puffed apron, ZERO outward flare!)
+        targets.LeftUpperArm = { x: -0.32 * s - 0.09, y: -0.05 * s, z: -1.24 - 0.02 * s };
+        targets.RightUpperArm = { x: -0.32 * s - 0.09, y: 0.05 * s, z: 1.24 + 0.02 * s };
+        targets.LeftLowerArm = { x: -0.04 * sLag, y: -0.24 - 0.16 * sLag, z: -0.04 * sLag };
+        targets.RightLowerArm = { x: -0.04 * sLag, y: 0.24 + 0.16 * sLag, z: 0.04 * sLag };
+        targets.LeftHand = { x: 0.05 * sLag, y: 0, z: -0.04 * sLag };
+        targets.RightHand = { x: 0.05 * sLag, y: 0, z: 0.04 * sLag };
     }
 
     /**
-     * MEDITATE / ZEN: Serene seated lotus/kneeling posture with deep calm breathing
+     * MEDITATE / ZEN: Serene seated seiza posture cleanly grounded on top of floor,
+     * straight calm spine, deep slow breathing, and hands resting gently on lap/thighs.
      */
     static solveMeditate(time, targets, restHipsY = 0.75) {
-        const deepBreath = Math.sin(time * 1.15) * 0.024;
-        const upperBreath = Math.sin(time * 1.15 - 0.22) * 0.026;
+        const deepBreath = Math.sin(time * 1.15) * 0.020;
+        const upperBreath = Math.sin(time * 1.15 - 0.22) * 0.022;
 
-        // Hips grounded in lotus / tatami seiza
-        targets.Hips = { x: 0.02, y: 0, z: 0, posY: 0.30 + deepBreath * 0.005 };
-        targets.Spine = { x: -0.02 + deepBreath * 0.2, y: 0, z: 0 }; // Straight serene posture
-        targets.Chest = { x: deepBreath * 0.8, y: 0, z: 0 };
+        // Calibrated seiza hip height so folded calves & boots rest cleanly ON TOP of floor (bootY ≈ +0.003m!)
+        targets.Hips = { x: 0.02, y: 0, z: 0, posY: 0.330 + deepBreath * 0.004 };
+        targets.Spine = { x: -0.02 + deepBreath * 0.2, y: 0, z: 0 };
+        targets.Chest = { x: deepBreath * 0.7, y: 0, z: 0 };
         targets.UpperChest = { x: upperBreath, y: 0, z: 0 };
-        targets.Head = { x: 0.08 - upperBreath * 0.15, y: 0, z: 0 }; // Eyes gently closed / lowered
         targets.Neck = { x: 0.02, y: 0, z: 0 };
-        targets.LeftShoulder = { x: 0, y: 0, z: -upperBreath * 0.45 };
-        targets.RightShoulder = { x: 0, y: 0, z: upperBreath * 0.45 };
+        targets.Head = { x: 0.07 - upperBreath * 0.15, y: 0, z: 0 };
+        targets.LeftShoulder = { x: 0, y: 0, z: -upperBreath * 0.4 };
+        targets.RightShoulder = { x: 0, y: 0, z: upperBreath * 0.4 };
 
-        // Traditional Japanese folded knees / crossed legs
-        targets.LeftUpperLeg = { x: -0.92, y: 0.04, z: -0.10 };
-        targets.RightUpperLeg = { x: -0.92, y: -0.04, z: 0.10 };
-        targets.LeftLowerLeg = { x: 2.25, y: 0, z: -0.02 };
-        targets.RightLowerLeg = { x: 2.25, y: 0, z: 0.02 };
-        targets.LeftFoot = { x: -1.35, y: 0, z: 0 };
-        targets.RightFoot = { x: -1.35, y: 0, z: 0 };
+        // Traditional Japanese seiza folded knees & level tucked boots resting cleanly on ground
+        targets.LeftUpperLeg = { x: -0.86, y: 0.03, z: -0.06 };
+        targets.RightUpperLeg = { x: -0.86, y: -0.03, z: 0.06 };
+        targets.LeftLowerLeg = { x: 2.38, y: 0, z: -0.02 };
+        targets.RightLowerLeg = { x: 2.38, y: 0, z: 0.02 };
+        targets.LeftFoot = { x: -1.52, y: 0, z: 0 };
+        targets.RightFoot = { x: -1.52, y: 0, z: 0 };
 
-        // Hands resting peacefully on thighs in serene dhyana mudra
-        targets.LeftUpperArm = { x: -0.22, y: 0.08, z: -1.22 };
-        targets.RightUpperArm = { x: -0.22, y: -0.08, z: 1.22 };
-        targets.LeftLowerArm = { x: -0.18, y: -0.72, z: 0.18 };
-        targets.RightLowerArm = { x: -0.18, y: 0.72, z: -0.18 };
-        targets.LeftHand = { x: 0.12, y: 0.08, z: -0.05 };
-        targets.RightHand = { x: 0.12, y: -0.08, z: 0.05 };
+        // Hands resting peacefully inward on thighs / lap (dhyana mudra; refined by lap IK in retargeter)
+        targets.LeftUpperArm = { x: -0.24, y: -0.10, z: -1.26 };
+        targets.RightUpperArm = { x: -0.24, y: 0.10, z: 1.26 };
+        targets.LeftLowerArm = { x: -0.06, y: -1.02, z: -0.34 };
+        targets.RightLowerArm = { x: -0.06, y: 1.02, z: 0.34 };
+        targets.LeftHand = { x: 0.10, y: 0.12, z: -0.08 };
+        targets.RightHand = { x: 0.10, y: -0.12, z: 0.08 };
     }
 
     /**
-     * VIBE DANCE: Expressive rhythmic anime dance with dynamic hip sway, shoulder groove, and wrist follow-through
+     * VIBE DANCE: Cute expressive anime groove with rhythmic hip sway, grounded beat bounce,
+     * and natural alternating bent-elbow arm grooves in front of torso (never flared straight!).
      */
     static solveVibeDance(time, targets, restHipsY = 0.75) {
-        const beat = time * Math.PI * 3.2;
-        const shift = Math.sin(beat * .5);
-        const torsion = Math.cos(beat * .5 - .42);
-        const dip = .5 + .5 * Math.cos(beat);
-        const headBounce = .5 + .5 * Math.cos(beat - .35);
-        const knee = .11 + .15 * dip;
-        targets.Hips = { x: .03, y: .075 * torsion, z: .065 * shift, posY: restHipsY - .009 - .014 * dip, posX: .033 * shift };
-        targets.Spine = { x: .06 * dip, y: -.085 * torsion, z: -.05 * shift };
-        targets.Chest = { x: .02, y: -.035 * torsion, z: -.027 * shift };
-        targets.UpperChest = { x: -.018 * dip, y: .025 * torsion, z: 0 };
-        targets.Neck = { x: .015 * headBounce, y: .015 * torsion, z: -.015 * shift };
-        targets.Head = { x: -.05 + .048 * headBounce, y: .038 * torsion, z: -.042 * shift };
+        const beat = time * Math.PI * 3.0;
+        const shift = Math.sin(beat * 0.5);
+        const torsion = Math.cos(beat * 0.5 - 0.40);
+        const dip = 0.5 + 0.5 * Math.cos(beat);
+        const headBounce = 0.5 + 0.5 * Math.cos(beat - 0.32);
+        const knee = 0.07 + 0.11 * dip;
 
-        // Subtle rhythmic shoulder pop
-        targets.LeftShoulder = { x: 0, y: .03 * torsion, z: -.035 * Math.max(0, shift) };
-        targets.RightShoulder = { x: 0, y: -.03 * torsion, z: .035 * Math.max(0, -shift) };
+        targets.Hips = {
+            x: 0.02,
+            y: 0.08 * torsion,
+            z: 0.06 * shift,
+            posY: restHipsY - 0.004 - 0.011 * dip,
+            posX: 0.032 * shift
+        };
+        targets.Spine = { x: 0.04 * dip, y: -0.085 * torsion, z: -0.048 * shift };
+        targets.Chest = { x: 0.015, y: -0.04 * torsion, z: -0.026 * shift };
+        targets.UpperChest = { x: -0.015 * dip, y: 0.025 * torsion, z: 0 };
+        targets.Neck = { x: 0.015 * headBounce, y: 0.02 * torsion, z: -0.018 * shift };
+        targets.Head = { x: -0.04 + 0.045 * headBounce, y: 0.045 * torsion, z: -0.055 * shift };
 
-        // Keep the weight over the supporting leg while the other knee relaxes.
-        targets.LeftUpperLeg = { x: -knee * .55, y: .02, z: -.06 - .054 * shift };
-        targets.RightUpperLeg = { x: -knee * .55, y: -.02, z: .06 - .054 * shift };
-        targets.LeftLowerLeg = { x: knee + .06 * Math.max(0, -shift), y: 0, z: 0 };
-        targets.RightLowerLeg = { x: knee + .06 * Math.max(0, shift), y: 0, z: 0 };
-        targets.LeftFoot = { x: -.04 - knee * .35, y: 0, z: -.016 };
-        targets.RightFoot = { x: -.04 - knee * .35, y: 0, z: .016 };
+        // Rhythmic shoulder pop
+        targets.LeftShoulder = { x: 0, y: -0.03 * torsion, z: -0.035 * Math.max(0, shift) };
+        targets.RightShoulder = { x: 0, y: 0.03 * torsion, z: 0.035 * Math.max(0, -shift) };
 
-        const swing = Math.sin(beat * .5 - .42);
-        const hands = Math.sin(beat * .5 - .78);
-        targets.LeftUpperArm = { x: -.30 + .19 * swing, y: .12, z: -1.24 + .19 * swing };
-        targets.RightUpperArm = { x: -.30 - .19 * swing, y: -.12, z: 1.24 + .19 * swing };
-        targets.LeftLowerArm = { x: -.12, y: -.63 + .24 * swing, z: .19 + .13 * swing };
-        targets.RightLowerArm = { x: -.12, y: .63 + .24 * swing, z: -.19 + .13 * swing };
-        targets.LeftHand = { x: .08 + .075 * hands, y: .04 * hands, z: .13 * hands };
-        targets.RightHand = { x: .08 - .075 * hands, y: -.04 * hands, z: .13 * hands };
+        // Grounded bouncy knees with matching ankle counter-flex so boots stay planted on floor
+        const kneeL = knee + 0.04 * Math.max(0, -shift);
+        const kneeR = knee + 0.04 * Math.max(0, shift);
+        targets.LeftUpperLeg = { x: -kneeL * 0.52, y: 0.02, z: -0.045 - 0.04 * shift };
+        targets.RightUpperLeg = { x: -kneeR * 0.52, y: -0.02, z: 0.045 - 0.04 * shift };
+        targets.LeftLowerLeg = { x: kneeL, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: kneeR, y: 0, z: 0 };
+        targets.LeftFoot = { x: -kneeL * 0.48, y: 0, z: -0.012 };
+        targets.RightFoot = { x: -kneeR * 0.48, y: 0, z: 0.012 };
+
+        // Cute alternating idol arm groove: one arm pops cheerfully up-forward while the opposite swings relaxed near waist
+        const swing = Math.sin(beat * 0.5 - 0.32);
+        const grooveL = 0.5 + 0.5 * swing;
+        const grooveR = 0.5 - 0.5 * swing;
+        const hands = Math.sin(beat * 0.5 - 0.72);
+
+        targets.LeftUpperArm = {
+            x: -0.22 - 0.48 * grooveL,
+            y: -0.08 - 0.16 * grooveL,
+            z: -1.24 + 0.52 * grooveL
+        };
+        targets.RightUpperArm = {
+            x: -0.22 - 0.48 * grooveR,
+            y: 0.08 + 0.16 * grooveR,
+            z: 1.24 - 0.52 * grooveR
+        };
+        // Expressive alternating bent elbows: lifted arm folds playfully upward-inward, lower arm relaxes naturally
+        targets.LeftLowerArm = {
+            x: 0.06 * grooveL,
+            y: -0.58 - 0.92 * grooveL,
+            z: -0.08 - 0.18 * grooveL
+        };
+        targets.RightLowerArm = {
+            x: 0.06 * grooveR,
+            y: 0.58 + 0.92 * grooveR,
+            z: 0.08 + 0.18 * grooveR
+        };
+        targets.LeftHand = { x: 0.10 + 0.20 * hands, y: 0.12 * hands, z: -0.10 - 0.16 * hands };
+        targets.RightHand = { x: 0.10 - 0.20 * hands, y: -0.12 * hands, z: 0.10 - 0.16 * hands };
     }
 
     /**
-     * PHOTO POSE: Cute anime peace / V-sign with playful head tilt, organic breathing, and living wrist poise
+     * PHOTO POSE: Adorable anime V-sign portrait pose — right hand tucked beside cheek,
+     * left hand poised daintily on hip/waist, playful hip pop & ~14° head tilt.
      */
     static solvePhotoPose(time, targets, restHipsY = 0.75) {
-        const breath = Math.sin(time * 1.9) * 0.014;
-        const sway = Math.sin(time * 1.05) * 0.016;
-        const wristBob = Math.sin(time * 2.4 - 0.4) * 0.035;
+        const breath = Math.sin(time * 1.9) * 0.012;
+        const sway = Math.sin(time * 1.05) * 0.014;
+        const wristBob = Math.sin(time * 2.4 - 0.4) * 0.030;
 
-        // Hip popped gracefully to the right side with subtle poise sway
-        targets.Hips = { x: 0.02, y: -0.05 + sway * 0.4, z: 0.12 + sway * 0.35, posY: restHipsY - 0.015 + breath * 0.18 };
-        targets.Spine = { x: 0.02 + breath * 0.3, y: 0.04 - sway * 0.25, z: -0.08 - sway * 0.2 };
-        targets.Chest = { x: breath * 0.75, y: 0, z: -0.04 };
+        // Playful hip pop with grounded stance legs
+        targets.Hips = { x: 0.015, y: -0.06 + sway * 0.35, z: 0.095 + sway * 0.3, posY: restHipsY - 0.007 + breath * 0.15, posX: -0.022 };
+        targets.Spine = { x: 0.015 + breath * 0.25, y: 0.05 - sway * 0.25, z: -0.065 - sway * 0.2 };
+        targets.Chest = { x: breath * 0.65, y: 0.02, z: -0.035 };
         targets.UpperChest = { x: breath, y: 0, z: 0 };
 
-        // Playful head tilt looking brightly at the camera with micro-liveliness
-        targets.Head = { x: -0.05 + Math.sin(time * 1.9 - 0.3) * 0.018, y: -0.10 + sway * 0.6, z: 0.22 + sway * 0.5 };
-        targets.Neck = { x: 0, y: -0.02, z: 0.05 + sway * 0.2 };
-        targets.LeftShoulder = { x: 0, y: 0, z: -breath * 0.4 };
-        targets.RightShoulder = { x: 0, y: 0, z: 0.03 + breath * 0.4 };
+        // Charming ~14° head tilt looking warmly toward the camera
+        targets.Neck = { x: 0, y: -0.02, z: 0.055 + sway * 0.2 };
+        targets.Head = { x: -0.04 + Math.sin(time * 1.9 - 0.3) * 0.015, y: -0.09 + sway * 0.5, z: 0.21 + sway * 0.4 };
+        targets.LeftShoulder = { x: 0.02, y: 0.04, z: -0.02 - breath * 0.35 };
+        targets.RightShoulder = { x: -0.02, y: 0.06, z: -0.04 + breath * 0.35 };
 
-        // Relaxed stylish leg posture
-        targets.LeftUpperLeg = { x: -0.06, y: 0.02, z: -0.08 };
-        targets.RightUpperLeg = { x: 0.08, y: -0.04, z: 0.16 };
-        targets.LeftLowerLeg = { x: 0.04, y: 0, z: 0 };
-        targets.RightLowerLeg = { x: 0.08, y: 0, z: 0 };
+        // Stylish grounded contrapposto legs (matching ankle flex so boots stay flat on floor)
+        targets.LeftUpperLeg = { x: -0.04, y: 0.02, z: -0.06 };
+        targets.RightUpperLeg = { x: -0.07, y: -0.04, z: 0.11 };
+        targets.LeftLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: 0.14, y: 0, z: 0 };
+        targets.LeftFoot = { x: -0.02, y: 0, z: 0 };
+        targets.RightFoot = { x: -0.07, y: 0, z: 0 };
 
-        // Right hand flashes cute V-sign near cheek with gentle secondary wrist poise
-        targets.RightUpperArm = { x: -1.25 - breath * 0.4, y: 0.25, z: 1.45 + sway * 0.3 };
-        targets.RightLowerArm = { x: -0.35 + wristBob * 0.3, y: 1.35, z: -0.22 + wristBob * 0.4 };
-        targets.RightHand = { x: 0.15 + wristBob * 0.6, y: -0.10, z: 0.25 + wristBob };
+        // Right arm: elbow comfortably down-forward, hand tucked right beside cheek (refined by IK)
+        targets.RightUpperArm = { x: -0.78 - breath * 0.35, y: 0.32, z: 0.88 + sway * 0.25 };
+        targets.RightLowerArm = { x: 0.16 + wristBob * 0.25, y: 1.82, z: 0.36 + wristBob * 0.3 };
+        targets.RightHand = { x: 0.08 + wristBob * 0.5, y: -0.12, z: -0.10 + wristBob * 0.6 };
 
-        // Left hand rests daintily against waist / hip
-        targets.LeftUpperArm = { x: -0.35, y: 0.18, z: -1.25 - breath * 0.3 };
-        targets.LeftLowerArm = { x: -0.25, y: -0.95, z: 0.40 };
-        targets.LeftHand = { x: 0.10, y: 0, z: -0.10 };
+        // Left arm: hand tucked daintily onto left waist/hip with classic elbow triangle (refined by IK)
+        targets.LeftUpperArm = { x: 0.12, y: 0.22, z: -1.04 - breath * 0.25 };
+        targets.LeftLowerArm = { x: -0.08, y: -1.35, z: -0.52 };
+        targets.LeftHand = { x: 0.08, y: 0.12, z: -0.18 };
     }
 
     /* =========================================================================
@@ -892,15 +997,15 @@ export class AnimationLibrary {
         const sideSway = Math.sin(phase * 1.0 + 0.6) * 0.065 * reach;
         const wristFlex = Math.sin(phase - 0.45) * 0.12 * reach;
 
-        targets.Hips = { x: -0.05 * reach, y: 0, z: sideSway * 0.35, posY: restHipsY + 0.022 * reach };
+        targets.Hips = { x: -0.04 * reach, y: 0, z: sideSway * 0.35, posY: restHipsY + 0.003 * reach };
         targets.Spine = { x: -0.12 * reach, y: 0, z: sideSway * 0.65 };
         targets.Chest = { x: -0.10 * reach, y: 0, z: sideSway * 0.5 };
         targets.UpperChest = { x: 0.06 * reach, y: 0, z: sideSway * 0.25 };
         targets.Neck = { x: -0.05 * reach, y: 0, z: sideSway * 0.2 };
         targets.Head = { x: -0.22 * reach, y: sideSway * 0.4, z: sideSway * 0.5 }; // Looking up with relief
 
-        targets.LeftShoulder = { x: 0, y: 0, z: -0.08 * reach };
-        targets.RightShoulder = { x: 0, y: 0, z: 0.08 * reach };
+        targets.LeftShoulder = { x: 0, y: 0, z: 0.10 * reach };
+        targets.RightShoulder = { x: 0, y: 0, z: -0.10 * reach };
 
         targets.LeftUpperLeg = { x: 0, y: 0, z: -0.02 };
         targets.RightUpperLeg = { x: 0, y: 0, z: 0.02 };
@@ -909,12 +1014,13 @@ export class AnimationLibrary {
         targets.LeftFoot = { x: 0, y: 0, z: 0 };
         targets.RightFoot = { x: 0, y: 0, z: 0 };
 
-        targets.LeftUpperArm = { x: THREE_LERP(-0.22, -1.88, reach), y: 0.10, z: THREE_LERP(-1.32, -2.36, reach) - sideSway * 0.4 };
-        targets.RightUpperArm = { x: THREE_LERP(-0.22, -1.88, reach), y: -0.10, z: THREE_LERP(1.32, 2.36, reach) - sideSway * 0.4 };
-        targets.LeftLowerArm = { x: -0.14 * reach, y: THREE_LERP(-0.26, -0.34, reach), z: 0.06 * reach };
-        targets.RightLowerArm = { x: -0.14 * reach, y: THREE_LERP(0.26, 0.34, reach), z: -0.06 * reach };
-        targets.LeftHand = { x: wristFlex, y: 0, z: -0.12 * reach };
-        targets.RightHand = { x: wristFlex, y: 0, z: 0.12 * reach };
+        // Sweep both arms cleanly UPWARD overhead in an open graceful stretch (positive L.z, negative R.z!)
+        targets.LeftUpperArm = { x: THREE_LERP(-0.09, 0.12, reach), y: THREE_LERP(-0.04, -0.18, reach), z: THREE_LERP(-1.26, 1.24, reach) - sideSway * 0.35 };
+        targets.RightUpperArm = { x: THREE_LERP(-0.09, 0.12, reach), y: THREE_LERP(0.04, 0.18, reach), z: THREE_LERP(1.26, -1.24, reach) - sideSway * 0.35 };
+        targets.LeftLowerArm = { x: 0.04 * reach, y: THREE_LERP(-0.22, -0.28, reach), z: 0.24 * reach };
+        targets.RightLowerArm = { x: 0.04 * reach, y: THREE_LERP(0.22, 0.28, reach), z: -0.24 * reach };
+        targets.LeftHand = { x: wristFlex, y: 0, z: 0.12 * reach };
+        targets.RightHand = { x: wristFlex, y: 0, z: -0.12 * reach };
     }
 
     /**

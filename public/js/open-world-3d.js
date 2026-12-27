@@ -871,7 +871,11 @@ export class OpenWorld3D {
             const ankle = this.retargeter.mappedBones[foot === 'left' ? 'LeftFoot' : 'RightFoot'];
             const contact = ankle?.getWorldPosition(_tempFootContact) ?? this.player.position;
             const surface = this.kumorin?.active ? (Math.abs(contact.x) < 3 && contact.z > 400 ? 'stone' : 'dirt')
-                : this.portalHub?.active ? (this.portalHub.activeWorldId === 'sky_shrine' ? 'concrete' : 'grass_meadow')
+                : this.portalHub?.active ? (
+                    this.portalHub.activeWorldId === 'sky_shrine' ? 'concrete'
+                    : this.portalHub.activeWorldId === 'aburaya_bath' ? (this.portalHub.realms?.aburaya_bath?.surfaceAt?.(contact.x, contact.z) || 'wood')
+                    : 'grass_meadow'
+                )
                 : this.surfaceDetector.detect(contact.x, contact.z);
             this.footstepAudio.playFootstep(surface, isRunning);
             if (!this.inIsolatedRealm && (isRunning || surface === 'sand_dry' || surface === 'water_shallow')) {
@@ -2115,14 +2119,17 @@ export class OpenWorld3D {
 
     initPostProcessing() {
         if (this.postProcessingLoad || this.graphicsSettings.platform === 'mobile') return;
-        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=2')
+        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=4')
             .then(({ CinematicPostProcessing }) => {
                 this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera);
                 if (this.dayNightCycle) this.dayNightCycle.postProcessing = this.postProcessing;
-                const preset = (this.graphicsSettings?.platform === 'mobile') ? 'low' : (this.graphicsSettings?.preset || 'high');
+                const preset = (this.graphicsSettings?.platform === 'mobile') ? 'low'
+                    : (this.graphicsSettings?.shaderMode === 'realism' ? 'realism' : (this.graphicsSettings?.preset || 'high'));
                 this.postProcessing.setQualityPreset(preset);
                 if (this.portalHub?.activeWorldId === 'ever_after') {
                     this.postProcessing.setGradingMood?.('ever_after');
+                } else if (this.portalHub?.activeWorldId === 'aburaya_bath') {
+                    this.postProcessing.setGradingMood?.('kataware');
                 } else if (this.portalHub?.activeWorldId === 'sky_shrine') {
                     const shrine = this.portalHub.realms?.sky_shrine;
                     this.postProcessing.setGradingMood?.(shrine?.isSunshineActive ? 'sky_shrine_sun' : 'sky_shrine_storm');
@@ -2139,8 +2146,9 @@ export class OpenWorld3D {
         this.graphicsSettings = { ...this.graphicsSettings, ...settings };
         this.updatePcMaxEnvironmentMaterials();
 
-        if (this.postProcessing && (settings.preset || settings.platform)) {
-            const effectivePreset = this.graphicsSettings.platform === 'mobile' ? 'low' : this.graphicsSettings.preset;
+        if (this.postProcessing && (settings.preset || settings.platform || settings.shaderMode)) {
+            const effectivePreset = this.graphicsSettings.platform === 'mobile' ? 'low'
+                : (this.graphicsSettings.shaderMode === 'realism' ? 'realism' : this.graphicsSettings.preset);
             this.postProcessing.setQualityPreset(effectivePreset);
         }
         if (settings.platform) this.initPostProcessing();
@@ -2185,16 +2193,16 @@ export class OpenWorld3D {
                     sl.castShadow = true;
                     sl.shadow.mapSize.width = size;
                     sl.shadow.mapSize.height = size;
-                    const d = size <= 512 ? 18 : 23;
+                    const d = size <= 512 ? 18 : (size >= 4096 ? 20 : 23);
                     sl.shadow.camera.near = 1.0;
                     sl.shadow.camera.far = 95;
                     sl.shadow.camera.left = -d;
                     sl.shadow.camera.right = d;
                     sl.shadow.camera.top = d;
                     sl.shadow.camera.bottom = -d;
-                    sl.shadow.bias = -0.00012;
-                    sl.shadow.normalBias = 0.030;
-                    sl.shadow.radius = size >= 1024 ? 2 : 1.5;
+                    sl.shadow.bias = size >= 4096 ? -0.00008 : -0.00012;
+                    sl.shadow.normalBias = size >= 4096 ? 0.022 : 0.030;
+                    sl.shadow.radius = size >= 4096 ? 1.6 : (size >= 1024 ? 2 : 1.5);
                     sl.shadow.camera.updateProjectionMatrix();
                     if (sl.shadow.map && (sl.shadow.map.width !== size || sl.shadow.map.height !== size)) {
                         sl.shadow.map.dispose();
@@ -2265,37 +2273,45 @@ export class OpenWorld3D {
     }
 
     updatePcMaxEnvironmentMaterials() {
-        const enabled = this.graphicsSettings?.platform === 'pc' && (this.graphicsSettings?.preset === 'max' || this.graphicsSettings?.preset === 'high');
+        const isRealism = this.graphicsSettings?.preset === 'realism' || this.graphicsSettings?.shaderMode === 'realism';
+        const enabled = (this.graphicsSettings?.platform === 'pc' && (this.graphicsSettings?.preset === 'max' || this.graphicsSettings?.preset === 'high')) || isRealism;
+        const enhanceSurfaces = this.graphicsSettings?.preset === 'max' || isRealism;
         if (!enabled) {
+            this.pcMaxMaterialEnhancer?.setRealismMode?.(false);
             this.pcMaxMaterialEnhancer?.setEnabled(false);
             return;
         }
 
         if (this.pcMaxMaterialEnhancer) {
-            this.pcMaxMaterialEnhancer.setEnabled(true, this.graphicsSettings.preset === 'max');
+            this.pcMaxMaterialEnhancer.setEnabled(true, enhanceSurfaces);
+            this.pcMaxMaterialEnhancer.setRealismMode?.(isRealism);
             return;
         }
 
-        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=38')
+        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=39')
             .then(({ PcMaxMaterialEnhancer }) => {
                 this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene, this.renderer);
-                const stillEnabled = this.graphicsSettings?.platform === 'pc' && (this.graphicsSettings?.preset === 'max' || this.graphicsSettings?.preset === 'high');
-                this.pcMaxMaterialEnhancer.setEnabled(stillEnabled, stillEnabled && this.graphicsSettings.preset === 'max');
+                const stillRealism = this.graphicsSettings?.preset === 'realism' || this.graphicsSettings?.shaderMode === 'realism';
+                const stillEnabled = (this.graphicsSettings?.platform === 'pc' && (this.graphicsSettings?.preset === 'max' || this.graphicsSettings?.preset === 'high')) || stillRealism;
+                const stillEnhance = stillEnabled && (this.graphicsSettings?.preset === 'max' || stillRealism);
+                this.pcMaxMaterialEnhancer.setEnabled(stillEnabled, stillEnhance);
+                this.pcMaxMaterialEnhancer.setRealismMode?.(stillEnabled && stillRealism);
             })
             .catch((error) => console.warn('[PC Max] Could not load environment material upgrade:', error));
     }
 
     setShaderMode(mode) {
-        const isEnhanced = (mode === 'enhanced');
+        const isRealism = (mode === 'realism');
+        const isEnhanced = (mode === 'enhanced' || isRealism);
 
         // Sun corona, god rays & bloom
         if (this.sunFlareMesh) {
             this.sunFlareMesh.visible = isEnhanced;
         }
 
-        // Tone Mapping Exposure & Warmth - Perfectly balanced anime daylight, crisp and gentle on the eyes
+        // Tone Mapping Exposure & Warmth - Preserve AgX exposure (1.04) in Realism Ultra+ mode
         if (this.renderer) {
-            this.renderer.toneMappingExposure = isEnhanced ? 1.08 : 1.00;
+            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isEnhanced ? 1.08 : 1.00);
         }
 
         // Camera-mounted soft avatar fill light
@@ -2384,7 +2400,8 @@ export class OpenWorld3D {
 
         // Calibrate tone mapping exposure & atmospheric lighting
         if (this.renderer) {
-            this.renderer.toneMappingExposure = isLight ? 1.05 : 1.00;
+            const isRealism = Boolean(this.postProcessing?.isRealismMode?.() || this.graphicsSettings?.shaderMode === 'realism');
+            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isLight ? 1.05 : 1.00);
         }
 
         const atmos = this.worldComposition?.atmosphereSystem || this.worldComposition?.atmosphere;
@@ -3570,6 +3587,7 @@ export class OpenWorld3D {
     renderWorldFrame(delta, inForest, cooling) {
         this.renderer.info.reset();
         if (!inForest && this.postProcessing?.enabled && !cooling) {
+            this.postProcessing.setScene?.(this.scene);
             this.postProcessing.render(delta);
         } else {
             this.renderer.render(this.scene, this.camera);
@@ -3652,6 +3670,7 @@ export class OpenWorld3D {
     getAmbientWindIntensity() {
         if (this.portalHub?.activeWorldId === 'sky_shrine') return 1.85;
         if (this.portalHub?.activeWorldId === 'ever_after') return 1.55;
+        if (this.portalHub?.activeWorldId === 'aburaya_bath') return 0.15;
         const p = this.player?.position;
         if (p && (p.z > 48 || (p.x > 85 && p.z < -85))) return 1.35;
         return 1.0;

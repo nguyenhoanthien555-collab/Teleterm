@@ -189,7 +189,7 @@ export class InteractionManager {
             capacity: 2,
             labelKey: 'anchor_beach_bench',
             label: 'Enjoy ocean breeze under beach umbrella',
-            position: { x: 22.0, y: 0.0, z: 56.0 },
+            position: { x: 22.0, y: 0.0, z: 67.2 },
             rotationY: 0.0,
             interactionRadius: 2.2,
             sitHeightOffset: 0.46,

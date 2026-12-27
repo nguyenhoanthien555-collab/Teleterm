@@ -199,9 +199,9 @@ test('Aburaya, Itomori, and Umihara layouts wire cleanly into WorldCollisionSyst
 });
 
 test('server multi-realm contracts enforce GATE_TOO_FAR, isolation, reconnect reset, and sky_shrine_sunshine rate-limit', () => {
-    assert.deepEqual(VALID_WORLDS, ['valley', 'kumorin', 'ever_after', 'sky_shrine']);
-    assert.ok(WORLD_BOUNDS.ever_after && WORLD_BOUNDS.sky_shrine);
-    assert.ok(PORTAL_GATES.ever_after && PORTAL_GATES.sky_shrine && PORTAL_GATES.kumorin);
+    assert.deepEqual(VALID_WORLDS, ['valley', 'kumorin', 'ever_after', 'sky_shrine', 'aburaya_bath']);
+    assert.ok(WORLD_BOUNDS.ever_after && WORLD_BOUNDS.sky_shrine && WORLD_BOUNDS.aburaya_bath);
+    assert.ok(PORTAL_GATES.ever_after && PORTAL_GATES.sky_shrine && PORTAL_GATES.kumorin && PORTAL_GATES.aburaya_bath);
 
     const wsA = createMockWs();
     const wsB = createMockWs();
@@ -215,6 +215,7 @@ test('server multi-realm contracts enforce GATE_TOO_FAR, isolation, reconnect re
         // 1. GATE_TOO_FAR from Valley spawn (0, 0)
         assert.deepEqual(roomManager.changeWorld(userA, 'ever_after'), { success: false, reason: 'GATE_TOO_FAR' });
         assert.deepEqual(roomManager.changeWorld(userB, 'sky_shrine'), { success: false, reason: 'GATE_TOO_FAR' });
+        assert.deepEqual(roomManager.changeWorld(userC, 'aburaya_bath'), { success: false, reason: 'GATE_TOO_FAR' });
 
         // 2. Move A to Suzume Door (84, -76) -> enter ever_after
         roomManager.updatePlayerMovement(userA, { x: 84.0, y: 13.8, z: -76.0 }, 0, 'idle');
@@ -275,6 +276,21 @@ test('server multi-realm contracts enforce GATE_TOO_FAR, isolation, reconnect re
         assert.equal(backA.success, true);
         assert.equal(backA.worldId, 'valley');
         assert.deepEqual(backA.position, { x: 84.0, y: 13.8, z: -72.5 });
+
+        // 7b. Move A to Aburaya Bathhouse "湯" entrance (-93.2, 6.5, -46.0) -> enter aburaya_bath
+        roomManager.updatePlayerMovement(userA, { x: -93.2, y: 6.50, z: -46.0 }, 0, 'idle');
+        const enterAburaya = roomManager.changeWorld(userA, 'aburaya_bath');
+        assert.equal(enterAburaya.success, true);
+        assert.equal(enterAburaya.worldId, 'aburaya_bath');
+        assert.deepEqual(enterAburaya.position, { x: 0, y: 0, z: 11.2 });
+        // Isolated from sky_shrine peers B & C and rejects direct cross-realm hop
+        assert.equal(roomManager.getNearbyPlayers(userA).length, 0);
+        assert.deepEqual(roomManager.changeWorld(userA, 'ever_after'), { success: false, reason: 'INVALID_WORLD' });
+        // Return from aburaya_bath lands cleanly at (-90.5, 6.50, -46.0) on Cau Do terrace
+        const exitAburaya = roomManager.changeWorld(userA, 'valley');
+        assert.equal(exitAburaya.success, true);
+        assert.equal(exitAburaya.worldId, 'valley');
+        assert.deepEqual(exitAburaya.position, { x: -90.5, y: 6.50, z: -46.0 });
 
         // 8. Reconnect session replace resets non-valley player (userB in sky_shrine) back to valley
         const wsB2 = createMockWs();
@@ -342,6 +358,7 @@ test('core Valley invariants remain intact with all Phase 1-5 expansion systems 
     assert.equal(baseSeats, 22, '22 base seats + 3 campfire seats === 25');
     for (const file of [
         'public/js/world/aburaya-system.js',
+        'public/js/world/aburaya-realm.js',
         'public/js/world/itomori-system.js',
         'public/js/world/umihara-railway-system.js',
         'public/js/world/wisteria-pavilion.js',
@@ -352,4 +369,58 @@ test('core Valley invariants remain intact with all Phase 1-5 expansion systems 
         const src = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
         assert.ok(!/\.registerAnchor\s*\(/.test(src), `${file} must NEVER call registerAnchor()`);
     }
+
+    // AburayaSystem defers entrance prompt cleanly to PortalHub (no conflicting static toast!)
+    assert.equal(aburaya.getNearbyPrompt({ x: -93.2, y: 6.5, z: -46.0 }), null);
+});
+
+test('AburayaRealm isolated bathhouse interior supports walkable stairs, 2F balcony, baths, and collision invariants', async () => {
+    const {
+        AburayaRealm,
+        ABURAYA_BATH_BOUNDS,
+        ABURAYA_BATH_SPAWN,
+        ABURAYA_BATH_SOAK_POS
+    } = await import('../public/js/world/aburaya-realm.js');
+
+    const realm = new AburayaRealm();
+    assert.equal(realm.worldId, 'aburaya_bath');
+    assert.equal(realm.isIsolatedRealm, true);
+    assert.deepEqual(realm.bounds, ABURAYA_BATH_BOUNDS);
+    assert.deepEqual(ABURAYA_BATH_SPAWN, { x: 0, z: 11.2 });
+    assert.deepEqual(ABURAYA_BATH_SOAK_POS, { x: -4.2, y: 0.16, z: -2.5 });
+
+    // Ground floor reception & bath soaking elevations
+    assert.equal(realm.getWalkableHeight(0, 11.2), 0);
+    assert.equal(realm.getTerrainHeight(0, 11.2), 0);
+    assert.equal(realm.getWalkableHeight(ABURAYA_BATH_SOAK_POS.x, ABURAYA_BATH_SOAK_POS.z), 0.16);
+    assert.equal(realm.getWalkableHeight(8.05, -5.4), 0.16);
+
+    // Walkable Grand Red-Carpeted Staircase rises smoothly 0.0 -> 5.4m
+    assert.equal(realm.getWalkableHeight(13.0, 5.5), 0);
+    assert.ok(Math.abs(realm.getWalkableHeight(13.0, 1.0) - 2.7) < 1e-6, 'midpoint stair height === 2.7m');
+    assert.ok(Math.abs(realm.getWalkableHeight(13.0, -3.5) - 5.4) < 1e-6, 'top stair landing === 5.4m');
+    // 2nd-Floor Overlook Gallery Balcony (North & West wings)
+    assert.equal(realm.getWalkableHeight(0, -12.0), 5.4);
+    assert.equal(realm.getWalkableHeight(-14.8, 0), 5.4);
+
+    // Footstep surface classification
+    assert.equal(realm.surfaceAt(0, 11.2), 'wood');
+    assert.equal(realm.surfaceAt(13.0, 1.0), 'wood');
+    assert.equal(realm.surfaceAt(0, -12.0), 'wood');
+    assert.equal(realm.surfaceAt(-4.0, 3.5), 'stone_pavement');
+
+    // Open south steps into Main Grand Bath allow walking right into water; granite rim blocks clipping
+    const stepIn = realm.resolveCollision(-4.0, 2.2, -4.0, 1.2, 0.28);
+    assert.deepEqual(stepIn, { x: -4.0, z: 1.2 }, 'Main Grand Bath cedar entry steps remain open');
+    const rimBlocked = realm.resolveCollision(-10.0, -2.5, -8.8, -2.5, 0.28);
+    assert.ok(rimBlocked.x <= -9.05 - 0.28 + 1e-6, 'Main Grand Bath west granite rim blocks clipping');
+
+    // Walkable staircase stays open while 2F north balustrade blocks falling over edge
+    const stairWalk = realm.resolveCollision(13.0, 4.0, 13.0, 2.0, 0.28);
+    assert.deepEqual(stairWalk, { x: 13.0, z: 2.0 }, 'Red-carpeted staircase path remains open');
+    const balconyGuard = realm.resolveCollision(0, -12.0, 0, -10.3, 0.28);
+    assert.ok(balconyGuard.z <= -10.55 - 0.28 + 1e-6, '2F north overlook balustrade prevents falling');
+
+    // Update tick runs cleanly headless
+    realm.update(0.016, null);
 });

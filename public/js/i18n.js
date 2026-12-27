@@ -68,6 +68,8 @@ export const TRANSLATIONS = {
         preset_web_medium_badge: 'Balanced browser graphics with 512px shadows',
         preset_web_high_badge: 'Enhanced browser graphics',
         preset_web_max_badge: 'Highest browser graphics quality',
+        preset_web_realism: 'Web Realism (Ultra+)',
+        preset_web_realism_badge: 'Photorealistic AgX HDR, 2048 shadows, Contact AO & horizon reflections',
         gfx_tod_mode_label: 'Time of day',
         gfx_tod_desc: 'Follow the day cycle or choose fixed lighting.',
         fish_dex_title: 'Fish guide',
@@ -140,6 +142,7 @@ export const TRANSLATIONS = {
         gfx_res_med: 'Medium (1.0x) — Standard Sharp',
         gfx_res_high: 'High (1.25x) — Super Smooth',
         gfx_res_max: 'Max (1.5x / Native) — Ultra Crisp',
+        gfx_res_realism: 'Realism (2.0x Native) — Photoreal',
         gfx_aa_label: 'Anti-Aliasing (MSAA)',
         gfx_aa_tag: 'Smooth Edges',
         gfx_aa_desc: 'Eliminates jagged polygon edges for smooth silhouettes',
@@ -156,11 +159,14 @@ export const TRANSLATIONS = {
         gfx_shadow_512: '512 Basic (Medium — Lightweight)',
         gfx_shadow_1024: '1024 PCF (High — Filtered Soft Shadow)',
         gfx_shadow_2048: '2048 PCF Soft (Max / Ultra — Soft Shadow)',
+        shadow_4096: '4096px (Ultra+ Cinema)',
         gfx_shader_label: 'Shader Atmosphere (BSL Inspired)',
         gfx_shader_tag: 'Atmosphere',
         gfx_shader_desc: 'Enhances world atmosphere with warm god rays and water reflections',
         gfx_shader_vanilla: 'Vanilla Stylized (Cool, Pure Anime Aesthetic)',
         gfx_shader_enhanced: 'Enhanced Anime Shader (BSL Style: Warm God Rays & Water Glints)',
+        shader_mode_realism: 'Realism (Racing-Sim AgX HDR)',
+        gfx_realism_desc: 'Photorealistic AgX HDR, 4096 shadows, Contact AO & horizon reflections',
         gfx_fps_label: 'Frame Rate Limit (FPS Cap / Battery Saver)',
         gfx_fps_tag: 'Thermals',
         gfx_fps_desc: 'Locks FPS to keep devices cool during extended play',
@@ -203,6 +209,8 @@ export const TRANSLATIONS = {
         preset_pc_high_badge: 'Stunning clarity, soft PCF shadows & warm anime shader',
         preset_pc_max: 'PC Max / Ultra',
         preset_pc_max_badge: 'Ultimate fidelity: Crisp anti-aliasing, 2048 soft shadows, 16x Anisotropy',
+        preset_pc_realism: 'PC Realism (Ultra+)',
+        preset_pc_realism_badge: 'Photorealistic AgX HDR, 4096 shadows, Contact AO & horizon reflections',
         preset_custom: 'Custom Specs',
 
         // Mobile Full Tools Drawer
@@ -290,7 +298,13 @@ export const TRANSLATIONS = {
         preset_btn_medium: 'Medium',
         preset_btn_high: 'High',
         preset_btn_max: 'Max / Ultra',
+        preset_btn_realism: 'Realism (Ultra+)',
         preset_btn_custom: 'Custom',
+
+        // Aburaya Bathhouse & Emotes
+        aburaya_enter: 'Enter Aburaya Bathhouse',
+        aburaya_soak: 'Soak in Aburaya Herbal Bath',
+        emote_pray: 'Pray',
 
         // 3D World Anchor Labels
         anchor_hub_desk_1: 'Code at Hub Coding Desk #1',
@@ -542,6 +556,8 @@ export const TRANSLATIONS = {
         preset_web_medium_badge: 'Đồ họa cân bằng với bóng 512px',
         preset_web_high_badge: 'Đồ họa nâng cao trên trình duyệt',
         preset_web_max_badge: 'Chất lượng đồ họa cao nhất trên trình duyệt',
+        preset_web_realism: 'Web Siêu Thực (Ultra+)',
+        preset_web_realism_badge: 'Đồ họa chân thực AgX HDR, bóng 2048px, Contact AO & phản chiếu chân trời',
         gfx_tod_mode_label: 'Thời gian trong ngày',
         gfx_tod_desc: 'Theo chu kỳ ngày đêm hoặc chọn ánh sáng cố định.',
         fish_dex_title: 'Sổ tay cá',
@@ -614,6 +630,7 @@ export const TRANSLATIONS = {
         gfx_res_med: 'Medium (1.0x) — Chuẩn sắc nét',
         gfx_res_high: 'High (1.25x) — Siêu mịn',
         gfx_res_max: 'Max (1.5x / Native) — Tinh xảo',
+        gfx_res_realism: 'Siêu Thực (2.0x Native) — Chân Thực',
         gfx_aa_label: 'Khử răng cưa (Anti-Aliasing)',
         gfx_aa_tag: 'Mịn viền',
         gfx_aa_desc: 'Loại bỏ gai cạnh mô hình, khử răng cưa sắc nét',
@@ -630,11 +647,14 @@ export const TRANSLATIONS = {
         gfx_shadow_512: '512 Basic (Medium — Nhẹ nhàng, mát máy)',
         gfx_shadow_1024: '1024 PCF (High — Bóng lọc viền mượt)',
         gfx_shadow_2048: '2048 PCF Soft (Max / Ultra — Bóng mềm cao cấp)',
+        shadow_4096: '4096px (Siêu Thực)',
         gfx_shader_label: 'Chế độ Shader (Lấy cảm hứng Minecraft Shaders)',
         gfx_shader_tag: 'Không gian',
         gfx_shader_desc: 'Nâng cấp chất lượng hình ảnh tổng thể với ánh nắng ấm và tia sáng',
         gfx_shader_vanilla: 'Vanilla Stylized (Mặc định nhẹ mát, Anime thuần khiết)',
         gfx_shader_enhanced: 'Enhanced Anime Shader (BSL/Complementary: Vệt nắng ấm God Rays, Ánh phản chiếu mặt nước)',
+        shader_mode_realism: 'Siêu Thực (AgX HDR)',
+        gfx_realism_desc: 'Đồ họa chân thực AgX HDR, bóng 4096px, Contact AO & phản chiếu chân trời',
         gfx_fps_label: 'Giới hạn khung hình (FPS Cap / Tiết Kiệm Pin)',
         gfx_fps_tag: 'Nhiệt độ',
         gfx_fps_desc: 'Khóa FPS giúp điện thoại không bị quá nhiệt khi chơi lâu',
@@ -677,6 +697,8 @@ export const TRANSLATIONS = {
         preset_pc_high_badge: 'Sắc nét tuyệt đẹp, bóng PCF & Shader Anime ấm',
         preset_pc_max: 'PC Max / Ultra',
         preset_pc_max_badge: 'Đồ họa đỉnh cao: Khử răng cưa cực nét, bóng mềm 2048, 16x Anisotropy',
+        preset_pc_realism: 'PC Siêu Thực (Ultra+)',
+        preset_pc_realism_badge: 'Đồ họa chân thực AgX HDR, bóng 4096px, Contact AO & phản chiếu chân trời',
         preset_custom: 'Tùy chỉnh riêng (Custom Specs)',
 
         // Mobile Full Tools Drawer
@@ -764,7 +786,13 @@ export const TRANSLATIONS = {
         preset_btn_medium: 'Vừa',
         preset_btn_high: 'Cao',
         preset_btn_max: 'Cực đại',
+        preset_btn_realism: 'Siêu Thực (Ultra+)',
         preset_btn_custom: 'Tùy chỉnh',
+
+        // Aburaya Bathhouse & Emotes
+        aburaya_enter: 'Bước vào Nhà Tắm Aburaya',
+        aburaya_soak: 'Ngâm mình suối khoáng Aburaya',
+        emote_pray: 'Cầu nguyện',
 
         // 3D World Anchor Labels
         anchor_hub_desk_1: 'Ngồi lập trình tại Hub Coding Desk #1',

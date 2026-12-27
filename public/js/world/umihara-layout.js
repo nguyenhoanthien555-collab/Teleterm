@@ -7,11 +7,13 @@
  */
 
 export const EAST_COAST_SPUR = Object.freeze([
-    Object.freeze([7.5, 51.5]),
-    Object.freeze([16.0, 51.5]),
-    Object.freeze([26.0, 52.5]),
+    Object.freeze([6.4, 48.2]),
+    Object.freeze([16.0, 48.2]),
+    Object.freeze([25.2, 48.4]),
+    Object.freeze([34.0, 49.0]),
     Object.freeze([34.0, 56.0]),
-    Object.freeze([50.0, 58.0]),
+    Object.freeze([38.5, 60.2]),
+    Object.freeze([52.0, 60.2]),
     Object.freeze([66.0, 62.5]),
     Object.freeze([74.5, 67.0])
 ]);

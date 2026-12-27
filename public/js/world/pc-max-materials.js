@@ -2,6 +2,24 @@ import * as THREE from 'three';
 
 const ENV_CANVAS_W = 128;
 const ENV_CANVAS_H = 64;
+const REALISM_ENV_CANVAS_W = 256;
+const REALISM_ENV_CANVAS_H = 128;
+const REALISM_ENV_INTENSITY_BOOST = 0.14;
+const REALISM_ENV_INTENSITY_MAX = 0.96;
+
+/**
+ * Strict positive allowlist for selective physical clearcoat in Realism mode.
+ * ONLY genuinely lacquered, wet, glass, ceramic-glazed, or painted-metal surfaces receive clearcoat.
+ */
+const REALISM_CLEARCOAT_ALLOWLIST_RE = /EnodenTrain|TwilightTrain|Glass|Water|Puddle|Brass|Bike|AburayaBridge|AburayaRoofs|ceramic|enamel/i;
+
+/**
+ * Strict negative blocklist ensuring ZERO plastic clearcoat ever touches matte/organic surfaces.
+ */
+const REALISM_MATTE_BLOCKLIST_RE = /grass|bark|stone|soil|sand|fabric|skin|wood|concrete|moss|leaf|leaves|foliage|needle|plaster/i;
+
+const REALISM_HIGH_GLOSS_RE = /EnodenTrain|TwilightTrain|Glass|Water|Puddle|Bike/i;
+const ANISOTROPY_TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap'];
 
 /**
  * 7 atmospheric sky/realm IBL presets pre-baked at startup into lightweight PMREM cubemaps.
@@ -102,8 +120,18 @@ function getGlobalEnvRegistry() {
         globalThis.__teletermDynamicEnvRegistry = {
             active: null,
             byRenderer: new WeakMap(),
-            fallbackManager: null
+            enhancersByScene: new WeakMap(),
+            activeEnhancer: null,
+            fallbackManager: null,
+            realismMode: false
         };
+    } else {
+        if (!globalThis.__teletermDynamicEnvRegistry.enhancersByScene) {
+            globalThis.__teletermDynamicEnvRegistry.enhancersByScene = new WeakMap();
+        }
+        if (typeof globalThis.__teletermDynamicEnvRegistry.realismMode !== 'boolean') {
+            globalThis.__teletermDynamicEnvRegistry.realismMode = false;
+        }
     }
     return globalThis.__teletermDynamicEnvRegistry;
 }
@@ -225,10 +253,135 @@ function buildEquirectMoodTexture(moodSpec) {
     return tex;
 }
 
+function buildRealismEquirectMoodTexture(moodSpec) {
+    if (typeof document !== 'undefined') {
+        const w = REALISM_ENV_CANVAS_W;
+        const h = REALISM_ENV_CANVAS_H;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+
+        // 1. Multi-band Rayleigh zenith + base atmospheric gradient
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        for (const [stop, color] of moodSpec.stops) {
+            grad.addColorStop(stop, color);
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // 2. Crisp Rayleigh upper-sky depth & subtle nadir ground bounce contrast (racing-sim reflection horizon)
+        const rayleighDepth = ctx.createLinearGradient(0, 0, 0, h * 0.48);
+        rayleighDepth.addColorStop(0.0, 'rgba(6, 18, 48, 0.24)');
+        rayleighDepth.addColorStop(0.55, 'rgba(20, 56, 118, 0.06)');
+        rayleighDepth.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = rayleighDepth;
+        ctx.fillRect(0, 0, w, h * 0.48);
+
+        // 3. Luminous Mie horizon scattering band (crisp sky/ground specular divide on lacquered & metallic panels)
+        const horizonColor = moodSpec.stops[2]?.[1] || '#d8eeff';
+        const mieBand = ctx.createLinearGradient(0, h * 0.36, 0, h * 0.56);
+        mieBand.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+        mieBand.addColorStop(0.48, 'rgba(255, 252, 242, 0.34)');
+        mieBand.addColorStop(0.62, horizonColor);
+        mieBand.addColorStop(0.76, 'rgba(18, 22, 28, 0.20)');
+        mieBand.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = mieBand;
+        ctx.fillRect(0, h * 0.36, w, h * 0.20);
+        ctx.globalAlpha = 1.0;
+
+        // 4. Clean ground bounce darkening toward nadir for high-contrast horizon reflections
+        const groundContrast = ctx.createLinearGradient(0, h * 0.52, 0, h);
+        groundContrast.addColorStop(0.0, 'rgba(12, 16, 20, 0.08)');
+        groundContrast.addColorStop(0.5, 'rgba(14, 18, 22, 0.20)');
+        groundContrast.addColorStop(1.0, 'rgba(8, 10, 14, 0.36)');
+        ctx.fillStyle = groundContrast;
+        ctx.fillRect(0, h * 0.52, w, h * 0.48);
+
+        // 5. Intense solar specular disc + layered Mie atmospheric scatter corona
+        if (moodSpec.glow) {
+            const gx = moodSpec.glow.x * w;
+            const gy = moodSpec.glow.y * h;
+
+            // Broad Mie atmospheric scatter halo
+            const outerR = moodSpec.glow.r * w * 1.15;
+            const outerGlow = ctx.createRadialGradient(gx, gy, 2.0, gx, gy, outerR);
+            outerGlow.addColorStop(0.0, moodSpec.glow.inner);
+            outerGlow.addColorStop(0.24, moodSpec.glow.mid);
+            outerGlow.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = outerGlow;
+            ctx.fillRect(0, 0, w, h);
+
+            // Tight blazing solar specular disc for racing-sim paint / glass / brass reflections
+            const discR = Math.max(4.5, w * 0.032);
+            const sunDisc = ctx.createRadialGradient(gx, gy, 0.6, gx, gy, discR);
+            sunDisc.addColorStop(0.0, 'rgba(255, 255, 252, 1.0)');
+            sunDisc.addColorStop(0.35, moodSpec.glow.inner);
+            sunDisc.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = sunDisc;
+            ctx.fillRect(0, 0, w, h);
+        }
+
+        // 6. Subtle atmospheric sky sheen wisps or crisp starfield
+        if (moodSpec.stars) {
+            let s = 13379;
+            ctx.fillStyle = 'rgba(235, 245, 255, 0.78)';
+            for (let i = 0; i < 72; i++) {
+                s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+                const sx = (s >>> 24) / 255 * w;
+                s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+                const sy = (s >>> 24) / 255 * (h * 0.44);
+                ctx.fillRect(sx, sy, 1, 1);
+            }
+        } else {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+            for (let i = 0; i < 6; i++) {
+                const cy = h * (0.24 + i * 0.035);
+                const cx = ((i * 53) % w);
+                ctx.fillRect(cx, cy, w * 0.22, 1.5);
+            }
+        }
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        return tex;
+    }
+
+    // Headless Node fallback: 32x16 DataTexture gradient
+    const w = 32;
+    const h = 16;
+    const pixels = new Uint8Array(w * h * 4);
+    const cTop = new THREE.Color(moodSpec.stops[0][1]);
+    const cMid = new THREE.Color(moodSpec.stops[Math.min(2, moodSpec.stops.length - 1)][1]);
+    const cBot = new THREE.Color(moodSpec.stops[moodSpec.stops.length - 1][1]);
+    const tmp = new THREE.Color();
+    for (let y = 0; y < h; y++) {
+        const v = y / (h - 1);
+        if (v <= 0.5) tmp.lerpColors(cTop, cMid, v * 2);
+        else tmp.lerpColors(cMid, cBot, (v - 0.5) * 2);
+        for (let x = 0; x < w; x++) {
+            const p4 = (y * w + x) * 4;
+            pixels[p4] = Math.round(tmp.r * 255);
+            pixels[p4 + 1] = Math.round(tmp.g * 255);
+            pixels[p4 + 2] = Math.round(tmp.b * 255);
+            pixels[p4 + 3] = 255;
+        }
+    }
+    const tex = new THREE.DataTexture(pixels, w, h);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+}
+
 /**
  * Dynamic Sky/Realm PMREM Environment Manager.
  * Pre-bakes all 7 atmospheric moods from lightweight 128x64 equirectangular canvases
- * at startup (<40ms total) so runtime switching is instant with zero reallocation.
+ * at startup (<40ms total) and lazily bakes high-res 256x128 Rayleigh/Mie PMREM maps
+ * when Realism (Ultra+) mode is activated.
  */
 export function createDynamicEnvironment(renderer = null) {
     const registry = getGlobalEnvRegistry();
@@ -278,26 +431,79 @@ export function createDynamicEnvironment(renderer = null) {
     }
 
     const textureSet = new Set(Object.values(textures));
+    const realismTextures = Object.create(null);
+    const realismRenderTargets = [];
+    const realismTextureSet = new Set();
+    let realismBaked = false;
+
+    const ensureRealismTextures = () => {
+        if (realismBaked) return;
+        realismBaked = true;
+        let realismPmrem = null;
+        if (canPmrem) {
+            try {
+                realismPmrem = new THREE.PMREMGenerator(renderer);
+                realismPmrem.compileEquirectangularShader();
+            } catch {
+                realismPmrem = null;
+            }
+        }
+        for (const [moodKey, moodSpec] of Object.entries(ENVIRONMENT_MOOD_PRESETS)) {
+            const equirect = buildRealismEquirectMoodTexture(moodSpec);
+            if (realismPmrem) {
+                const rt = realismPmrem.fromEquirectangular(equirect);
+                realismRenderTargets.push(rt);
+                realismTextures[moodKey] = rt.texture;
+                realismTextureSet.add(rt.texture);
+                equirect.dispose();
+            } else {
+                realismTextures[moodKey] = equirect;
+                realismTextureSet.add(equirect);
+            }
+        }
+        if (realismPmrem) {
+            realismPmrem.dispose();
+        }
+    };
+
     const manager = {
         isPmrem: Boolean(pmrem),
         textures,
+        realismTextures,
         moods: Object.keys(textures),
-        getTexture(moodKey) {
+        realismMode: Boolean(registry?.realismMode),
+        setRealismMode(enabled) {
+            const next = Boolean(enabled);
+            this.realismMode = next;
+            if (registry) registry.realismMode = next;
+            if (next) ensureRealismTextures();
+        },
+        getTexture(moodKey, useRealism = this.realismMode) {
+            if (useRealism) {
+                ensureRealismTextures();
+                return realismTextures[moodKey] || realismTextures.midday;
+            }
             return textures[moodKey] || textures.midday;
         },
-        getDefaultIntensity(moodKey) {
-            return (ENVIRONMENT_MOOD_PRESETS[moodKey] || ENVIRONMENT_MOOD_PRESETS.midday).intensity;
+        getDefaultIntensity(moodKey, useRealism = this.realismMode) {
+            const base = (ENVIRONMENT_MOOD_PRESETS[moodKey] || ENVIRONMENT_MOOD_PRESETS.midday).intensity;
+            return useRealism
+                ? Math.min(REALISM_ENV_INTENSITY_MAX, base + REALISM_ENV_INTENSITY_BOOST)
+                : base;
         },
         ownsTexture(tex) {
-            return textureSet.has(tex);
+            return textureSet.has(tex) || realismTextureSet.has(tex);
         },
-        apply(scene, moodKey = 'midday', intensityOverride) {
+        apply(scene, moodKey = 'midday', intensityOverride, options = null) {
             if (!scene) return null;
             const resolvedKey = textures[moodKey] ? moodKey : 'midday';
-            const tex = textures[resolvedKey];
+            const useRealism = options && typeof options.realism === 'boolean'
+                ? options.realism
+                : this.realismMode;
+            const tex = this.getTexture(resolvedKey, useRealism);
             const targetIntensity = Number.isFinite(intensityOverride)
                 ? THREE.MathUtils.clamp(intensityOverride, 0.0, 2.0)
-                : ENVIRONMENT_MOOD_PRESETS[resolvedKey].intensity;
+                : this.getDefaultIntensity(resolvedKey, useRealism);
 
             if (scene.environment !== tex) {
                 scene.environment = tex;
@@ -307,16 +513,22 @@ export function createDynamicEnvironment(renderer = null) {
             }
             if (scene.userData) {
                 scene.userData.environmentMood = resolvedKey;
+                scene.userData.environmentRealism = useRealism;
             }
             return tex;
         },
         dispose() {
             for (const rt of renderTargets) rt.dispose();
             renderTargets.length = 0;
+            for (const rt of realismRenderTargets) rt.dispose();
+            realismRenderTargets.length = 0;
             if (!this.isPmrem) {
                 for (const tex of Object.values(textures)) tex.dispose();
+                for (const tex of Object.values(realismTextures)) tex.dispose();
             }
             textureSet.clear();
+            realismTextureSet.clear();
+            realismBaked = false;
             if (registry) {
                 if (renderer) registry.byRenderer.delete(renderer);
                 if (registry.active === manager) registry.active = null;
@@ -364,9 +576,55 @@ export function setEnvironmentMood(scene, moodKey = 'midday', intensityOverride)
 }
 
 /**
- * PC Max / High material & IBL enhancer.
- * Replaces plastic clearcoat wrappers with authentic matte/satin PBR response and
- * wires the Dynamic Sky/Realm PMREM Environment Manager.
+ * Enable or disable Racing-Sim Realism PBR enhancements globally or on a specific scene:
+ * - Lazily bakes 256x128 Rayleigh/Mie atmospheric PMREM cubemaps with boosted intensity (<= 0.96)
+ * - Applies selective physical clearcoat ONLY to lacquered/glass/wet/painted-metal allowlist meshes
+ * - Upgrades texture anisotropy up to renderer max (capped at 16x)
+ *
+ * @param {boolean} enabled
+ * @param {THREE.Scene|null} [scene=null]
+ */
+export function setRealismMode(enabled, scene = null) {
+    const next = Boolean(enabled);
+    const registry = getGlobalEnvRegistry();
+    if (registry) {
+        registry.realismMode = next;
+    }
+
+    const targetScene = scene || (typeof globalThis !== 'undefined' ? (globalThis.window?.openWorld3D?.scene || null) : null);
+    const registeredEnhancer = (targetScene && registry?.enhancersByScene?.get(targetScene))
+        || registry?.activeEnhancer
+        || null;
+
+    if (registeredEnhancer && (!targetScene || registeredEnhancer.scene === targetScene)) {
+        registeredEnhancer.setRealismMode(next);
+        return registeredEnhancer;
+    }
+
+    const manager = registry?.active || registry?.fallbackManager || null;
+    if (manager) {
+        manager.setRealismMode(next);
+        if (targetScene) {
+            const mood = targetScene.userData?.environmentMood || 'midday';
+            manager.apply(targetScene, mood, undefined, { realism: next });
+        }
+    } else if (targetScene) {
+        const renderer = typeof globalThis !== 'undefined'
+            ? (globalThis.window?.openWorld3D?.renderer || null)
+            : null;
+        const created = createDynamicEnvironment(renderer);
+        created.setRealismMode(next);
+        const mood = targetScene.userData?.environmentMood || 'midday';
+        created.apply(targetScene, mood, undefined, { realism: next });
+    }
+    return manager;
+}
+
+/**
+ * PC Max / High / Realism material & IBL enhancer.
+ * Keeps matte/organic surfaces authentically matte (ZERO plastic clearcoat),
+ * wires the Dynamic Sky/Realm PMREM Environment Manager, and supports selective
+ * Realism (Ultra+) 256x128 Rayleigh/Mie PMREM, lacquered/glass/metal clearcoat, and 16x anisotropy.
  */
 export class PcMaxMaterialEnhancer {
     constructor(scene, renderer = null) {
@@ -379,26 +637,56 @@ export class PcMaxMaterialEnhancer {
         this.previousEnvironmentIntensity = scene.environmentIntensity;
         this.originalMaterials = new Map();
         this.enhancedMaterials = new Map();
+        this.realismOriginalMaterials = new Map();
+        this.realismPhysicalMaterials = new Map();
+        this.realismMutatedPhysical = new Map();
+        this.originalAnisotropy = new Map();
         this.enabled = false;
         this.enhanceSurfaces = false;
+        this.realismMode = false;
+
+        const registry = getGlobalEnvRegistry();
+        if (registry) {
+            if (scene) registry.enhancersByScene.set(scene, this);
+            registry.activeEnhancer = this;
+        }
+    }
+
+    _ensureLivePmrem() {
+        if (!this.envManager.isPmrem) {
+            const liveRenderer = this.renderer || (typeof globalThis !== 'undefined' ? (globalThis.window?.openWorld3D?.renderer || null) : null);
+            if (liveRenderer) {
+                this.renderer = liveRenderer;
+                this.envManager = createDynamicEnvironment(liveRenderer);
+            }
+        }
     }
 
     setMood(moodKey, intensityOverride) {
         if (!this.scene) return;
-        this.environmentMap = this.envManager.apply(this.scene, moodKey, intensityOverride);
+        this.environmentMap = this.envManager.apply(this.scene, moodKey, intensityOverride, {
+            realism: this.realismMode
+        });
     }
 
     setEnabled(enabled, enhanceSurfaces = enabled) {
         if (this.enabled === enabled && this.enhanceSurfaces === enhanceSurfaces) return;
+        if (!enabled && this.realismMode) {
+            this.setRealismMode(false);
+        }
         this.enabled = enabled;
         this.enhanceSurfaces = enhanceSurfaces;
         if (!enhanceSurfaces) {
+            // Temporarily peel realism clearcoat before swapping base materials if active
+            const restoreRealism = this.realismMode;
+            if (restoreRealism) this._restoreRealismSurfaces();
             for (const [object, originalMaterial] of this.originalMaterials) {
                 object.material = originalMaterial;
             }
             this.originalMaterials.clear();
             for (const material of this.enhancedMaterials.values()) material.dispose();
             this.enhancedMaterials.clear();
+            if (restoreRealism && enabled) this._applyRealismSurfaces();
         }
         if (!enabled) {
             if (this.scene.environment === this.environmentMap || this.envManager.ownsTexture(this.scene.environment)) {
@@ -408,18 +696,16 @@ export class PcMaxMaterialEnhancer {
             return;
         }
 
-        // Lazily upgrade fallback equirectangular manager to true PMREM if renderer became ready
-        if (!this.envManager.isPmrem) {
-            const liveRenderer = this.renderer || (typeof globalThis !== 'undefined' ? (globalThis.window?.openWorld3D?.renderer || null) : null);
-            if (liveRenderer) {
-                this.renderer = liveRenderer;
-                this.envManager = createDynamicEnvironment(liveRenderer);
-            }
-        }
+        this._ensureLivePmrem();
 
         const currentMood = this.scene.userData?.environmentMood || 'midday';
-        this.environmentMap = this.envManager.apply(this.scene, currentMood);
+        this.environmentMap = this.envManager.apply(this.scene, currentMood, undefined, {
+            realism: this.realismMode
+        });
         if (!enhanceSurfaces) return;
+
+        const restoreRealism = this.realismMode;
+        if (restoreRealism) this._restoreRealismSurfaces();
 
         this.scene.traverse((object) => {
             if (!object.isMesh || this.isCharacterOrUi(object)) return;
@@ -430,6 +716,208 @@ export class PcMaxMaterialEnhancer {
                 object.material = Array.isArray(object.material) ? enhanced : enhanced[0];
             }
         });
+
+        if (restoreRealism) this._applyRealismSurfaces();
+    }
+
+    /**
+     * Toggle AAA Racing-Sim Realism mode:
+     * - Lazily bakes 256x128 Rayleigh/Mie atmospheric PMREM cubemaps & boosts intensity (+0.14, <= 0.96)
+     * - Applies selective physical clearcoat ONLY to allowlisted lacquered/wet/glass/glazed/painted-metal meshes
+     * - Upgrades scene texture anisotropy up to renderer max (capped at 16x)
+     * @param {boolean} enabled
+     */
+    setRealismMode(enabled) {
+        const next = Boolean(enabled);
+        if (this.realismMode === next) return;
+        this.realismMode = next;
+
+        this._ensureLivePmrem();
+        this.envManager.setRealismMode(next);
+
+        if (!next) {
+            this._restoreRealismSurfaces();
+            this._restoreAnisotropy();
+            if (this.enabled && this.scene) {
+                const mood = this.scene.userData?.environmentMood || 'midday';
+                this.environmentMap = this.envManager.apply(this.scene, mood, undefined, { realism: false });
+            } else if (this.scene && (this.scene.environment === this.environmentMap || this.envManager.ownsTexture(this.scene.environment))) {
+                this.scene.environment = this.previousEnvironment;
+                this.scene.environmentIntensity = this.previousEnvironmentIntensity ?? 1;
+            }
+            return;
+        }
+
+        if (this.scene) {
+            const mood = this.scene.userData?.environmentMood || 'midday';
+            this.environmentMap = this.envManager.apply(this.scene, mood, undefined, { realism: true });
+            this._applyRealismSurfaces();
+            this._upgradeAnisotropy();
+        }
+    }
+
+    _matchesClearcoatAllowlist(object, material) {
+        const meshName = object?.name || '';
+        const matName = material?.name || '';
+
+        // Strict blocklist: NEVER apply clearcoat to matte/organic surfaces
+        if (REALISM_MATTE_BLOCKLIST_RE.test(meshName) || REALISM_MATTE_BLOCKLIST_RE.test(matName)) {
+            return null;
+        }
+
+        // Check mesh name, material name, and up to 3 ancestors against strict positive allowlist
+        if (REALISM_CLEARCOAT_ALLOWLIST_RE.test(meshName)) return meshName;
+        if (REALISM_CLEARCOAT_ALLOWLIST_RE.test(matName)) return matName;
+        let parent = object?.parent;
+        for (let depth = 0; depth < 3 && parent; depth++, parent = parent.parent) {
+            const pName = parent.name || '';
+            if (REALISM_CLEARCOAT_ALLOWLIST_RE.test(pName)) {
+                return pName;
+            }
+        }
+        return null;
+    }
+
+    _toRealismPhysicalMaterial(material, matchTag) {
+        if (!material) return material;
+        const isHighGloss = REALISM_HIGH_GLOSS_RE.test(matchTag);
+        const targetClearcoat = isHighGloss ? 0.78 : 0.66;
+        const targetClearcoatRoughness = isHighGloss ? 0.09 : 0.13;
+
+        if (material.isMeshPhysicalMaterial) {
+            if (!this.realismMutatedPhysical.has(material)) {
+                this.realismMutatedPhysical.set(material, {
+                    clearcoat: material.clearcoat ?? 0,
+                    clearcoatRoughness: material.clearcoatRoughness ?? 0,
+                    envMapIntensity: material.envMapIntensity ?? 1
+                });
+            }
+            material.clearcoat = Math.max(material.clearcoat ?? 0, targetClearcoat);
+            material.clearcoatRoughness = Math.min(material.clearcoatRoughness || 1, targetClearcoatRoughness);
+            material.envMapIntensity = Math.min(1.35, Math.max(material.envMapIntensity ?? 1, 1.08));
+            material.needsUpdate = true;
+            return material;
+        }
+
+        if (!material.isMeshStandardMaterial || material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) {
+            return material;
+        }
+
+        const cacheKey = `${material.uuid}:${isHighGloss ? 'hi' : 'lac'}`;
+        if (this.realismPhysicalMaterials.has(cacheKey)) {
+            return this.realismPhysicalMaterials.get(cacheKey);
+        }
+
+        const phys = new THREE.MeshPhysicalMaterial({
+            name: material.name,
+            color: material.color ? material.color.clone() : new THREE.Color(0xffffff),
+            map: material.map || null,
+            normalMap: material.normalMap || null,
+            normalScale: material.normalScale ? material.normalScale.clone() : new THREE.Vector2(1, 1),
+            roughnessMap: material.roughnessMap || null,
+            metalnessMap: material.metalnessMap || null,
+            aoMap: material.aoMap || null,
+            aoMapIntensity: material.aoMapIntensity ?? 1,
+            bumpMap: material.bumpMap || null,
+            bumpScale: material.bumpScale ?? 1,
+            emissive: material.emissive ? material.emissive.clone() : new THREE.Color(0x000000),
+            emissiveMap: material.emissiveMap || null,
+            emissiveIntensity: material.emissiveIntensity ?? 1,
+            roughness: THREE.MathUtils.clamp(material.roughness ?? 0.45, 0.08, 0.72),
+            metalness: material.metalness ?? 0,
+            transparent: Boolean(material.transparent),
+            opacity: material.opacity ?? 1,
+            alphaTest: material.alphaTest ?? 0,
+            side: material.side ?? THREE.FrontSide,
+            vertexColors: Boolean(material.vertexColors),
+            envMapIntensity: Math.min(1.35, Math.max((material.envMapIntensity ?? 1) + 0.12, 1.05)),
+            clearcoat: targetClearcoat,
+            clearcoatRoughness: targetClearcoatRoughness
+        });
+        phys.needsUpdate = true;
+        this.realismPhysicalMaterials.set(cacheKey, phys);
+        return phys;
+    }
+
+    _applyRealismSurfaces() {
+        if (!this.scene) return;
+        this.scene.traverse((object) => {
+            if (!object.isMesh || this.isCharacterOrUi(object)) return;
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            let replaced = false;
+            const upgraded = materials.map((material) => {
+                const matchTag = this._matchesClearcoatAllowlist(object, material);
+                if (!matchTag) return material;
+                const nextMat = this._toRealismPhysicalMaterial(material, matchTag);
+                if (nextMat !== material) replaced = true;
+                return nextMat;
+            });
+            if (replaced) {
+                if (!this.realismOriginalMaterials.has(object)) {
+                    this.realismOriginalMaterials.set(object, object.material);
+                }
+                object.material = Array.isArray(object.material) ? upgraded : upgraded[0];
+            }
+        });
+    }
+
+    _restoreRealismSurfaces() {
+        for (const [object, originalMaterial] of this.realismOriginalMaterials) {
+            object.material = originalMaterial;
+        }
+        this.realismOriginalMaterials.clear();
+
+        for (const material of this.realismPhysicalMaterials.values()) {
+            material.dispose();
+        }
+        this.realismPhysicalMaterials.clear();
+
+        for (const [material, saved] of this.realismMutatedPhysical) {
+            material.clearcoat = saved.clearcoat;
+            material.clearcoatRoughness = saved.clearcoatRoughness;
+            material.envMapIntensity = saved.envMapIntensity;
+            material.needsUpdate = true;
+        }
+        this.realismMutatedPhysical.clear();
+    }
+
+    _upgradeAnisotropy() {
+        if (!this.scene) return;
+        const renderer = this.renderer || (typeof globalThis !== 'undefined' ? (globalThis.window?.openWorld3D?.renderer || null) : null);
+        const capAniso = typeof renderer?.capabilities?.getMaxAnisotropy === 'function'
+            ? renderer.capabilities.getMaxAnisotropy()
+            : 16;
+        const targetAniso = Math.max(1, Math.min(16, capAniso || 16));
+
+        this.scene.traverse((object) => {
+            if (!object.isMesh || object.userData?.isWorldUi) return;
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            for (const mat of materials) {
+                if (!mat) continue;
+                for (const slot of ANISOTROPY_TEXTURE_SLOTS) {
+                    const tex = mat[slot];
+                    if (!tex || !tex.isTexture) continue;
+                    const current = tex.anisotropy ?? 1;
+                    if (current < targetAniso) {
+                        if (!this.originalAnisotropy.has(tex)) {
+                            this.originalAnisotropy.set(tex, current);
+                        }
+                        tex.anisotropy = targetAniso;
+                        tex.needsUpdate = true;
+                    }
+                }
+            }
+        });
+    }
+
+    _restoreAnisotropy() {
+        for (const [tex, orig] of this.originalAnisotropy) {
+            if (tex.anisotropy !== orig) {
+                tex.anisotropy = orig;
+                tex.needsUpdate = true;
+            }
+        }
+        this.originalAnisotropy.clear();
     }
 
     isCharacterOrUi(object) {
@@ -466,9 +954,15 @@ export class PcMaxMaterialEnhancer {
     }
 
     dispose() {
+        this.setRealismMode(false);
         this.setEnabled(false);
         this.bumpMap.dispose();
         this.originalMaterials.clear();
         this.enhancedMaterials.clear();
+        const registry = getGlobalEnvRegistry();
+        if (registry) {
+            if (this.scene) registry.enhancersByScene.delete(this.scene);
+            if (registry.activeEnhancer === this) registry.activeEnhancer = null;
+        }
     }
 }

@@ -960,7 +960,7 @@ export class ItomoriSystem {
         for (const b of burrs) {
             const burrGeo = new THREE.DodecahedronGeometry(0.68, 1);
             burrGeo.scale(b.sx, b.sy, b.sz);
-            tree.put(burrGeo, b.col, gx + Math.cos(b.ang) * b.r, gy + b.y, gz + Math.sin(b.ang) * b.r, 0.15, -b.ang, 0.12);
+            tree.put(burrGeo, b.col, gx + Math.cos(b.ang) * (b.r * 0.82), gy + b.y, gz + Math.sin(b.ang) * (b.r * 0.82), 0.15, -b.ang, 0.12);
         }
 
         // 5 Heavy Climbing Mossy Bark Ribs spiraling up to y = 10.6m
@@ -982,69 +982,145 @@ export class ItomoriSystem {
             );
         }
 
-        // 9 Sweeping Gnarled Buttress Roots clutching mossy granite boulders (framing open south hollow alcove at ang ≈ PI/2!)
+        // 9 Smooth Tapered Curved Arching Buttress Roots (CatmullRomCurve3 tubes starting inside
+        // trunk at y = 2.85m, flaring organically outward, and plunging deeply below ground y = -0.45m
+        // -> ZERO straight cut-log cylinder ends sticking out of the island moss!)
+        const makeTaperedArchRoot = (ctrlPts, rStart, rEnd, tubularSegs = 14, radialSegs = 8, seed = 0) => {
+            const curve = new THREE.CatmullRomCurve3(ctrlPts);
+            const frames = curve.computeFrenetFrames(tubularSegs, false);
+            const pos = [];
+            const idx = [];
+            const stride = radialSegs + 1;
+            const pt = new THREE.Vector3();
+            const nVec = new THREE.Vector3();
+            const bVec = new THREE.Vector3();
+
+            for (let i = 0; i <= tubularSegs; i++) {
+                const t = i / tubularSegs;
+                curve.getPointAt(t, pt);
+                nVec.copy(frames.normals[i]);
+                bVec.copy(frames.binormals[i]);
+                // Smooth exponential-feeling organic root taper + buttress base flare
+                const baseFlare = Math.pow(1 - t, 2.2) * 0.16 * rStart;
+                const rad = THREE.MathUtils.lerp(rStart, rEnd, Math.pow(t, 0.78)) + baseFlare;
+                for (let j = 0; j <= radialSegs; j++) {
+                    const ang = (j / radialSegs) * Math.PI * 2;
+                    // Subtle vertical buttress ridge fluting
+                    const flute = 1.0 + 0.12 * Math.sin(ang * 3 + t * 2.5 + seed) + 0.06 * Math.cos(ang * 5 - seed);
+                    const cA = Math.cos(ang) * rad * flute;
+                    const sA = Math.sin(ang) * rad * flute;
+                    pos.push(
+                        pt.x + nVec.x * cA + bVec.x * sA,
+                        pt.y + nVec.y * cA + bVec.y * sA,
+                        pt.z + nVec.z * cA + bVec.z * sA
+                    );
+                }
+            }
+            for (let i = 0; i < tubularSegs; i++) {
+                const rowA = i * stride;
+                const rowB = rowA + stride;
+                for (let j = 0; j < radialSegs; j++) {
+                    idx.push(rowA + j, rowB + j, rowB + j + 1, rowA + j, rowB + j + 1, rowA + j + 1);
+                }
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            g.setIndex(idx);
+            g.computeVertexNormals();
+            return g;
+        };
+
         const rootAngles = [
-            Math.PI * 0.34, // SE alcove framing root
-            Math.PI * 0.66, // SW alcove framing root
-            Math.PI * 0.90,
-            Math.PI * 1.12,
+            Math.PI * 0.29, // SE alcove framing arch root (wide clear of offering slab!)
+            Math.PI * 0.71, // SW alcove framing arch root (wide clear of offering slab!)
+            Math.PI * 0.92,
+            Math.PI * 1.13,
             Math.PI * 1.34,
             Math.PI * 1.56,
             Math.PI * 1.78,
             Math.PI * 1.98,
-            Math.PI * 0.16
+            Math.PI * 0.14
         ];
         for (let i = 0; i < rootAngles.length; i++) {
             const ang = rootAngles[i];
             const c = Math.cos(ang);
             const s = Math.sin(ang);
+            const tX = -s;
+            const tZ = c;
             const isAlcoveFrame = i <= 1;
-            const rDist = isAlcoveFrame ? 2.02 : (1.96 + (i % 3) * 0.22);
-            const rootLen = isAlcoveFrame ? 3.55 : (3.25 + (i % 3) * 0.42);
-            const tilt = isAlcoveFrame ? 0.56 : (0.64 + (i % 2) * 0.12);
+            const curveSign = i % 2 === 0 ? 1 : -1;
+            const reach = isAlcoveFrame ? 4.35 : (4.10 + (i % 3) * 0.34);
+            const bend = isAlcoveFrame ? (i === 0 ? -0.32 : 0.32) : curveSign * (0.28 + (i % 2) * 0.16);
+            const ctrlPts = [
+                new THREE.Vector3(gx + c * 1.38, gy + 2.88 + (i % 2) * 0.25, gz + s * 1.38),
+                new THREE.Vector3(gx + c * 2.28 + tX * bend * 0.25, gy + 1.52, gz + s * 2.28 + tZ * bend * 0.25),
+                new THREE.Vector3(gx + c * 3.12 + tX * bend * 0.72, gy + 0.54, gz + s * 3.12 + tZ * bend * 0.72),
+                new THREE.Vector3(gx + c * (reach * 0.88) + tX * bend, gy + 0.12, gz + s * (reach * 0.88) + tZ * bend),
+                new THREE.Vector3(gx + c * reach + tX * bend * 1.15, gy - 0.45, gz + s * reach + tZ * bend * 1.15)
+            ];
+            const rootGeo = makeTaperedArchRoot(
+                ctrlPts,
+                isAlcoveFrame ? 0.56 : 0.52,
+                0.12,
+                14,
+                8,
+                i * 1.35
+            );
+            tree.put(rootGeo, i % 2 === 0 ? barkDark : barkMoss, 0, 0, 0);
 
-            const rootGeo = makeGnarledTier(0.32, 0.64, rootLen, 8, 4, i * 0.9, 0.08);
-            tree.put(
-                rootGeo,
-                i % 2 === 0 ? barkDark : barkMoss,
-                gx + c * rDist,
-                gy + 0.95,
-                gz + s * rDist,
-                0,
-                -ang,
-                tilt
-            );
-            // Low sprawling surface root knuckle gripping the island moss
-            const knuckleGeo = new THREE.CylinderGeometry(0.18, 0.38, 2.05, 7);
-            tree.put(
-                knuckleGeo,
-                i % 3 === 0 ? barkMid : barkMoss,
-                gx + c * (rDist + 1.18),
-                gy + 0.14,
-                gz + s * (rDist + 1.18),
-                0,
-                -ang,
-                1.28
-            );
+            // Secondary slender surface root tendril branching gently and plunging underground (y = -0.38m)
+            if (i >= 2 && i % 2 === 0) {
+                const subAng = ang + 0.14 * curveSign;
+                const sc = Math.cos(subAng);
+                const ss = Math.sin(subAng);
+                const subPts = [
+                    new THREE.Vector3(gx + c * 2.55, gy + 0.62, gz + s * 2.55),
+                    new THREE.Vector3(gx + sc * 3.45, gy + 0.24, gz + ss * 3.45),
+                    new THREE.Vector3(gx + sc * 4.25, gy + 0.04, gz + ss * 4.25),
+                    new THREE.Vector3(gx + sc * 4.75, gy - 0.38, gz + ss * 4.75)
+                ];
+                tree.put(makeTaperedArchRoot(subPts, 0.24, 0.07, 10, 6, i * 2.1), barkMid, 0, 0, 0);
+            }
         }
 
-        // Sacred Hollow Shrine Alcove facing South Causeway (z+) tucked between the front buttress roots!
-        const alcoveZ = gz + 2.06;
-        // Dark recessed hollow timber interior & gnarled arching brow hood
-        tree.box(barkHollow, 1.32, 2.08, 0.86, gx, gy + 1.08, alcoveZ - 0.16);
-        tree.column(barkDark, 0.78, 0.92, 0.58, gx, gy + 2.18, alcoveZ + 0.06, 9, Math.PI * 0.5);
+        // Sacred Hollow Shrine Alcove facing South Causeway (z+) cleanly revealed in front of trunk (gz + 2.66)
+        // directly behind the offering stone slab and framed by the two arching SE/SW buttress roots!
+        const alcoveZ = gz + 2.66;
+        // Deep gnarled hollow shrine surround & overarching mossy bark brow emerging cleanly from trunk
+        tree.box(barkDark, 1.98, 2.55, 0.92, gx, gy + 1.24, alcoveZ - 0.32);
+        // Pitch-dark recessed sacred hollow chamber cavity tucked cleanly behind gnarled bark arch
+        tree.box(0x16100c, 1.12, 1.82, 0.42, gx, gy + 0.98, alcoveZ - 0.20);
+        // Organic curved gnarled bark cheek pillars & overhanging brow arch framing the hollow mouth
         for (const side of [-1, 1]) {
-            tree.column(barkMoss, 0.24, 0.34, 2.18, gx + side * 0.72, gy + 1.08, alcoveZ + 0.12, 7, 0, 0, -side * 0.10);
+            const cheekPts = [
+                new THREE.Vector3(gx + side * 0.88, gy - 0.28, alcoveZ + 0.34),
+                new THREE.Vector3(gx + side * 0.78, gy + 0.72, alcoveZ + 0.30),
+                new THREE.Vector3(gx + side * 0.66, gy + 1.62, alcoveZ + 0.26),
+                new THREE.Vector3(gx + side * 0.22, gy + 2.26, alcoveZ + 0.20)
+            ];
+            tree.put(makeTaperedArchRoot(cheekPts, 0.36, 0.24, 10, 7, side * 1.4), side > 0 ? barkMoss : barkDark, 0, 0, 0);
         }
-        // Miniature sacred stone hokora pedestal, offering dish & warm inner candle-sanctuary glow
-        shrine.box(0x767c72, 0.88, 0.26, 0.62, gx, gy + 0.16, alcoveZ + 0.12);
-        shrine.box(0x888d84, 0.52, 0.44, 0.40, gx, gy + 0.50, alcoveZ + 0.04);
-        shrine.box(0x525b4f, 0.72, 0.12, 0.54, gx, gy + 0.76, alcoveZ + 0.04);
-        // Tiny ceramic offering bowl & sake vessel
-        shrine.column(0xdcd6c4, 0.12, 0.07, 0.08, gx, gy + 0.33, alcoveZ + 0.30, 10);
-        // Warm subtle inner sanctuary glow + soft halo inside the hollow alcove
-        shrine.box(0xffbe62, 0.26, 0.28, 0.18, gx, gy + 0.54, alcoveZ + 0.18, 0, 0, 0, true);
-        shrine.halos.push(gx, gy + 0.72, alcoveZ + 0.26);
+        const browPts = [
+            new THREE.Vector3(gx - 0.88, gy + 2.00, alcoveZ + 0.30),
+            new THREE.Vector3(gx - 0.42, gy + 2.34, alcoveZ + 0.26),
+            new THREE.Vector3(gx, gy + 2.46, alcoveZ + 0.24),
+            new THREE.Vector3(gx + 0.42, gy + 2.34, alcoveZ + 0.26),
+            new THREE.Vector3(gx + 0.88, gy + 2.00, alcoveZ + 0.30)
+        ];
+        tree.put(makeTaperedArchRoot(browPts, 0.28, 0.28, 12, 7, 3.1), barkMoss, 0, 0, 0);
+        // Carved stone miniature hokora shrine, offering vessels & warm glowing sanctuary light clearly visible inside!
+        shrine.box(0x747a70, 1.06, 0.24, 0.74, gx, gy + 0.14, alcoveZ + 0.16);
+        shrine.box(0x888d84, 0.58, 0.52, 0.44, gx, gy + 0.52, alcoveZ + 0.08);
+        // Pitched carved mossy granite hokora roof eaves
+        shrine.box(0x525c4e, 0.88, 0.12, 0.66, gx, gy + 0.82, alcoveZ + 0.08);
+        shrine.box(0x465242, 0.62, 0.12, 0.46, gx, gy + 0.92, alcoveZ + 0.08);
+        // Tiny ceramic offering bowl & pair of white sake vessels on the hokora apron
+        shrine.column(0xe2dccb, 0.12, 0.07, 0.09, gx, gy + 0.30, alcoveZ + 0.38, 10);
+        shrine.column(0xeae4d6, 0.045, 0.06, 0.13, gx - 0.26, gy + 0.32, alcoveZ + 0.35, 8);
+        shrine.column(0xeae4d6, 0.045, 0.06, 0.13, gx + 0.26, gy + 0.32, alcoveZ + 0.35, 8);
+        // Warm glowing inner sanctuary lantern flame + soft inviting halo right inside the open hollow!
+        shrine.box(0xffcc6e, 0.30, 0.34, 0.20, gx, gy + 0.54, alcoveZ + 0.24, 0, 0, 0, true);
+        shrine.halos.push(gx, gy + 0.72, alcoveZ + 0.36);
 
         // 2. Thick Multi-Strand Braided Shimenawa Rope + Fluttering White Shide Encircling Widened Trunk!
         const ropeY = gy + 3.05;
@@ -1287,28 +1363,28 @@ export class ItomoriSystem {
             );
         }
 
-        // Lush Kumorin Ferns & Mossy Grass Tufts carpeting the Central Sanctuary Island (batched in 0 extra DCs!)
+        // Lush Deep-Emerald Kumorin Ferns & Mossy Undergrowth carpeting the Central Sanctuary Island (0 extra DCs!)
         const randIsland = randomStream(62819);
-        for (let i = 0; i < 115; i++) {
+        for (let i = 0; i < 215; i++) {
             const ang = randIsland() * Math.PI * 2;
-            const rad = 2.65 + randIsland() * 3.35;
+            const rad = 2.45 + randIsland() * 3.75;
             const fx = gx + Math.cos(ang) * rad;
             const fz = gz + Math.sin(ang) * rad;
             // Keep the south causeway entry & offering apron clear for clean walking & sightlines
             if (fz > gz + 2.35 && Math.abs(fx - gx) < 1.85) continue;
             const fronds = 3 + (i % 2);
-            const tuftScale = 0.55 + randIsland() * 0.55;
+            const tuftScale = 0.58 + randIsland() * 0.62;
             for (let f = 0; f < fronds; f++) {
                 const fa = (f / fronds) * Math.PI * 2 + randIsland() * 0.6;
                 const fc = Math.cos(fa);
                 const fs = Math.sin(fa);
-                const fLen = 0.56 * tuftScale;
-                const fWing = fLen * 0.46;
+                const fLen = 0.60 * tuftScale;
+                const fWing = fLen * 0.48;
                 pushSpray(
                     fx, gy + 0.02, fz,
-                    fc, 0.56 + randIsland() * 0.28, fs,
+                    fc, 0.52 + randIsland() * 0.28, fs,
                     fLen, fWing, (f % 2 ? 0.26 : -0.26),
-                    0x203a22, 0x456b38, 0x84a852,
+                    0x16301d, 0x315930, 0x648a46,
                     0.34,
                     0.45 // gentle ground-level wind sway
                 );
@@ -1348,7 +1424,35 @@ export class ItomoriSystem {
         canopyMesh.updateMatrix();
         this.group.add(canopyMesh);
 
-        // 4. Sacred Stone Sanctuary Apron, Offering Slab, Mossy Outcrop Boulders, Wildflowers & Carved Toro Lanterns
+        // 4. Sacred Stone Sanctuary Apron, Rich Dark-Emerald Island Moss Carpet, Offering Slab,
+        //    Mossy Outcrop Boulders, Wildflowers & Carved Toro Lanterns (0 extra DCs!)
+        // Rich dark-emerald textured moss carpet blanketing the bright island turf around the roots & shore
+        const mossCarpetColors = [0x2d4526, 0x263c21, 0x364f2c, 0x22361d, 0x314a28];
+        // Broad low central mossy earth bed under the shrine ring & root hollows
+        shrine.column(0x283e22, 5.75, 6.22, 0.22, gx, gy - 0.085, gz, 24);
+        const randMoss = randomStream(73109);
+        for (let m = 0; m < 28; m++) {
+            const mAng = (m / 28) * Math.PI * 2 + (randMoss() - 0.5) * 0.22;
+            const mRad = m < 12 ? (2.95 + randMoss() * 1.15) : (4.35 + randMoss() * 1.65);
+            const mx = gx + Math.cos(mAng) * mRad;
+            const mz = gz + Math.sin(mAng) * mRad;
+            // Keep offering stone slab cleanly uncovered
+            if (mz > gz + 3.1 && Math.abs(mx - gx) < 1.35) continue;
+            const padR = 1.05 + randMoss() * 0.78;
+            const padGeo = new THREE.DodecahedronGeometry(padR, 1);
+            padGeo.scale(1.12, 0.14 + randMoss() * 0.06, 0.94);
+            shrine.put(
+                padGeo,
+                mossCarpetColors[m % mossCarpetColors.length],
+                mx,
+                gy - 0.02 + (m < 12 ? 0.03 : -0.02),
+                mz,
+                0,
+                mAng,
+                0
+            );
+        }
+
         // Circular mossy stone shrine ring around the broadened roots
         shrine.column(0x747a70, 3.35, 3.60, 0.22, gx, gy - 0.05, gz, 18);
         shrine.column(0x84897f, 2.85, 3.02, 0.12, gx, gy + 0.05, gz, 18);
@@ -1357,23 +1461,23 @@ export class ItomoriSystem {
         shrine.box(0x8c9087, 1.50, 0.24, 0.88, gx, gy + 0.14, gz + 3.88);
         shrine.box(0x6e746a, 1.68, 0.12, 1.04, gx, gy + 0.02, gz + 3.88);
 
-        // Mossy granite outcrop boulders clutching the roots & ringing the island shoreline (0 extra DCs!)
-        const boulderTones = [0x606b5c, 0x52614c, 0x6f756a, 0x4b5c47, 0x777c72];
-        for (let i = 0; i < 20; i++) {
-            const isRootRock = i < 8;
+        // Denser mossy granite outcrop boulders clutching the arching roots & edging the island shore (0 extra DCs!)
+        const boulderTones = [0x55644f, 0x475943, 0x676f63, 0x3f523c, 0x70776b];
+        for (let i = 0; i < 34; i++) {
+            const isRootRock = i < 12;
             const ang = isRootRock
-                ? (i / 8) * Math.PI * 2 + 0.88
-                : ((i - 8) / 12) * Math.PI * 2 + 0.24;
-            const rad = isRootRock ? (2.95 + (i % 3) * 0.28) : (5.55 + (i % 3) * 0.34);
+                ? (i / 12) * Math.PI * 2 + 0.82
+                : ((i - 12) / 22) * Math.PI * 2 + 0.18;
+            const rad = isRootRock ? (3.05 + (i % 3) * 0.34) : (5.45 + (i % 4) * 0.28);
             const bx = gx + Math.cos(ang) * rad;
             const bz = gz + Math.sin(ang) * rad;
-            // Keep south causeway entrance completely unobstructed
+            // Keep south causeway entrance & offering slab completely unobstructed
             if (bz > gz + 2.4 && Math.abs(bx - gx) < 2.2) continue;
-            const rBase = isRootRock ? (0.48 + (i % 3) * 0.16) : (0.56 + (i % 4) * 0.18);
+            const rBase = isRootRock ? (0.46 + (i % 3) * 0.15) : (0.52 + (i % 4) * 0.18);
             const rGeo = new THREE.DodecahedronGeometry(rBase, 1);
-            rGeo.scale(1.18 + (i % 2) * 0.25, 0.62 + (i % 3) * 0.14, 1.05);
-            const by = isRootRock ? (gy + rBase * 0.22) : (gy - 0.18 + rBase * 0.16);
-            shrine.put(rGeo, boulderTones[i % boulderTones.length], bx, by, bz, 0.1 * (i % 3), ang, 0.08);
+            rGeo.scale(1.22 + (i % 2) * 0.26, 0.56 + (i % 3) * 0.14, 1.04);
+            const by = isRootRock ? (gy + rBase * 0.18) : (gy - 0.16 + rBase * 0.14);
+            shrine.put(rGeo, boulderTones[i % boulderTones.length], bx, by, bz, 0.08 * (i % 3), ang, 0.06);
         }
 
         // Tiny white & pale-cream wildflower clusters scattered across the island moss (0 extra DCs!)

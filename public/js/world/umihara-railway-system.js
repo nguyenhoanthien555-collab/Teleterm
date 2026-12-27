@@ -6,6 +6,7 @@ import {
     enamelPaintedMetal,
     haloGlowTexture
 } from './kumorin-craft.js';
+import { forestResources, randomStream } from './kumorin-flora.js';
 import {
     FUMIKIRI_CROSSING,
     FUMIKIRI_POST_COLLIDERS,
@@ -336,6 +337,8 @@ export class UmiharaRailwaySystem {
         this.trainWakeMaterial = null;
         this.enodenGroup = null;
         this.enodenLightMesh = null;
+        this.headlandCanopyMesh = null;
+        this._headlandWind = { value: 0 };
 
         // Scratch objects (zero per-frame allocations)
         this._mat4 = new THREE.Matrix4();
@@ -411,17 +414,21 @@ export class UmiharaRailwaySystem {
 
         // ---------------------------------------------------------------------
         // A. Sloped Weathered Dark-Asphalt Kamakura Coastal Road & Crosswalk
+        //    (With tapered gravel/stone aprons blending smoothly into coastal sand!)
         // ---------------------------------------------------------------------
         const asphaltDark = 0x3b3f45;
         const asphaltEdge = 0x4b4f54;
         const curbConcrete = 0x94938c;
         const whiteLine = 0xe8e8e2;
+        const gravelToneA = 0x7b766c;
+        const gravelToneB = 0x8f8878;
+        const sandDust = 0xa79b84;
 
-        // North-to-South crossing road descending from coastal avenue (z=46.5) across tracks (z=56) to seawall (z=64.0)
+        // North-to-South crossing road descending from z=47.2 across tracks (z=56) cleanly to seawall (z=63.2)
         const roadW = 5.4;
-        const roadSegs = 9;
-        const roadZ0 = 46.5;
-        const roadZ1 = 63.8;
+        const roadSegs = 8;
+        const roadZ0 = 47.2;
+        const roadZ1 = 63.2;
         const roadDz = (roadZ1 - roadZ0) / roadSegs;
         for (let i = 0; i < roadSegs; i++) {
             const z0 = roadZ0 + i * roadDz;
@@ -432,15 +439,58 @@ export class UmiharaRailwaySystem {
             const ym = (y0 + y1) * 0.5;
             const pitchX = -Math.atan2(y1 - y0, roadDz);
             const segLen = Math.hypot(roadDz, y1 - y0) + 0.08;
-            // Raised dark weathered asphalt roadbed (top ~11cm above sand -> ZERO terrain poke-through!)
-            infra.box(asphaltDark, roadW, 0.36, segLen, cx, ym - 0.07, zm, pitchX, 0, 0);
-            // Concrete roadside curbs on east & west edges (clear of track zone z in [54.4..57.6])
+            // Grounded weathered asphalt roadbed (top ~8.5cm above sand -> flush & zero Z-fighting!)
+            infra.box(asphaltDark, roadW, 0.34, segLen, cx, ym - 0.085, zm, pitchX, 0, 0);
+            // Concrete roadside curbs & soft gravel outer shoulders (clear of track zone z in [54.4..57.6])
             if (zm < 54.3 || zm > 57.7) {
                 for (const side of [-1, 1]) {
-                    infra.box(curbConcrete, 0.24, 0.42, segLen, cx + side * (roadW * 0.5 + 0.12), ym - 0.03, zm, pitchX, 0, 0);
+                    infra.box(curbConcrete, 0.22, 0.36, segLen, cx + side * (roadW * 0.5 + 0.11), ym - 0.055, zm, pitchX, 0, 0);
+                    infra.box(gravelToneB, 0.42, 0.24, segLen, cx + side * (roadW * 0.5 + 0.36), ym - 0.095, zm, pitchX, 0, -side * 0.16);
                 }
             }
         }
+
+        // Smooth tapered weathered stone/gravel north transition apron (z = 44.0..47.3) blending flush into sand/path!
+        const northApronSteps = [
+            { z0: 46.55, z1: 47.35, w: 5.60, lift: 0.072, col: 0x565757 },
+            { z0: 45.80, z1: 46.65, w: 5.95, lift: 0.050, col: gravelToneA },
+            { z0: 45.05, z1: 45.90, w: 6.30, lift: 0.030, col: gravelToneB },
+            { z0: 44.30, z1: 45.15, w: 6.50, lift: 0.012, col: sandDust }
+        ];
+        for (const step of northApronSteps) {
+            const zm = (step.z0 + step.z1) * 0.5;
+            const lenZ = step.z1 - step.z0;
+            const y0 = this._groundY(cx, step.z0);
+            const y1 = this._groundY(cx, step.z1);
+            const ym = (y0 + y1) * 0.5;
+            const pitchX = -Math.atan2((y1 + step.lift + 0.014) - (y0 + step.lift - 0.014), lenZ);
+            infra.box(step.col, step.w, 0.28, lenZ + 0.08, cx, ym + step.lift - 0.14, zm, pitchX, 0, 0);
+        }
+        // Curved flared stone corner curbs & scattered weathered gravel dusting stones along north mouth
+        for (const side of [-1, 1]) {
+            for (let k = 0; k < 4; k++) {
+                const kz = 47.0 - k * 0.66;
+                const kx = cx + side * (roadW * 0.5 + 0.14 + k * k * 0.09);
+                const ky = this._groundY(kx, kz);
+                const flareYaw = -side * (0.14 + k * 0.14);
+                const hLift = 0.085 - k * 0.022;
+                infra.box(k < 2 ? curbConcrete : gravelToneB, 0.24, 0.28, 0.72, kx, ky + hLift - 0.14, kz, 0, flareYaw, 0);
+            }
+        }
+        const dustStones = [
+            [-2.4, 44.5, 0.95, 0.55, 0.15, gravelToneB], [-1.1, 44.1, 1.15, 0.52, -0.08, sandDust],
+            [ 0.4, 44.2, 1.25, 0.50, 0.06, gravelToneB], [ 1.9, 44.4, 0.98, 0.54, -0.14, sandDust],
+            [-2.9, 45.4, 0.78, 0.52, 0.24, sandDust],    [ 2.9, 45.5, 0.76, 0.52, -0.22, sandDust]
+        ];
+        for (const [dx, dz, sw, sd, ry, col] of dustStones) {
+            const sy = this._groundY(cx + dx, dz);
+            infra.box(col, sw, 0.12, sd, cx + dx, sy - 0.042, dz, 0, ry, 0);
+        }
+
+        // South seawall-threshold stone transition apron (z = 62.6..64.6) meeting coastal seawall & causeway smoothly (ZERO gap!)
+        const southThresholdY = this._groundY(cx, 63.4);
+        infra.box(0x7c7a72, roadW + 0.25, 0.34, 1.45, cx, southThresholdY - 0.092, 63.35);
+        infra.box(gravelToneB, roadW - 0.15, 0.24, 0.95, cx, this._groundY(cx, 64.25) - 0.098, 64.25, 0.04, 0, 0);
 
         // Parallel coastal seaside road shoulder along z = 60.2 (x = 22..74, like Kamakurakokomae beachfront road!)
         const coastRoadSegs = 12;
@@ -456,20 +506,30 @@ export class UmiharaRailwaySystem {
             const ym = (y0 + y1) * 0.5;
             const slope = Math.atan2(y1 - y0, crDx);
             const segLen = Math.hypot(crDx, y1 - y0) + 0.06;
-            infra.box(asphaltEdge, segLen, 0.34, 4.1, xm, ym - 0.068, 60.2, 0, 0, slope);
+            infra.box(asphaltEdge, segLen, 0.34, 4.1, xm, ym - 0.088, 60.2, 0, 0, slope);
             // Crisp white seaside road edge line
-            infra.box(whiteLine, segLen, 0.016, 0.12, xm, ym + 0.112, 62.05, 0, 0, slope);
+            infra.box(whiteLine, segLen, 0.016, 0.12, xm, ym + 0.090, 62.05, 0, 0, slope);
+        }
+        // Tapered gravel end-ramps blending both west (x=22) and east (x=74) ends of coastal road flush into sand
+        for (const [endX, dir] of [[crX0, -1], [crX1, 1]]) {
+            for (let k = 0; k < 3; k++) {
+                const rx = endX + dir * (0.45 + k * 0.85);
+                const ry = this._groundY(rx, 60.2);
+                const lift = 0.062 - k * 0.024;
+                const col = k === 0 ? gravelToneA : (k === 1 ? gravelToneB : sandDust);
+                infra.box(col, 0.96, 0.24, 4.0 - k * 0.35, rx, ry + lift - 0.12, 60.2, 0, 0, -dir * 0.032);
+            }
         }
 
         // Crisp white stop lines & zebra crosswalk bars north & south of the Kamakura Fumikiri tracks
         for (const sz of [52.6, 59.35]) {
             const sy = this._groundY(cx, sz);
-            infra.box(whiteLine, roadW - 0.45, 0.018, 0.30, cx, sy + 0.12, sz);
+            infra.box(whiteLine, roadW - 0.45, 0.018, 0.30, cx, sy + 0.095, sz);
         }
         for (let zBar = -2; zBar <= 2; zBar++) {
             const bx = cx + zBar * 0.92;
             const byN = this._groundY(bx, 50.6);
-            infra.box(whiteLine, 0.44, 0.016, 1.85, bx, byN + 0.12, 50.6);
+            infra.box(whiteLine, 0.44, 0.016, 1.85, bx, byN + 0.095, 50.6);
         }
 
         // Inlaid concrete & dark timber flangeway planks across the rail crossing at (34, 56)
@@ -530,41 +590,219 @@ export class UmiharaRailwaySystem {
         }
 
         // ---------------------------------------------------------------------
-        // C. Authentic Arched Mossy Stone/Concrete Railway Tunnel Portals (West -28 & East +112)
+        // C. Authentic Arched Mossy Stone/Concrete Railway Tunnel Portals Wrapped in
+        //    Substantial Sculpted Coastal Headland Hills (~9.5m tall) + Perched Pines!
+        //    (West x = -28..-56, z = 44..64; East x = 112..140, z = 46..66)
         // ---------------------------------------------------------------------
-        const buildTunnelPortal = (portalX, inwardDir) => {
-            // inwardDir: -1 for West portal (tunnel extends into -X), +1 for East portal (tunnel extends into +X)
+        const headlandCanopyPos = [];
+        const headlandCanopyUv = [];
+        const headlandCanopyCol = [];
+        const headlandCanopyIdx = [];
+        const randPine = randomStream(82471);
+        const pColBase = new THREE.Color();
+        const pColMid = new THREE.Color();
+        const pColTip = new THREE.Color();
+        const pTmp = new THREE.Color();
+
+        const pushCoastalPineSpray = (ox, oy, oz, dx, dy, dz, len, wing, roll, droop = 0.22) => {
+            const horiz = Math.hypot(dx, dz) || 1;
+            const fx = dx / horiz;
+            const fz = dz / horiz;
+            const sx = -fz;
+            const sz = fx;
+            const cosR = Math.cos(roll);
+            const sinR = Math.sin(roll);
+            const wx = sx * cosR;
+            const wy = sinR;
+            const wz = sz * cosR;
+            const shade = 0.80 + randPine() * 0.34;
+            pColBase.setHex(0x132f25).multiplyScalar(shade);
+            pColMid.setHex(0x285a3e).multiplyScalar(shade);
+            pColTip.setHex(0x528858).multiplyScalar(shade);
+            const baseV = headlandCanopyPos.length / 3;
+            const steps = [
+                { t: 0.0, wScale: 0.72, yDrop: 0.0, col: pColBase },
+                { t: 0.52, wScale: 1.04, yDrop: len * (dy * 0.52 + 0.07), col: pColMid },
+                { t: 1.0, wScale: 0.86, yDrop: len * (dy - droop), col: pColTip }
+            ];
+            for (const st of steps) {
+                const dist = st.t * len;
+                const pxS = ox + fx * dist;
+                const pyS = oy + st.yDrop;
+                const pzS = oz + fz * dist;
+                const hw = wing * st.wScale;
+                for (const k of [-1, 1]) {
+                    headlandCanopyPos.push(pxS + wx * k * hw, pyS + wy * k * hw, pzS + wz * k * hw);
+                    headlandCanopyUv.push(k < 0 ? 0 : 1, st.t);
+                    pTmp.copy(st.col);
+                    if (k > 0) pTmp.multiplyScalar(1.06);
+                    headlandCanopyCol.push(pTmp.r, pTmp.g, pTmp.b);
+                }
+            }
+            headlandCanopyIdx.push(
+                baseV + 0, baseV + 1, baseV + 3,
+                baseV + 0, baseV + 3, baseV + 2,
+                baseV + 2, baseV + 3, baseV + 5,
+                baseV + 2, baseV + 5, baseV + 4
+            );
+        };
+
+        const addPerchedCoastalPine = (px, py, pz, scale, leanX, leanZ) => {
+            const trunkH = 3.8 * scale;
+            const trunkColor = 0x564438;
+            // Gnarled wind-bent trunk seated solidly into headland crown (0 extra DCs -> infra!)
+            infra.column(trunkColor, 0.13 * scale, 0.25 * scale, trunkH, px + leanX * 0.35, py + trunkH * 0.42, pz + leanZ * 0.35, 7, leanZ * 0.18, 0, -leanX * 0.18);
+            const crownBaseX = px + leanX * 0.65;
+            const crownBaseY = py + trunkH * 0.68;
+            const crownBaseZ = pz + leanZ * 0.65;
+            // 3 windswept bough tiers of alpha-tested conifer needle sprays
+            const tiers = [
+                { yOff: 0.0,  sprays: 8, len: 2.15 * scale, lift: 0.04, droop: 0.28 },
+                { yOff: 0.95 * scale, sprays: 7, len: 1.80 * scale, lift: 0.16, droop: 0.22 },
+                { yOff: 1.80 * scale, sprays: 6, len: 1.30 * scale, lift: 0.32, droop: 0.14 }
+            ];
+            for (let ti = 0; ti < tiers.length; ti++) {
+                const tr = tiers[ti];
+                for (let s = 0; s < tr.sprays; s++) {
+                    const ang = (s / tr.sprays) * Math.PI * 2 + ti * 0.72 + (randPine() - 0.5) * 0.35;
+                    const c = Math.cos(ang);
+                    const sn = Math.sin(ang);
+                    const len = tr.len * (0.84 + randPine() * 0.34);
+                    const wing = len * (0.58 + randPine() * 0.14);
+                    const roll = (s % 2 === 0 ? 1 : -1) * (0.24 + randPine() * 0.38);
+                    pushCoastalPineSpray(
+                        crownBaseX + c * 0.22 * scale,
+                        crownBaseY + tr.yOff + (randPine() - 0.5) * 0.28 * scale,
+                        crownBaseZ + sn * 0.22 * scale,
+                        c + leanX * 0.18,
+                        tr.lift + (randPine() - 0.5) * 0.14,
+                        sn + leanZ * 0.18,
+                        len,
+                        wing,
+                        roll,
+                        tr.droop
+                    );
+                }
+            }
+        };
+
+        // Organic stratified coastal rock/moss headland mound primitive (replaces boxy prisms!)
+        const makeHeadlandMound = (rx, ry, rz, seed) => {
+            const radial = 14;
+            const rings = [
+                { t: 0.00, r: 1.18, y: -0.14 },
+                { t: 0.20, r: 1.06, y:  0.14 },
+                { t: 0.42, r: 0.94, y:  0.42 },
+                { t: 0.65, r: 0.80, y:  0.68 },
+                { t: 0.84, r: 0.58, y:  0.88 },
+                { t: 0.96, r: 0.28, y:  0.98 },
+                { t: 1.00, r: 0.04, y:  1.00 }
+            ];
+            const pos = [];
+            const idx = [];
+            const stride = radial + 1;
+            for (let j = 0; j < rings.length; j++) {
+                const ring = rings[j];
+                for (let i = 0; i <= radial; i++) {
+                    const ang = (i / radial) * Math.PI * 2;
+                    const crag = 1.0
+                        + 0.11 * Math.sin(ang * 3 + seed)
+                        + 0.07 * Math.cos(ang * 5 - seed * 1.4 + j * 0.65)
+                        + 0.04 * Math.sin(ang * 7 + j * 1.2);
+                    const ledge = (j === 2 || j === 4) ? 0.045 * Math.cos(ang * 4 + seed) : 0;
+                    const r = (ring.r + ledge) * crag;
+                    const yRipple = ring.t > 0.15 ? 0.035 * Math.sin(ang * 3 + seed * 1.7 + j) : 0;
+                    pos.push(Math.cos(ang) * r * rx, (ring.y + yRipple) * ry, Math.sin(ang) * r * rz);
+                }
+            }
+            for (let j = 0; j < rings.length - 1; j++) {
+                const rowA = j * stride;
+                const rowB = rowA + stride;
+                for (let i = 0; i < radial; i++) {
+                    idx.push(rowA + i, rowB + i, rowB + i + 1, rowA + i, rowB + i + 1, rowA + i + 1);
+                }
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            g.setIndex(idx);
+            g.computeVertexNormals();
+            return g;
+        };
+
+        const buildTunnelPortal = (portalX, inwardDir, seedBase) => {
+            // inwardDir: -1 for West portal (x = -28..-56), +1 for East portal (x = 112..140)
             const pz = kamakuraTrackZ(portalX);
             const py = this._groundY(portalX, pz);
             const stoneWall = 0x6f736b;
             const stoneDark = 0x555b53;
-            const mossCap = 0x4e6440;
-            const darkInterior = 0x101317;
+            const mossCap = 0x455e3a;
+            const darkInterior = 0x0b0e12;
 
-            // Deep dark recessed tunnel sleeve (21m deep) enveloping the full 2-car Enoden during turnaround
-            const sleeveLen = 21.5;
-            const sleeveMidX = portalX + inwardDir * (sleeveLen * 0.5 + 0.3);
+            // Deep completely pitch-dark recessed tunnel sleeve (24m deep) enveloping full 2-car Enoden
+            const sleeveLen = 24.0;
+            const sleeveMidX = portalX + inwardDir * (sleeveLen * 0.5 + 0.35);
             const clearHalfW = 1.92;
             const clearH = 5.45;
-            // Side interior dark walls + ceiling + dark rear end-cap
             for (const s of [-1, 1]) {
-                infra.box(darkInterior, sleeveLen, clearH, 0.35, sleeveMidX, py + clearH * 0.5, pz + s * (clearHalfW + 0.16));
+                infra.box(darkInterior, sleeveLen, clearH + 0.6, 0.42, sleeveMidX, py + clearH * 0.5, pz + s * (clearHalfW + 0.18));
             }
-            infra.box(darkInterior, sleeveLen, 0.40, clearHalfW * 2 + 0.6, sleeveMidX, py + clearH + 0.15, pz);
-            infra.box(darkInterior, 0.50, clearH + 0.4, clearHalfW * 2 + 0.6, portalX + inwardDir * (sleeveLen + 0.3), py + clearH * 0.5, pz);
+            infra.box(darkInterior, sleeveLen, 0.48, clearHalfW * 2 + 0.8, sleeveMidX, py + clearH + 0.18, pz);
+            infra.box(darkInterior, sleeveLen, 0.20, clearHalfW * 2 + 0.6, sleeveMidX, py - 0.04, pz);
+            infra.box(darkInterior, 0.65, clearH + 1.0, clearHalfW * 2 + 1.0, portalX + inwardDir * (sleeveLen + 0.35), py + clearH * 0.5, pz);
+            // Dark inner shadow baffle ring just behind portal arch -> seals any sliver of bright sky/grass!
+            infra.box(darkInterior, 0.42, 1.85, clearHalfW * 2 + 0.8, portalX + inwardDir * 1.15, py + clearH - 0.42, pz);
 
-            // Outer sculpted hillside embankment rock & mossy retaining shell over tunnel sleeve
-            for (let k = 0; k < 5; k++) {
-                const distIn = 1.2 + k * 4.2;
-                const ex = portalX + inwardDir * distIn;
-                const wEmbank = 6.8 + k * 0.55;
-                const hEmbank = 6.8 - k * 0.18;
-                // Left/right hillside flanks + arched earthen mossy crown
-                for (const s of [-1, 1]) {
-                    infra.box(k % 2 ? stoneDark : 0x5c6654, 4.6, hEmbank, 2.2, ex, py + hEmbank * 0.5 - 0.6, pz + s * (clearHalfW + 1.35));
-                }
-                infra.box(mossCap, 4.7, 1.45, wEmbank, ex, py + clearH + 0.85, pz);
-                infra.box(0x455a39, 4.5, 0.95, wEmbank - 1.6, ex, py + clearH + 1.75, pz);
+            // Sculpted Multi-Tiered Mossy Coastal Headland Cliff Mound (~9.5m tall, spanning 28m deep & ±10m N/S!)
+            const moundSpecs = [
+                // Main summit crown directly over tunnel bore (rising to ~9.5m tall!)
+                { dx: 7.5,  dz:  0.2, rx: 7.6, ry: 9.2, rz: 7.4, col: 0x46613b },
+                { dx: 14.8, dz: -0.4, rx: 8.6, ry: 9.6, rz: 8.2, col: 0x3e5835 },
+                { dx: 22.0, dz:  0.6, rx: 7.4, ry: 8.1, rz: 7.5, col: 0x4d6741 },
+                // Steep rocky cliff flanks framing BOTH sides of the arched masonry portal (clear of tunnel mouth!)
+                { dx: 2.2,  dz: -4.9, rx: 4.8, ry: 7.2, rz: 4.4, col: 0x585f56 },
+                { dx: 2.4,  dz:  4.9, rx: 4.6, ry: 6.9, rz: 4.2, col: 0x525a52 },
+                // Terraced rocky mid-headland buttresses
+                { dx: 9.8,  dz: -6.2, rx: 6.5, ry: 6.8, rz: 4.8, col: 0x566153 },
+                { dx: 10.2, dz:  6.4, rx: 6.2, ry: 6.4, rz: 4.6, col: 0x4f5a4f },
+                { dx: 18.2, dz: -5.8, rx: 6.4, ry: 6.2, rz: 4.7, col: 0x54624c },
+                { dx: 18.5, dz:  5.9, rx: 6.2, ry: 5.9, rz: 4.5, col: 0x4e5c48 },
+                // Sloped grassy/earthy coastal shoulders hugging the sand smoothly on N, S & rear edges
+                { dx: 4.2,  dz: -8.6, rx: 6.2, ry: 3.4, rz: 3.8, col: 0x526b42 },
+                { dx: 4.0,  dz:  8.4, rx: 5.8, ry: 3.1, rz: 3.6, col: 0x5d6e48 },
+                { dx: 13.5, dz: -9.2, rx: 8.2, ry: 3.8, rz: 3.9, col: 0x4b653d },
+                { dx: 13.8, dz:  9.0, rx: 7.8, ry: 3.5, rz: 3.7, col: 0x586b45 },
+                { dx: 26.2, dz:  0.0, rx: 5.4, ry: 5.2, rz: 7.2, col: 0x4a623c },
+                // Mossy overhanging brow ridge cresting directly above the portal headwall (y ~ 5.8..7.8m)
+                { dx: 2.8,  dz:  0.0, rx: 3.5, ry: 2.35, rz: 4.8, col: mossCap, baseY: py + clearH + 0.55 }
+            ];
+            for (let m = 0; m < moundSpecs.length; m++) {
+                const ms = moundSpecs[m];
+                const mx = portalX + inwardDir * ms.dx;
+                const mz = pz + ms.dz;
+                const my = ms.baseY !== undefined ? ms.baseY : (this._groundY(mx, mz) - 0.55);
+                const mGeo = makeHeadlandMound(ms.rx, ms.ry, ms.rz, seedBase + m * 1.9);
+                infra.put(mGeo, ms.col, mx, my, mz, 0, (m * 0.73) % (Math.PI * 2), 0);
+            }
+
+            // 9 Alpha-Tested Coastal Wind-Bent Pines Perched Naturally Atop Each Headland Hill!
+            const pineSpots = [
+                { dx: 5.2,  dz: -2.4, h: 7.7, s: 1.05 },
+                { dx: 7.8,  dz:  2.2, h: 8.3, s: 1.15 },
+                { dx: 11.4, dz: -0.6, h: 8.9, s: 1.25 },
+                { dx: 14.6, dz: -4.2, h: 7.9, s: 1.10 },
+                { dx: 15.8, dz:  3.0, h: 8.4, s: 1.18 },
+                { dx: 18.8, dz: -1.4, h: 8.5, s: 1.12 },
+                { dx: 21.6, dz:  2.4, h: 7.2, s: 1.02 },
+                { dx: 9.2,  dz: -5.4, h: 5.9, s: 0.96 },
+                { dx: 12.2, dz:  5.8, h: 5.6, s: 0.94 }
+            ];
+            for (let p = 0; p < pineSpots.length; p++) {
+                const ps = pineSpots[p];
+                const px = portalX + inwardDir * ps.dx;
+                const pzTree = pz + ps.dz;
+                const pyTree = py + ps.h - 0.55;
+                // Gentle onshore coastal breeze lean northward (-Z)
+                addPerchedCoastalPine(px, pyTree, pzTree, ps.s, inwardDir * 0.14, -0.24 - (p % 3) * 0.06);
             }
 
             // Portal Masonry Facade Headwall + Flared Retaining Wing Walls
@@ -572,14 +810,14 @@ export class UmiharaRailwaySystem {
             for (const s of [-1, 1]) {
                 // Heavy ashlar masonry side piers framing the 3.84m tunnel mouth
                 infra.box(stoneWall, 1.15, 6.45, 1.75, faceX, py + 3.05, pz + s * (clearHalfW + 0.85));
-                // Angled concrete/stone coastal retaining wing walls
-                infra.box(stoneDark, 2.4, 3.6, 0.65, faceX - inwardDir * 0.95, py + 1.55, pz + s * (clearHalfW + 2.05), 0, s * inwardDir * 0.38, 0);
-                infra.box(0x888b83, 2.5, 0.18, 0.78, faceX - inwardDir * 0.95, py + 3.38, pz + s * (clearHalfW + 2.05), 0, s * inwardDir * 0.38, 0);
+                // Angled concrete/stone coastal retaining wing walls tapering into the cliff flank
+                infra.box(stoneDark, 2.8, 3.8, 0.72, faceX - inwardDir * 1.05, py + 1.60, pz + s * (clearHalfW + 2.15), 0, s * inwardDir * 0.42, 0);
+                infra.box(0x888b83, 2.9, 0.18, 0.84, faceX - inwardDir * 1.05, py + 3.52, pz + s * (clearHalfW + 2.15), 0, s * inwardDir * 0.42, 0);
             }
             // Upper portal parapet lintel + weathered concrete coping cornice + mossy ivy collar
             infra.box(stoneWall, 1.22, 1.45, clearHalfW * 2 + 3.5, faceX, py + clearH + 0.45, pz);
             infra.box(0x8e9188, 1.42, 0.26, clearHalfW * 2 + 3.8, faceX, py + clearH + 1.25, pz);
-            infra.box(mossCap, 1.18, 0.34, clearHalfW * 2 + 3.1, faceX + inwardDir * 0.12, py + clearH + 1.50, pz);
+            infra.box(mossCap, 1.24, 0.42, clearHalfW * 2 + 3.3, faceX + inwardDir * 0.14, py + clearH + 1.54, pz);
 
             // Semicircular masonry voussoir arch stones + central carved keystone over mouth
             const archR = clearHalfW + 0.15;
@@ -605,8 +843,45 @@ export class UmiharaRailwaySystem {
             }
         };
 
-        buildTunnelPortal(minX, -1); // West mossy hillside tunnel portal at x = -28
-        buildTunnelPortal(maxX, 1);  // East headland tunnel portal at x = 112
+        buildTunnelPortal(minX, -1, 1.1); // West mossy headland cliff & tunnel portal (x = -28..-56)
+        buildTunnelPortal(maxX, 1, 7.4);  // East mossy headland cliff & tunnel portal (x = 112..140)
+
+        // Build 1 single merged alpha-tested coastal pine canopy mesh perched atop both headland hills!
+        // Added directly to this.scene so umhiara.group strictly keeps its <= 12 draw-call invariant.
+        if (headlandCanopyPos.length > 0 && this.scene) {
+            const hlGeo = new THREE.BufferGeometry();
+            hlGeo.setAttribute('position', new THREE.Float32BufferAttribute(headlandCanopyPos, 3));
+            hlGeo.setAttribute('uv', new THREE.Float32BufferAttribute(headlandCanopyUv, 2));
+            hlGeo.setAttribute('color', new THREE.Float32BufferAttribute(headlandCanopyCol, 3));
+            hlGeo.setIndex(headlandCanopyIdx);
+            hlGeo.computeVertexNormals();
+
+            const needleMap = forestResources()?.needles?.map || null;
+            const hlMat = new THREE.MeshLambertMaterial({
+                map: needleMap,
+                alphaTest: 0.30,
+                vertexColors: true,
+                side: THREE.DoubleSide
+            });
+            hlMat.onBeforeCompile = (shader) => {
+                shader.uniforms.windClock = this._headlandWind;
+                shader.vertexShader = 'uniform float windClock;\n' + shader.vertexShader.replace(
+                    '#include <begin_vertex>',
+                    `#include <begin_vertex>
+                    float phase = dot(position.xz, vec2(0.18, 0.24)) + position.y * 0.14;
+                    float sway = sin(phase + windClock * 1.15) + 0.35 * sin(phase * 0.7 + windClock * 2.3);
+                    transformed.x += uv.y * sway * 0.11;
+                    transformed.z += uv.y * cos(phase * 0.8 + windClock * 0.95) * 0.08;`
+                );
+            };
+            this.headlandCanopyMesh = new THREE.Mesh(hlGeo, hlMat);
+            this.headlandCanopyMesh.name = 'CoastalHeadlandPines_Canopy';
+            this.headlandCanopyMesh.castShadow = false;
+            this.headlandCanopyMesh.receiveShadow = true;
+            this.headlandCanopyMesh.matrixAutoUpdate = false;
+            this.headlandCanopyMesh.updateMatrix();
+            this.scene.add(this.headlandCanopyMesh);
+        }
 
         // ---------------------------------------------------------------------
         // D. Continuous Extended Weathered Coastal Seawall + White Japanese Guardrails
@@ -727,25 +1002,26 @@ export class UmiharaRailwaySystem {
         infra.column(0xdce8ee, 0.29, 0.29, 0.09, mX, mY + 2.86, mZ + 0.06, 14, Math.PI * 0.5);
 
         // ---------------------------------------------------------------------
-        // F. Concrete Japanese Coastal Utility & Enoden Catenary Poles + Wires (x = -24..108)
+        // F. Concrete Japanese Coastal Utility & Enoden Catenary Poles + Wires
+        //    (Strictly clear of tunnel mouths, tracks, dirt paths & crossing road!)
         // ---------------------------------------------------------------------
-        const enodenPoleXs = [-24, -8, 8, 24, 41, 58, 75, 92, 108];
+        const enodenPoleXs = [-16, -2, 11, 21, 42, 58, 74, 90, 104];
         const polePts = [];
         for (const ux of enodenPoleXs) {
             const tz = kamakuraTrackZ(ux);
-            const uz = tz - 2.28;
+            const uz = tz - 3.05;
             const uy = this._groundY(ux, uz);
             const trackY = this._groundY(ux, tz);
             const contactY = trackY + 5.15;
             const messengerY = trackY + 5.95;
 
-            // Tapered Japanese weathered concrete utility pole + transformer box on select poles
+            // Tapered Japanese weathered concrete utility pole
             infra.column(0xa4a29b, 0.105, 0.165, 8.2, ux, uy + 4.05, uz, 9);
             // Steel overhead catenary cantilever reaching south over track centerline
             const armSpan = (tz - uz) + 0.35;
             infra.box(0x525a62, 0.085, 0.085, armSpan, ux, messengerY, uz + armSpan * 0.5);
-            infra.box(0x5b636b, 0.055, 0.055, 2.15, ux, messengerY - 0.50, uz + 0.95, -0.46, 0, 0);
-            infra.box(0x5b636b, 0.05, 0.05, armSpan * 0.9, ux, contactY + 0.10, uz + armSpan * 0.45);
+            infra.box(0x5b636b, 0.055, 0.055, 2.75, ux, messengerY - 0.58, uz + 1.28, -0.44, 0, 0);
+            infra.box(0x5b636b, 0.05, 0.05, armSpan * 0.94, ux, contactY + 0.10, uz + armSpan * 0.47);
             // Upper Japanese utility cross-arms & ceramic insulators
             infra.box(0x4a5056, 0.10, 0.11, 1.95, ux, uy + 7.25, uz);
             infra.box(0x4a5056, 0.09, 0.09, 1.55, ux, uy + 6.55, uz);
@@ -757,9 +1033,9 @@ export class UmiharaRailwaySystem {
 
         // Sagging Enoden overhead contact/messenger wires & coastal powerlines (anchoring into both tunnel portals!)
         const allWireAnchors = [
-            { x: minX - 1.5, tz: kamakuraTrackZ(minX), uz: kamakuraTrackZ(minX) - 2.28, uy: this._groundY(minX, kamakuraTrackZ(minX)), contactY: this._groundY(minX, kamakuraTrackZ(minX)) + 5.15, messengerY: this._groundY(minX, kamakuraTrackZ(minX)) + 5.95, isPortal: true },
+            { x: minX - 1.5, tz: kamakuraTrackZ(minX), uz: kamakuraTrackZ(minX) - 3.05, uy: this._groundY(minX, kamakuraTrackZ(minX)), contactY: this._groundY(minX, kamakuraTrackZ(minX)) + 5.15, messengerY: this._groundY(minX, kamakuraTrackZ(minX)) + 5.95, isPortal: true },
             ...polePts,
-            { x: maxX + 1.5, tz: kamakuraTrackZ(maxX), uz: kamakuraTrackZ(maxX) - 2.28, uy: this._groundY(maxX, kamakuraTrackZ(maxX)), contactY: this._groundY(maxX, kamakuraTrackZ(maxX)) + 5.15, messengerY: this._groundY(maxX, kamakuraTrackZ(maxX)) + 5.95, isPortal: true }
+            { x: maxX + 1.5, tz: kamakuraTrackZ(maxX), uz: kamakuraTrackZ(maxX) - 3.05, uy: this._groundY(maxX, kamakuraTrackZ(maxX)), contactY: this._groundY(maxX, kamakuraTrackZ(maxX)) + 5.15, messengerY: this._groundY(maxX, kamakuraTrackZ(maxX)) + 5.95, isPortal: true }
         ];
         for (let i = 0; i < allWireAnchors.length - 1; i++) {
             const a = allWireAnchors[i];
@@ -1860,6 +2136,9 @@ export class UmiharaRailwaySystem {
             ? (timeOfDay >= 17.0 && timeOfDay < 18.5 ? 0.55 + ((timeOfDay - 17.0) / 1.5) * 0.45 : 1.0)
             : 0.25;
 
+        if (this._headlandWind) {
+            this._headlandWind.value = this.elapsed;
+        }
         this._applyTrainAndFumikiriState(state, enodenState, nightFactor);
         this._maybePlayKanKanBell(state, enodenState, playerPos || game?.player?.position || null);
 

@@ -1,7 +1,7 @@
 /**
  * TELETERM GRAPHICS & PERFORMANCE QUALITY SETTINGS MANAGER
- * Provides comprehensive platform profiles (Mobile vs PC Desktop), 4-tier presets (Low, Medium, High, Max),
- * and granular real-time graphics controls (DPR, Anti-Aliasing, Shadows, Model Smoothing, Minecraft-inspired Shaders,
+ * Provides comprehensive platform profiles (Mobile, Web, PC Desktop), 5-tier presets (Low, Medium, High, Max, Realism Ultra+),
+ * and granular real-time graphics controls (DPR, Anti-Aliasing, Shadows, Model Smoothing, Shaders,
  * Frame Rate Cap, Smart Nametag Culling).
  */
 
@@ -115,6 +115,19 @@ export const GRAPHICS_PRESETS = {
             shaderMode: 'enhanced',
             fpsCap: 60,
             nametags: 'focus'
+        },
+        realism: {
+            id: 'realism',
+            platform: 'web',
+            name: 'Web Realism (Ultra+)',
+            badge: 'Photorealistic AgX HDR, 2048 shadows, Contact AO & horizon reflections',
+            dpr: 1.5,
+            antiAliasing: true,
+            shadowQuality: '2048',
+            modelSmoothing: 'high',
+            shaderMode: 'realism',
+            fpsCap: 60,
+            nametags: 'focus'
         }
     },
 
@@ -170,6 +183,19 @@ export const GRAPHICS_PRESETS = {
             modelSmoothing: 'high',
             shaderMode: 'enhanced',
             fpsCap: 0, // Uncapped
+            nametags: 'focus'
+        },
+        realism: {
+            id: 'realism',
+            platform: 'pc',
+            name: 'PC Realism (Ultra+)',
+            badge: 'Racing-game photorealism: AgX HDR, 4096 shadows, Contact AO, Live Sky PMREM & 2x Native DPR',
+            dpr: 2.0,
+            antiAliasing: true,
+            shadowQuality: '4096',
+            modelSmoothing: 'high',
+            shaderMode: 'realism',
+            fpsCap: 0,
             nametags: 'focus'
         }
     }
@@ -484,8 +510,8 @@ export class GraphicsSettingsManager {
             topGfxChip.addEventListener('click', () => this.openModal());
         }
 
-        // Presets: Low, Medium, High, Max, Custom
-        ['low', 'medium', 'high', 'max'].forEach(presetId => {
+        // Presets: Low, Medium, High, Max, Realism (Ultra+), Custom
+        ['low', 'medium', 'high', 'max', 'realism'].forEach(presetId => {
             const btn = document.getElementById(`gfx-preset-${presetId}`);
             if (btn) {
                 btn.addEventListener('click', () => this.applyPreset(presetId));
@@ -649,10 +675,15 @@ export class GraphicsSettingsManager {
         if (btnPc) btnPc.classList.toggle('active', s.platform === 'pc');
 
         // Presets buttons
-        ['low', 'medium', 'high', 'max'].forEach(presetId => {
+        const hasRealism = Boolean(GRAPHICS_PRESETS[s.platform]?.realism);
+        ['low', 'medium', 'high', 'max', 'realism'].forEach(presetId => {
             const btn = document.getElementById(`gfx-preset-${presetId}`);
             if (btn) {
                 btn.classList.toggle('active', s.preset === presetId);
+                if (presetId === 'realism') {
+                    btn.disabled = !hasRealism;
+                    btn.classList.toggle('disabled', !hasRealism);
+                }
             }
         });
         const btnCustom = document.getElementById('gfx-preset-custom');
@@ -668,24 +699,36 @@ export class GraphicsSettingsManager {
                 : (window.TeleTermIcons ? window.TeleTermIcons.render('monitor', { size: 14 }) : '');
             const platformLabel = i18n ? i18n.t(`gfx_profile_${s.platform}`) : s.platform.toUpperCase();
             const badgeKey = `preset_${s.platform}_${s.preset}_badge`;
-            let badgeText = (i18n && s.preset !== 'custom') ? i18n.t(badgeKey) : (GRAPHICS_PRESETS[s.platform]?.[s.preset]?.badge || 'Custom Specs');
+            let badgeText = GRAPHICS_PRESETS[s.platform]?.[s.preset]?.badge || 'Custom Specs';
+            if (i18n && s.preset !== 'custom') {
+                const translatedBadge = i18n.t(badgeKey);
+                if (translatedBadge && translatedBadge !== badgeKey) {
+                    badgeText = translatedBadge;
+                } else if (s.preset === 'realism') {
+                    badgeText = i18n.t('gfx_realism_desc');
+                }
+            }
             if (s.preset === 'custom') {
                 badgeText = i18n ? i18n.t('preset_custom') : 'Custom Specs';
             }
-            
+
+            const isRealism = s.preset === 'realism' || s.shaderMode === 'realism';
             let thermalClass = 'status-cool';
-            if (s.shaderMode === 'enhanced' && s.dpr >= 1.25) {
+            if (isRealism) {
+                thermalClass = 'status-realism';
+            } else if (s.dpr >= 1.5 && (s.shadowQuality === '2048' || s.shadowQuality === '4096')) {
+                thermalClass = 'status-hot';
+            } else if (s.shaderMode === 'enhanced' && s.dpr >= 1.25) {
                 thermalClass = 'status-warm';
             }
-            if (s.dpr >= 1.5 && s.shadowQuality === '2048') {
-                thermalClass = 'status-hot';
-            }
+
+            const presetPillLabel = s.preset === 'realism' ? 'REALISM ULTRA+' : s.preset.toUpperCase();
 
             statusBanner.className = `gfx-status-strip ${thermalClass}`;
             statusBanner.innerHTML = `
                 <div class="gfx-status-head">
                     <span class="gfx-platform-pill">${platformIcon} <span>${platformLabel}</span></span>
-                    <span class="gfx-preset-pill">${s.preset.toUpperCase()}</span>
+                    <span class="gfx-preset-pill">${presetPillLabel}</span>
                 </div>
                 <div class="gfx-status-desc">${badgeText}</div>
             `;

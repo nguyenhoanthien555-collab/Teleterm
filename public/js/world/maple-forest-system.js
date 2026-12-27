@@ -2,6 +2,118 @@ import { isOnHubDeck } from './hub-layout.js';
 import { dressBank } from './shoreline.js';
 import * as THREE from 'three';
 import { MAPLE_BRIDGE, getMapleBridgeFloor, isInKoiClearing, mapleStreamX, obstructsOverlook } from './landmark-layout.js';
+import { ancientMossyBark } from './kumorin-craft.js';
+import { randomStream } from './kumorin-flora.js';
+
+let cachedMomijiSprayTex = null;
+function getMomijiSprayTexture() {
+    if (cachedMomijiSprayTex) return cachedMomijiSprayTex;
+    if (typeof document === 'undefined') {
+        const tex = new THREE.DataTexture(new Uint8Array([240, 224, 210, 255]), 1, 1);
+        tex.needsUpdate = true;
+        cachedMomijiSprayTex = tex;
+        return tex;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 512, 512);
+    const rand = randomStream(52109);
+
+    // Warm neutral-luminous leaf shades so per-tier & per-instance autumn colors tint vividly
+    const leafShades = ['#fff5ec', '#f8e6d6', '#edd3bf', '#e2bfa7', '#d4aa90', '#fffaf4'];
+
+    function drawPalmateMapleLeaf(cx, cy, rot, size, fillStyle) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.fillStyle = fillStyle;
+        const lobes = [
+            { a: -1.32, l: 0.56, w: 0.17 },
+            { a: -0.68, l: 0.86, w: 0.22 },
+            { a:  0.00, l: 1.06, w: 0.24 },
+            { a:  0.68, l: 0.86, w: 0.22 },
+            { a:  1.32, l: 0.56, w: 0.17 }
+        ];
+        ctx.beginPath();
+        ctx.moveTo(0, size * 0.15);
+        for (const lobe of lobes) {
+            const s = Math.sin(lobe.a);
+            const c = -Math.cos(lobe.a);
+            const px = -c;
+            const py = s;
+            const len = size * lobe.l;
+            const hw = size * lobe.w;
+            ctx.quadraticCurveTo(s * len * 0.50 - px * hw, c * len * 0.50 - py * hw, s * len, c * len);
+            ctx.quadraticCurveTo(s * len * 0.50 + px * hw, c * len * 0.50 + py * hw, s * size * 0.15, c * size * 0.15);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Delicate midrib & side-lobe veins
+        ctx.strokeStyle = 'rgba(110, 62, 44, 0.28)';
+        ctx.lineWidth = Math.max(1, size * 0.036);
+        ctx.beginPath();
+        ctx.moveTo(0, size * 0.12);
+        ctx.lineTo(0, -size * 0.74);
+        ctx.moveTo(0, -size * 0.06);
+        ctx.lineTo(-size * 0.44, -size * 0.48);
+        ctx.moveTo(0, -size * 0.06);
+        ctx.lineTo(size * 0.44, -size * 0.48);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawMapleTwig(x, y, angle, len, width, depth) {
+        const dx = Math.sin(angle) * len;
+        const dy = -Math.cos(angle) * len;
+        const mx = x + dx * 0.5 + (rand() - 0.5) * len * 0.14;
+        const my = y + dy * 0.5 + (rand() - 0.5) * len * 0.08;
+
+        ctx.strokeStyle = depth >= 2 ? '#5a3d31' : '#734d3e';
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(mx, my, x + dx, y + dy);
+        ctx.stroke();
+
+        if (depth <= 1) {
+            const leaves = depth === 0 ? 6 : 4;
+            for (let k = 0; k < leaves; k++) {
+                const f = depth === 0 ? (0.30 + 0.70 * rand()) : (0.50 + 0.50 * rand());
+                const lx = x + dx * f + (rand() - 0.5) * 30;
+                const ly = y + dy * f + (rand() - 0.5) * 26;
+                const size = 21 + rand() * 22;
+                const rot = angle + (rand() - 0.5) * 2.1;
+                drawPalmateMapleLeaf(lx, ly, rot, size, leafShades[Math.floor(rand() * leafShades.length)]);
+            }
+        }
+        if (depth === 0) return;
+
+        const branches = depth === 3 ? 11 : (depth === 2 ? 6 : 4);
+        for (let i = 0; i < branches; i++) {
+            const f = 0.14 + 0.82 * ((i + rand() * 0.75) / branches);
+            const side = i % 2 === 0 ? 1 : -1;
+            const bx = x + dx * f;
+            const by = y + dy * f;
+            const subAngle = angle + side * (0.46 + rand() * 0.58);
+            const subLen = len * (0.38 + rand() * 0.24) * (1.0 - 0.48 * f);
+            drawMapleTwig(bx, by, subAngle, subLen, Math.max(1.8, width * 0.58), depth - 1);
+        }
+    }
+
+    drawMapleTwig(256, 510,  0.00, 444, 10, 3);
+    drawMapleTwig(256, 480, -0.50, 315,  7, 2);
+    drawMapleTwig(256, 480,  0.48, 315,  7, 2);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    cachedMomijiSprayTex = tex;
+    return tex;
+}
 
 /**
  * AUTUMN MAPLE VALLEY SYSTEM (THUNG LŨNG PHONG ĐỎ MÙA THU ĐÔNG BẮC)
@@ -26,6 +138,7 @@ export class MapleForestSystem {
         this.streamMeshes = [];
         this.footbridgeMesh = null;
         this.count = 90;
+        this._windUniform = { value: 0 };
     }
 
     isNearTrail(x, z, clearance) {
@@ -37,148 +150,234 @@ export class MapleForestSystem {
         const mapleGroup = new THREE.Group();
         mapleGroup.name = 'MapleForestSystem';
 
-        // 1. Materials
+        // 1. PBR Mossy Bark & Hand-Painted Alpha-Tested Japanese Momiji Leaf-Spray Materials
+        const barkTex = ancientMossyBark();
+        const barkPbr = barkTex.userData?.pbr;
         const barkMat = new THREE.MeshStandardMaterial({
-            color: 0x4a3728, // Weathered dark maple bark
-            roughness: 0.88,
+            color: 0x948070,
+            map: barkTex,
+            normalMap: barkPbr?.normalMap || null,
+            normalScale: new THREE.Vector2(barkPbr?.normalScale || 1.0, barkPbr?.normalScale || 1.0),
+            roughnessMap: barkPbr?.roughnessMap || null,
+            roughness: barkPbr?.roughnessMap ? 1.0 : 0.90,
+            metalness: 0.0,
             shadowSide: THREE.DoubleSide
         });
 
-        // Procedural watercolor momiji leaf pattern texture for rich painterly foliage
-        const leafCanvas = document.createElement('canvas');
-        leafCanvas.width = 128;
-        leafCanvas.height = 128;
-        const lctx = leafCanvas.getContext('2d');
-        lctx.fillStyle = '#ffffff';
-        lctx.fillRect(0, 0, 128, 128);
-        for (let i = 0; i < 28; i++) {
-            const cx = Math.random() * 128;
-            const cy = Math.random() * 128;
-            const r = 8 + Math.random() * 16;
-            const grad = lctx.createRadialGradient(cx, cy, 2, cx, cy, r);
-            grad.addColorStop(0, 'rgba(255, 230, 200, 0.45)');
-            grad.addColorStop(0.5, 'rgba(230, 200, 180, 0.22)');
-            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-            lctx.fillStyle = grad;
-            lctx.beginPath();
-            lctx.arc(cx, cy, r, 0, Math.PI * 2);
-            lctx.fill();
-        }
-        const leafTex = new THREE.CanvasTexture(leafCanvas);
-        leafTex.wrapS = THREE.RepeatWrapping;
-        leafTex.wrapT = THREE.RepeatWrapping;
-        leafTex.repeat.set(3, 3);
+        const leafTex = getMomijiSprayTexture();
+        const windUniform = this._windUniform;
+        const createMomijiMat = (hexColor) => {
+            const mat = new THREE.MeshStandardMaterial({
+                color: hexColor,
+                map: leafTex,
+                alphaTest: 0.34,
+                vertexColors: true,
+                side: THREE.DoubleSide,
+                roughness: 0.76,
+                metalness: 0.01
+            });
+            mat.onBeforeCompile = (shader) => {
+                shader.uniforms.uMapleWind = windUniform;
+                shader.vertexShader = 'uniform float uMapleWind;\n' + shader.vertexShader.replace(
+                    '#include <begin_vertex>',
+                    `#include <begin_vertex>
+                    float mPhase = dot(instanceMatrix[3].xz, vec2(0.19, 0.27)) + position.x * 0.7 + position.z * 0.6;
+                    float mSway = sin(mPhase + uMapleWind * 1.35) + 0.40 * sin(mPhase * 1.4 - uMapleWind * 2.45);
+                    transformed.x += uv.y * mSway * 0.075;
+                    transformed.z += uv.y * cos(mPhase * 0.85 + uMapleWind * 1.15) * 0.055;`
+                );
+            };
+            return mat;
+        };
 
-        // Vibrant autumn foliage palettes with subtle watercolor relief
-        const redMat = new THREE.MeshStandardMaterial({
-            color: 0xaa4542,
-            roughness: 0.68,
-            metalness: 0.02,
-            bumpMap: leafTex,
-            bumpScale: 0.035,
-            shadowSide: THREE.DoubleSide
-        });
+        // Vibrant Kyoto autumn momiji palette (crimson, vermilion/amber, persimmon gold, deep wine)
+        const redMat = createMomijiMat(0xc43428);
+        const amberMat = createMomijiMat(0xdc6b27);
+        const goldMat = createMomijiMat(0xe0962f);
+        const wineMat = createMomijiMat(0x8c222a);
 
-        const amberMat = new THREE.MeshStandardMaterial({
-            color: 0xb9753e,
-            roughness: 0.70,
-            metalness: 0.02,
-            bumpMap: leafTex,
-            bumpScale: 0.035,
-            shadowSide: THREE.DoubleSide
-        });
-
-        const goldMat = new THREE.MeshStandardMaterial({
-            color: 0xb68e45,
-            roughness: 0.72,
-            metalness: 0.02,
-            bumpMap: leafTex,
-            bumpScale: 0.035,
-            shadowSide: THREE.DoubleSide
-        });
-
-        const wineMat = new THREE.MeshStandardMaterial({
-            color: 0x743b42,
-            roughness: 0.68,
-            metalness: 0.02,
-            bumpMap: leafTex,
-            bumpScale: 0.035,
-            shadowSide: THREE.DoubleSide
-        });
-
-        // Helper: Self-contained zero-dependency buffer geometry merger
+        // Helper: Self-contained buffer geometry merger preserving position, normal & UV
         const mergeGeos = (geos) => {
             const merged = new THREE.BufferGeometry();
             const positions = [];
             const normals = [];
+            const uvs = [];
             for (const g of geos) {
                 const nonIndexed = g.index ? g.toNonIndexed() : g;
                 const pos = nonIndexed.attributes.position;
                 const norm = nonIndexed.attributes.normal;
+                const uv = nonIndexed.attributes.uv;
                 for (let i = 0; i < pos.count; i++) {
                     positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
-                    if (norm) {
-                        normals.push(norm.getX(i), norm.getY(i), norm.getZ(i));
-                    } else {
-                        normals.push(0, 1, 0);
-                    }
+                    if (norm) normals.push(norm.getX(i), norm.getY(i), norm.getZ(i));
+                    else normals.push(0, 1, 0);
+                    if (uv) uvs.push(uv.getX(i), uv.getY(i));
+                    else uvs.push(0, 0);
                 }
             }
             merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
             merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+            merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
             return merged;
         };
 
-        // 2. Geometry: Sculpted Branching Bonsai Armature (Base trunk + flared collar + 3 spreading boughs)
-        const baseTrunk = new THREE.CylinderGeometry(0.14, 0.24, 2.2, 8);
-        baseTrunk.translate(0, 1.1, 0);
+        // 2. Geometry: Sculpted Organic Branching Japanese Maple Armature (with preserved bark UVs)
+        const baseTrunk = new THREE.CylinderGeometry(0.14, 0.25, 2.25, 10, 3);
+        const btPos = baseTrunk.attributes.position;
+        for (let i = 0; i < btPos.count; i++) {
+            const vx = btPos.getX(i);
+            const vy = btPos.getY(i);
+            const vz = btPos.getZ(i);
+            const ang = Math.atan2(vz, vx);
+            const flute = 1.0 + 0.08 * Math.sin(ang * 4 + vy * 1.8);
+            const bend = Math.sin((vy + 1.125) * 1.1) * 0.08;
+            btPos.setXYZ(i, vx * flute + bend, vy, vz * flute);
+        }
+        baseTrunk.computeVertexNormals();
+        baseTrunk.translate(0, 1.12, 0);
 
-        const flare = new THREE.CylinderGeometry(0.24, 0.44, 0.48, 8);
+        const flare = new THREE.CylinderGeometry(0.24, 0.48, 0.56, 10, 2);
+        const flPos = flare.attributes.position;
+        for (let i = 0; i < flPos.count; i++) {
+            const vx = flPos.getX(i);
+            const vz = flPos.getZ(i);
+            const ang = Math.atan2(vz, vx);
+            const rootRidge = 1.0 + 0.16 * Math.cos(ang * 5);
+            flPos.setX(i, vx * rootRidge);
+            flPos.setZ(i, vz * rootRidge);
+        }
+        flare.computeVertexNormals();
         flare.translate(0, 0.24, 0);
 
-        // Model each branch between the trunk and its crown centre.
-        const bough = (y, x, top, z) => {
-            const axis = new THREE.Vector3(x, top - y, z);
-            const branch = new THREE.CylinderGeometry(.075, .13, axis.length(), 6);
+        // Model each spreading maple bough & sub-twig between trunk and crown pad centers
+        const bough = (ax, ay, az, bx, by, bz, rTop, rBot) => {
+            const axis = new THREE.Vector3(bx - ax, by - ay, bz - az);
+            const branch = new THREE.CylinderGeometry(rTop, rBot, axis.length(), 7);
             branch.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
                 new THREE.Vector3(0, 1, 0), axis.normalize()));
-            return branch.translate(x / 2, (y + top) / 2, z / 2);
+            return branch.translate((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
         };
-        const b1 = bough(1.32, -1.1, 2.75, .30);
-        const b2 = bough(1.46, 1.2, 2.95, -.35);
-        const b3 = bough(2.06, .15, 3.65, .45);
+        const b1 = bough(0, 1.32, 0, -1.10, 2.75,  0.30, 0.072, 0.135);
+        const b2 = bough(0, 1.46, 0,  1.20, 2.95, -0.35, 0.072, 0.132);
+        const b3 = bough(0, 2.04, 0,  0.15, 3.65,  0.45, 0.068, 0.125);
+        const b4 = bough(0.08, 2.85, 0.22, -0.15, 4.10, -0.15, 0.052, 0.085);
+        const b1Sub = bough(-0.62, 2.15, 0.18, -1.65, 2.82, -0.25, 0.036, 0.065);
+        const b2Sub = bough( 0.68, 2.30, -0.20, 1.72, 3.05,  0.25, 0.036, 0.065);
 
-        const trunkGeo = mergeGeos([baseTrunk, flare, b1, b2, b3]);
+        const trunkGeo = mergeGeos([baseTrunk, flare, b1, b2, b3, b4, b1Sub, b2Sub]);
 
-        // Helper: Organic Momiji ruffled fan foliage pad with serrated leaf perimeter
-        const createMomijiFanGeo = (rx, ry, rz) => {
-            const geo = new THREE.DodecahedronGeometry(1.0, 1);
-            geo.scale(rx, ry * 1.56, rz);
-            const pos = geo.attributes.position;
-            const tint = new Float32Array(pos.count * 3);
-            for (let i = 0; i < pos.count; i++) {
-                const vx = pos.getX(i);
-                const vy = pos.getY(i);
-                const vz = pos.getZ(i);
-                const angle = Math.atan2(vz, vx);
-                const noise = 1.0 + Math.sin(angle * 7.0) * 0.12 + Math.cos(vy * 6.0) * 0.08;
-                const lobe = Math.sin(vx * 3.6 + rz) * Math.cos(vz * 4.1);
-                const height = vy * (0.94 + lobe * 0.19) + ry * lobe * 0.34;
-                pos.setXYZ(i, vx * noise, height, vz * noise);
-                // Bake warm sunlit tips and wine-red shadow into the shared canopy.
-                const light = THREE.MathUtils.clamp(.81 + .31 * height / ry + .11 * lobe, .43, 1.3);
-                tint.set([light * 1.09, light * light, light * .88], i * 3);
+        // Helper: Lush Multi-Layered Crossing Fanned Momiji Leaf-Spray Pad (replaces faceted Dodecahedron!)
+        // Layered horizontal-to-angled arched spray cards look full, feathery & 3D from ALL angles including top-down!
+        const createMomijiSprayPadGeo = (rx, ry, rz, seed) => {
+            const pos = [];
+            const uv = [];
+            const colors = [];
+            const indices = [];
+            const rand = randomStream(seed);
+            const colInner = new THREE.Color();
+            const colMid = new THREE.Color();
+            const colTip = new THREE.Color();
+
+            const pushSprayCard = (ox, oy, oz, dirX, dirY, dirZ, len, wing, roll, arch, brightBoost) => {
+                const horiz = Math.hypot(dirX, dirZ) || 1;
+                const fx = dirX / horiz;
+                const fz = dirZ / horiz;
+                const sx = -fz;
+                const sz = fx;
+                const cosR = Math.cos(roll);
+                const sinR = Math.sin(roll);
+                const wx = sx * cosR;
+                const wy = sinR;
+                const wz = sz * cosR;
+
+                const shade = (0.86 + rand() * 0.26) * brightBoost;
+                colInner.setRGB(0.62 * shade, 0.48 * shade, 0.46 * shade);
+                colMid.setRGB(0.96 * shade, 0.88 * shade, 0.82 * shade);
+                colTip.setRGB(1.16 * shade, 1.08 * shade, 0.94 * shade);
+
+                const baseV = pos.length / 3;
+                const steps = [
+                    { t: 0.0,  w: 0.64, yArch: 0.0,  col: colInner },
+                    { t: 0.52, w: 1.04, yArch: arch, col: colMid },
+                    { t: 1.0,  w: 0.88, yArch: -arch * 0.35, col: colTip }
+                ];
+                for (const st of steps) {
+                    const dist = st.t * len;
+                    const cx = ox + fx * dist;
+                    const cy = oy + st.t * len * dirY + st.yArch;
+                    const cz = oz + fz * dist;
+                    const hw = wing * st.w;
+                    for (const k of [-1, 1]) {
+                        pos.push(cx + wx * k * hw, cy + wy * k * hw, cz + wz * k * hw);
+                        uv.push(k < 0 ? 0 : 1, st.t);
+                        const sideShade = k > 0 ? 1.05 : 0.96;
+                        colors.push(st.col.r * sideShade, st.col.g * sideShade, st.col.b * sideShade);
+                    }
+                }
+                indices.push(
+                    baseV + 0, baseV + 1, baseV + 3,
+                    baseV + 0, baseV + 3, baseV + 2,
+                    baseV + 2, baseV + 3, baseV + 5,
+                    baseV + 2, baseV + 5, baseV + 4
+                );
+            };
+
+            const avgR = (rx + rz) * 0.5;
+            // Layer 1: 7 broad radiating Japanese momiji umbrella sprays (lush top-down + horizontal cascade)
+            for (let i = 0; i < 7; i++) {
+                const ang = (i / 7) * Math.PI * 2 + (rand() - 0.5) * 0.25;
+                const c = Math.cos(ang);
+                const s = Math.sin(ang);
+                const len = avgR * (0.86 + rand() * 0.28);
+                const wing = len * (0.58 + rand() * 0.14);
+                const roll = (i % 2 === 0 ? 1 : -1) * (0.20 + rand() * 0.24);
+                pushSprayCard(
+                    -c * 0.22 * avgR, -ry * 0.16 + (rand() - 0.5) * ry * 0.22, -s * 0.22 * avgR,
+                    c, 0.08 + rand() * 0.12, s,
+                    len, wing, roll, ry * 0.42, 0.96
+                );
             }
-            geo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+            // Layer 2: 4 steeper crossing mid-dome sprays (rich 3D volume from eye-level side views!)
+            for (let i = 0; i < 4; i++) {
+                const ang = (i / 4) * Math.PI * 2 + 0.42 + (rand() - 0.5) * 0.28;
+                const c = Math.cos(ang);
+                const s = Math.sin(ang);
+                const len = avgR * (0.74 + rand() * 0.22);
+                const wing = len * (0.62 + rand() * 0.12);
+                const roll = (i % 2 === 0 ? 1 : -1) * (0.48 + rand() * 0.28);
+                pushSprayCard(
+                    -c * 0.18 * avgR, ry * 0.08, -s * 0.18 * avgR,
+                    c, 0.24 + rand() * 0.16, s,
+                    len, wing, roll, ry * 0.48, 1.04
+                );
+            }
+            // Layer 3: 3 upper sunlit canopy cap sprays crowning the bough pad
+            for (let i = 0; i < 3; i++) {
+                const ang = (i / 3) * Math.PI * 2 + 1.05;
+                const c = Math.cos(ang);
+                const s = Math.sin(ang);
+                const len = avgR * (0.64 + rand() * 0.18);
+                const wing = len * 0.64;
+                pushSprayCard(
+                    -c * 0.24 * avgR, ry * 0.28, -s * 0.24 * avgR,
+                    c, 0.16 + rand() * 0.12, s,
+                    len, wing, (i % 2 === 0 ? 0.16 : -0.16), ry * 0.36, 1.12
+                );
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geo.setIndex(indices);
             geo.computeVertexNormals();
             return geo;
         };
 
-        for (const mat of [redMat, amberMat, goldMat, wineMat]) mat.vertexColors = true;
-        const tier1Geo = createMomijiFanGeo(2.5, 0.55, 2.2);
-        const tier2Geo = createMomijiFanGeo(2.2, 0.50, 1.9);
-        const tier3Geo = createMomijiFanGeo(1.9, 0.46, 1.7);
-        const tier4Geo = createMomijiFanGeo(1.6, 0.42, 1.4);
+        const tier1Geo = createMomijiSprayPadGeo(2.45, 0.62, 2.25, 1101);
+        const tier2Geo = createMomijiSprayPadGeo(2.20, 0.58, 1.98, 2203);
+        const tier3Geo = createMomijiSprayPadGeo(1.92, 0.54, 1.75, 3307);
+        const tier4Geo = createMomijiSprayPadGeo(1.65, 0.48, 1.50, 4409);
 
         // 3. Instanced Meshes
         this.trunkMesh = new THREE.InstancedMesh(trunkGeo, barkMat, this.count);
@@ -202,6 +401,7 @@ export class MapleForestSystem {
         this.tier4Mesh.receiveShadow = true;
 
         const dummy = new THREE.Object3D();
+        const instTint = new THREE.Color();
 
         // 4. Distribution across Northeast Maple Valley (x: [20, 50], z: [-44, -16])
         let seed = 1337;
@@ -283,6 +483,13 @@ export class MapleForestSystem {
             dummy.updateMatrix();
             this.tier4Mesh.setMatrixAt(placed, dummy.matrix);
 
+            // Subtle Kyoto autumn per-tree hue/luminance richness across crimson, vermilion, amber & gold
+            const vShift = Math.sin(mx * 0.71 + mz * 0.53);
+            this.tier1Mesh.setColorAt(placed, instTint.setRGB(1.04 + 0.12 * vShift, 0.92 + 0.14 * vShift, 0.88));
+            this.tier2Mesh.setColorAt(placed, instTint.setRGB(1.06 - 0.08 * vShift, 0.96 + 0.16 * vShift, 0.86));
+            this.tier3Mesh.setColorAt(placed, instTint.setRGB(1.05 + 0.10 * vShift, 1.00 - 0.10 * vShift, 0.85));
+            this.tier4Mesh.setColorAt(placed, instTint.setRGB(1.02 + 0.14 * vShift, 0.90 + 0.12 * vShift, 0.90));
+
             placed++;
         }
 
@@ -297,6 +504,10 @@ export class MapleForestSystem {
         this.tier2Mesh.instanceMatrix.needsUpdate = true;
         this.tier3Mesh.instanceMatrix.needsUpdate = true;
         this.tier4Mesh.instanceMatrix.needsUpdate = true;
+        if (this.tier1Mesh.instanceColor) this.tier1Mesh.instanceColor.needsUpdate = true;
+        if (this.tier2Mesh.instanceColor) this.tier2Mesh.instanceColor.needsUpdate = true;
+        if (this.tier3Mesh.instanceColor) this.tier3Mesh.instanceColor.needsUpdate = true;
+        if (this.tier4Mesh.instanceColor) this.tier4Mesh.instanceColor.needsUpdate = true;
 
         mapleGroup.add(this.trunkMesh);
         mapleGroup.add(this.tier1Mesh);
@@ -621,6 +832,9 @@ export class MapleForestSystem {
     }
 
     update(delta) {
+        if (this._windUniform) {
+            this._windUniform.value = (this._windUniform.value + Math.min(Math.max(delta || 0, 0), 0.1)) % 36000;
+        }
         if (!this.particles || !this.particles.userData.vel) return;
         const pos = this.particles.geometry.attributes.position;
         const vel = this.particles.userData.vel;

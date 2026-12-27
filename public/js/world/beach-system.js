@@ -279,8 +279,8 @@ export class BeachSystem {
         const logCoords = [
             { x: -8.0, z: 73.0, rotY: 0.4 },
             { x: 2.0,  z: 71.0, rotY: -0.6 },
-            { x: 26.0, z: 64.0, rotY: 0.8 },
-            { x: 38.0, z: 69.0, rotY: -0.3 }
+            { x: 17.5, z: 71.5, rotY: 0.55 },
+            { x: 45.5, z: 71.8, rotY: -0.35 }
         ];
 
         logCoords.forEach(c => {
@@ -308,8 +308,8 @@ export class BeachSystem {
 
         [
             { x: -26.0, z: 67.0 },
-            // Shade the seat without driving the pole through the sitter.
-            { x: 23.05, z: 55.7 }
+            // Shade the open-beach seat cleanly south of the z = 63.2 seawall (11m clear of Enoden track).
+            { x: 23.2, z: 66.8 }
         ].forEach(pos => {
             const uGroup = new THREE.Group();
             uGroup.position.set(pos.x, this.terrainSystem.getTerrainHeight(pos.x, pos.z), pos.z);
@@ -333,7 +333,7 @@ export class BeachSystem {
         const benchMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.90 });
         const benchIronMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.7 });
         const shoreBench = new THREE.Group();
-        shoreBench.position.set(22, this.terrainSystem.getTerrainHeight(22, 56), 56);
+        shoreBench.position.set(22.0, this.terrainSystem.getTerrainHeight(22.0, 67.2), 67.2);
 
         buildParkBench(shoreBench, { oak: benchMat, frame: benchIronMat });
         group.add(shoreBench);

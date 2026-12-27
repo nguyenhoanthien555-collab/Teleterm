@@ -30,7 +30,77 @@ const typingWrist = new THREE.Vector3();
 const typingFinger = new THREE.Vector3();
 const typingForward = new THREE.Vector3();
 const typingYaw = new THREE.Quaternion();
+const emoteAnchor = new THREE.Vector3();
+const emoteTarget = new THREE.Vector3();
+const emotePole = new THREE.Vector3();
+const emoteWrist = new THREE.Vector3();
+const emoteFinger = new THREE.Vector3();
+const emoteAim = new THREE.Vector3();
+const emoteIdxPos = new THREE.Vector3();
+const emoteLitPos = new THREE.Vector3();
+const emoteSideCur = new THREE.Vector3();
+const emoteSideDst = new THREE.Vector3();
+const emoteTwistQuat = new THREE.Quaternion();
+const emoteWorldQ = new THREE.Quaternion();
+const emoteParentInvQ = new THREE.Quaternion();
+const emoteCross = new THREE.Vector3();
 const _thighClearanceScratch = { left: 0, right: 0 };
+
+const PHOTO_V_SIGN_CURL = {
+    thumb: [
+        { x: 0.16, y: 0.44, z: 0.42 },
+        { x: 0.08, y: 0.30, z: 0.36 },
+        { x: 0.04, y: 0.20, z: 0.28 }
+    ],
+    index: [
+        { x: 0.00, y: 0.16, z: 0.04 },
+        { x: 0.00, y: 0.00, z: 0.05 },
+        { x: 0.00, y: 0.00, z: 0.04 }
+    ],
+    middle: [
+        { x: 0.00, y: -0.16, z: 0.04 },
+        { x: 0.00, y: 0.00, z: 0.05 },
+        { x: 0.00, y: 0.00, z: 0.04 }
+    ],
+    ring: [
+        { x: 0.00, y: 0.00, z: 1.05 },
+        { x: 0.00, y: 0.00, z: 1.22 },
+        { x: 0.00, y: 0.00, z: 0.78 }
+    ],
+    little: [
+        { x: 0.00, y: 0.00, z: 1.08 },
+        { x: 0.00, y: 0.00, z: 1.24 },
+        { x: 0.00, y: 0.00, z: 0.80 }
+    ]
+};
+
+const EMOTE_TOAST_CURL = {
+    thumb: [
+        { x: -0.12, y: 0.22, z: 0.24 },
+        { x: 0.00, y: 0.14, z: 0.20 },
+        { x: 0.00, y: 0.10, z: 0.14 }
+    ],
+    index: [
+        { x: 0.00, y: -0.04, z: 0.42 },
+        { x: 0.00, y: 0.00, z: 0.56 },
+        { x: 0.00, y: 0.00, z: 0.30 }
+    ],
+    middle: [
+        { x: 0.00, y: 0.00, z: 0.46 },
+        { x: 0.00, y: 0.00, z: 0.62 },
+        { x: 0.00, y: 0.00, z: 0.34 }
+    ],
+    ring: [
+        { x: 0.00, y: 0.04, z: 0.50 },
+        { x: 0.00, y: 0.00, z: 0.66 },
+        { x: 0.00, y: 0.00, z: 0.36 }
+    ],
+    little: [
+        { x: 0.00, y: 0.05, z: 0.52 },
+        { x: 0.00, y: 0.00, z: 0.68 },
+        { x: 0.00, y: 0.00, z: 0.38 }
+    ]
+};
 
 // Pre-allocated Module Scratch Target Dictionaries (Argon Task #3 - Zero-Allocation Blend Tree)
 const _scratchIdleTargets = {};
@@ -118,9 +188,18 @@ export class AvatarRetargeter {
         this.fishingStateTime = 0;
         this.typingArms = ['Left', 'Right'].map((side, i) => {
             const wrist = this.mappedBones[`${side}Hand`];
-            return { wrist, shoulder: this.mappedBones[`${side}UpperArm`], elbow: this.mappedBones[`${side}LowerArm`],
-                finger: wrist?.children.find(bone => /middle/i.test(bone.name)), side: i === 0 ? 1 : -1 };
+            return {
+                wrist,
+                shoulder: this.mappedBones[`${side}UpperArm`],
+                elbow: this.mappedBones[`${side}LowerArm`],
+                finger: wrist?.children.find(bone => /middle/i.test(bone.name)),
+                index: wrist?.children.find(bone => /index/i.test(bone.name)),
+                little: wrist?.children.find(bone => /little|pinky/i.test(bone.name)),
+                side: i === 0 ? 1 : -1
+            };
         }).filter(arm => arm.shoulder && arm.elbow && arm.wrist);
+        this.emoteIkWeights = { pray: 0, photo: 0, meditate: 0, drink: 0 };
+        this.emoteFingerWeight = 0;
         this.poseStartedAt = 0;
         this.gaitPhase = 0;
         this.speedNorm = 0;
@@ -391,12 +470,20 @@ export class AvatarRetargeter {
     }
 
     applyFingerCurl(delta) {
+        const hasItemPose = this.currentHandPose !== 'empty_hand';
+        const emotePose = !hasItemPose && this.currentAnim === 'PhotoPose'
+            ? PHOTO_V_SIGN_CURL
+            : (!hasItemPose && this.currentAnim === 'DrinkCan' ? EMOTE_TOAST_CURL : null);
         const profile = GRIP_PROFILES[this.currentHandPose] || GRIP_PROFILES.empty_hand;
-        const targetCurl = (this.currentHandPose !== 'empty_hand') ? 1.0 : 0.0;
-        this.handPoseCurl += (targetCurl - this.handPoseCurl) * Math.min(1.0, delta * 12.0);
+        const targetCurl = hasItemPose ? 1.0 : 0.0;
+        const targetEmoteCurl = emotePose ? 1.0 : 0.0;
+        const step = Math.min(1.0, delta * 12.0);
+        this.handPoseCurl += (targetCurl - this.handPoseCurl) * step;
+        this.emoteFingerWeight += (targetEmoteCurl - this.emoteFingerWeight) * step;
 
-        const c = this.handPoseCurl;
-        const curls = profile.fingerCurl || GRIP_PROFILES.empty_hand.fingerCurl;
+        const useEmote = !hasItemPose && this.emoteFingerWeight > 0.005 && emotePose;
+        const c = useEmote ? this.emoteFingerWeight : this.handPoseCurl;
+        const curls = useEmote ? emotePose : (profile.fingerCurl || GRIP_PROFILES.empty_hand.fingerCurl);
 
         const applyBones = (bones, curlList) => {
             if (!bones || !curlList) return;
@@ -551,9 +638,13 @@ export class AvatarRetargeter {
                 this.faceRig.setMood('Airborne', 0.90);
             } else if (this.speedNorm > 0.72) {
                 this.faceRig.setMood('Sprint', 0.82);
+            } else if (this.currentAnim === 'Bow') {
+                this.faceRig.setMood('Relaxed', 0.85);
+            } else if (this.currentAnim === 'DrinkCan' || this.currentAnim === 'Coffee' || this.drinkTargets) {
+                this.faceRig.setMood('Smile', 0.90);
             } else if (this.isSeated || this.currentAnim === 'Celebrate' || this.currentAnim === 'PhotoPose' ||
                        this.currentAnim === 'Wave' || this.currentAnim === 'VibeDance' || this.currentAnim === 'Dance') {
-                this.faceRig.setMood('Joy', 0.85);
+                this.faceRig.setMood('Joy', 0.88);
             } else if (this.currentAnim === 'Typing' || this.currentAnim === 'SitTyping' ||
                        rawFishState === 'BITE' || rawFishState === 'REELING') {
                 this.faceRig.setMood('Focus', 0.78);
@@ -1104,10 +1195,28 @@ export class AvatarRetargeter {
             this.footContact.reset();
         }
 
-        if (this.hasAliceBoots && !lodOptions.reduced && !isSeated && !lodOptions.cycling && this.cycleBlendWeight <= 0.01 &&
-            lodOptions.groundHeight && this.jumpState === 'GROUNDED' && (this.currentAnim === 'Idle' ||
-                this.currentAnim === 'Walk' || this.currentAnim === 'Run')) {
+        const isMeditating = !isMoving && !isSeated && (this.currentAnim === 'Meditate' || this.currentAnim === 'Zen');
+
+        if (this.hasAliceBoots && !lodOptions.reduced && !isSeated && !isMeditating && !lodOptions.cycling && this.cycleBlendWeight <= 0.01 &&
+            lodOptions.groundHeight && this.jumpState === 'GROUNDED') {
             this.footContact.fitBoots(lodOptions.groundHeight, rootObj.rotation.y, gaitSpeed < .03, delta);
+        }
+
+        // Precision 2-bone arm IK & palm orientation for contact-critical standing/seated emotes
+        // (Pray Gassho palm-to-palm, PhotoPose cheek V-sign + hip hand, Meditate lap hands, DrinkCan toast/sip)
+        const allowEmoteIK = !isMoving && !isSeated && !this.holdingUmbrella && !drinkTargets &&
+            this.jumpState === 'GROUNDED' && this.cycleBlendWeight <= 0.01 && !lodOptions.skipSecondaryMotion;
+        const wPray = THREE.MathUtils.damp(this.emoteIkWeights.pray, Number(allowEmoteIK && this.currentAnim === 'Pray'), 14, delta);
+        const wPhoto = THREE.MathUtils.damp(this.emoteIkWeights.photo, Number(allowEmoteIK && this.currentAnim === 'PhotoPose'), 14, delta);
+        const wMeditate = THREE.MathUtils.damp(this.emoteIkWeights.meditate, Number(allowEmoteIK && isMeditating), 14, delta);
+        const wDrink = THREE.MathUtils.damp(this.emoteIkWeights.drink, Number(allowEmoteIK && this.currentAnim === 'DrinkCan'), 14, delta);
+        this.emoteIkWeights.pray = wPray;
+        this.emoteIkWeights.photo = wPhoto;
+        this.emoteIkWeights.meditate = wMeditate;
+        this.emoteIkWeights.drink = wDrink;
+
+        if (wPray > 0.01 || wPhoto > 0.01 || wMeditate > 0.01 || wDrink > 0.01) {
+            this.applyEmoteArmIK(rootObj, wPray, wPhoto, wMeditate, wDrink);
         }
 
         const lapPose = isSeated && !drinkTargets && (
@@ -1144,7 +1253,7 @@ export class AvatarRetargeter {
         if (this.cycleBlendWeight > 0.001) {
             solveCyclePose(this, rootObj, this.cycleBlendWeight);
         }
-        const isSitting = isSeated || this.cycleBlendWeight > 0.5;
+        const isSitting = isSeated || isMeditating || this.cycleBlendWeight > 0.5;
         const lLeg = this.mappedBones.LeftUpperLeg;
         const rLeg = this.mappedBones.RightUpperLeg;
 
@@ -1153,9 +1262,9 @@ export class AvatarRetargeter {
             _invRLeg.copy(rLeg.quaternion).invert();
 
             const isHighStool = this.seatConfig?.isBarStool || false;
-            const isFloorMat = this.seatConfig?.category === 'tatami' || this.seatConfig?.isFloorMat || (this.seatConfig?.sitHeightOffset !== undefined && this.seatConfig?.sitHeightOffset <= 0.1);
+            const isFloorMat = isMeditating || this.seatConfig?.category === 'tatami' || this.seatConfig?.isFloorMat || (this.seatConfig?.sitHeightOffset !== undefined && this.seatConfig?.sitHeightOffset <= 0.1);
 
-            this.solveDynamicSkirtPhysics(isSitting, isHighStool, isFloorMat, isSeated && !lodOptions.cycling);
+            this.solveDynamicSkirtPhysics(isSitting, isHighStool, isFloorMat, (isSeated || isMeditating) && !lodOptions.cycling);
         }
 
         // Apply procedural hand pose finger curls (small_can grip / empty_hand)
@@ -1195,6 +1304,185 @@ export class AvatarRetargeter {
         // Apply dynamic katana & scabbard clearance for Kimono Robin
         // The scabbard is a local accessory, absent on replicated avatars.
         if (!this.remote) this.solveDynamicKatanaClearance();
+    }
+
+    _orientEmoteHand(arm, fingerAimWorld, sideAimWorld, weight) {
+        const { wrist, finger, index, little } = arm;
+        if (!wrist || !finger || weight <= 0.005) return;
+        wrist.updateWorldMatrix(true, true);
+        wrist.getWorldPosition(emoteWrist);
+        finger.getWorldPosition(emoteFinger).sub(emoteWrist);
+        if (emoteFinger.lengthSq() < 1e-8) return;
+        emoteFinger.normalize();
+        emoteAim.copy(fingerAimWorld).normalize().lerp(emoteFinger, 1 - weight).normalize();
+        aimBone(wrist, emoteFinger, emoteAim);
+
+        if (index && little && sideAimWorld) {
+            wrist.updateWorldMatrix(true, true);
+            wrist.getWorldPosition(emoteWrist);
+            finger.getWorldPosition(emoteFinger).sub(emoteWrist).normalize();
+            index.getWorldPosition(emoteIdxPos);
+            little.getWorldPosition(emoteLitPos);
+            emoteSideCur.subVectors(emoteLitPos, emoteIdxPos);
+            // Project both current and desired index->little vectors orthogonal to finger axis
+            emoteSideCur.addScaledVector(emoteFinger, -emoteSideCur.dot(emoteFinger));
+            emoteSideDst.copy(sideAimWorld).addScaledVector(emoteFinger, -sideAimWorld.dot(emoteFinger));
+            if (emoteSideCur.lengthSq() > 1e-8 && emoteSideDst.lengthSq() > 1e-8) {
+                emoteSideCur.normalize();
+                emoteSideDst.normalize();
+                const dot = THREE.MathUtils.clamp(emoteSideCur.dot(emoteSideDst), -1, 1);
+                emoteCross.crossVectors(emoteSideCur, emoteSideDst);
+                const sign = emoteCross.dot(emoteFinger) >= 0 ? 1 : -1;
+                const twistAngle = Math.acos(dot) * sign * weight;
+                if (Math.abs(twistAngle) > 1e-4) {
+                    emoteTwistQuat.setFromAxisAngle(emoteFinger, twistAngle);
+                    wrist.getWorldQuaternion(emoteWorldQ).premultiply(emoteTwistQuat);
+                    wrist.parent.getWorldQuaternion(emoteParentInvQ).invert();
+                    wrist.quaternion.copy(emoteParentInvQ).multiply(emoteWorldQ);
+                }
+            }
+        }
+    }
+
+    /**
+     * Precision 2-bone arm IK & anatomical palm alignment for contact-critical emotes
+     * (Pray Gassho, PhotoPose cheek V-sign & hip hand, Meditate dhyana lap, DrinkCan toast/sip).
+     * Zero-allocation per frame using module scratch vectors.
+     */
+    applyEmoteArmIK(root, wPray, wPhoto, wMeditate, wDrink) {
+        if (!this.typingArms || this.typingArms.length === 0) return;
+        this.model.updateWorldMatrix(true, true);
+        root.getWorldQuaternion(typingYaw);
+
+        const chestBone = this.mappedBones.Chest || this.mappedBones.UpperChest || this.mappedBones.Spine;
+        const headBone = this.mappedBones.Head;
+        const hipsBone = this.mappedBones.Hips;
+        const poseTime = this.time - this.poseStartedAt;
+
+        // 1. PRAY (Gassho): Both palms meet cleanly at sternum centerline with tucked elbows
+        if (wPray > 0.01 && chestBone) {
+            chestBone.getWorldPosition(emoteAnchor);
+            const breath = (Math.sin(poseTime * 1.14) * 0.5 + 0.5) * 0.010;
+            for (let i = 0; i < this.typingArms.length; i++) {
+                const arm = this.typingArms[i];
+                const { side, shoulder, elbow, wrist } = arm;
+                emoteTarget.set(side * 0.015, 0.088 + breath, 0.225).applyQuaternion(typingYaw).add(emoteAnchor);
+                wrist.getWorldPosition(emoteWrist);
+                emoteTarget.lerp(emoteWrist, 1 - wPray);
+                emotePole.set(side * 0.44, -0.89, 0.12).applyQuaternion(typingYaw);
+                placeLimbEnd(shoulder, elbow, wrist, emoteTarget, false, emotePole);
+                // Fingers point up & gently forward; index->little points forward (+Z) so palms press inward together
+                emoteAim.set(-side * 0.06, 0.90, 0.43).applyQuaternion(typingYaw);
+                emoteSideDst.set(0, -0.43, 0.90).applyQuaternion(typingYaw);
+                this._orientEmoteHand(arm, emoteAim, emoteSideDst, wPray);
+            }
+            return;
+        }
+
+        // 2. PHOTO POSE: Right V-sign tucked cleanly beside right cheek; left hand poised on left waist/hip
+        if (wPhoto > 0.01 && headBone && hipsBone) {
+            const bob = Math.sin(this.time * 2.4 - 0.4) * 0.008;
+            for (let i = 0; i < this.typingArms.length; i++) {
+                const arm = this.typingArms[i];
+                const { side, shoulder, elbow, wrist } = arm;
+                if (side < 0) {
+                    // Right arm: cute Peace V-sign framed right beside cheek without occluding right eye
+                    headBone.getWorldPosition(emoteAnchor);
+                    emoteTarget.set(-0.154, -0.022 + bob, 0.134).applyQuaternion(typingYaw).add(emoteAnchor);
+                    wrist.getWorldPosition(emoteWrist);
+                    emoteTarget.lerp(emoteWrist, 1 - wPhoto);
+                    emotePole.set(-0.44, -0.84, 0.32).applyQuaternion(typingYaw);
+                    placeLimbEnd(shoulder, elbow, wrist, emoteTarget, false, emotePole);
+                    // Fingers upright tilted slightly outward; palm facing camera (+Z) => index->little points -X
+                    emoteAim.set(-0.22, 0.95, 0.12).applyQuaternion(typingYaw);
+                    emoteSideDst.set(-0.95, -0.22, 0.10).applyQuaternion(typingYaw);
+                    this._orientEmoteHand(arm, emoteAim, emoteSideDst, wPhoto);
+                } else {
+                    // Left arm: daintily poised on left waist / hip with stylish elbow triangle
+                    hipsBone.getWorldPosition(emoteAnchor);
+                    emoteTarget.set(0.162, 0.088, 0.045).applyQuaternion(typingYaw).add(emoteAnchor);
+                    wrist.getWorldPosition(emoteWrist);
+                    emoteTarget.lerp(emoteWrist, 1 - wPhoto);
+                    emotePole.set(0.92, -0.24, -0.24).applyQuaternion(typingYaw);
+                    placeLimbEnd(shoulder, elbow, wrist, emoteTarget, false, emotePole);
+                    emoteAim.set(-0.35, -0.78, 0.52).applyQuaternion(typingYaw);
+                    emoteSideDst.set(0.25, -0.52, -0.82).applyQuaternion(typingYaw);
+                    this._orientEmoteHand(arm, emoteAim, emoteSideDst, wPhoto);
+                }
+            }
+            return;
+        }
+
+        // 3. MEDITATE (Seiza / Dhyana): Hands resting visibly & peacefully on top of skirt-draped lap
+        if (wMeditate > 0.01 && hipsBone) {
+            hipsBone.getWorldPosition(emoteAnchor);
+            const breath = Math.sin(this.time * 1.15) * 0.005;
+            for (let i = 0; i < this.typingArms.length; i++) {
+                const arm = this.typingArms[i];
+                const { side, shoulder, elbow, wrist } = arm;
+                emoteTarget.set(side * 0.068, 0.068 + breath, 0.245).applyQuaternion(typingYaw).add(emoteAnchor);
+                wrist.getWorldPosition(emoteWrist);
+                emoteTarget.lerp(emoteWrist, 1 - wMeditate);
+                emotePole.set(side * 0.56, -0.80, -0.16).applyQuaternion(typingYaw);
+                placeLimbEnd(shoulder, elbow, wrist, emoteTarget, false, emotePole);
+                // Serene lap hands resting cleanly above apron fabric
+                emoteAim.set(-side * 0.45, -0.14, 0.88).applyQuaternion(typingYaw);
+                emoteSideDst.set(side * 0.88, -0.08, 0.45).applyQuaternion(typingYaw);
+                this._orientEmoteHand(arm, emoteAim, emoteSideDst, wMeditate);
+            }
+            return;
+        }
+
+        // 4. DRINK CAN / KANPAI: Cheerful toast raise -> natural mouth sip arc -> graceful lower
+        if (wDrink > 0.01 && chestBone && (this.mouthTarget || headBone)) {
+            const p = Math.max(0, Math.min(1, poseTime / 2.4));
+            let toastW = 0;
+            let sipW = 0;
+            if (p < 0.28) {
+                const u = p / 0.28;
+                toastW = u * u * (3 - 2 * u);
+            } else if (p < 0.72) {
+                const u = (p - 0.28) / 0.44;
+                const toSip = Math.min(1, u * 2.4);
+                const easeSip = toSip * toSip * (3 - 2 * toSip);
+                toastW = 1 - easeSip;
+                sipW = easeSip;
+            } else {
+                const u = (p - 0.72) / 0.28;
+                const down = 1 - u * u * (3 - 2 * u);
+                sipW = down;
+            }
+            const activeW = Math.min(1, toastW + sipW) * wDrink;
+            if (activeW > 0.01) {
+                const rightArm = this.typingArms.find(a => a.side < 0);
+                if (rightArm) {
+                    const { shoulder, elbow, wrist } = rightArm;
+                    chestBone.getWorldPosition(emoteAnchor);
+                    emoteTarget.set(-0.18, 0.20, 0.34).applyQuaternion(typingYaw).add(emoteAnchor);
+                    if (this.mouthTarget) this.mouthTarget.getWorldPosition(emoteWrist);
+                    else {
+                        headBone.getWorldPosition(emoteWrist);
+                        emoteAim.set(0, -0.05, 0.12).applyQuaternion(typingYaw);
+                        emoteWrist.add(emoteAim);
+                    }
+                    // Sip target slightly right-below-front of mouth so hand/cup never clips face or blocks eyes
+                    emoteAim.set(-0.042, -0.045, 0.075).applyQuaternion(typingYaw);
+                    emoteWrist.add(emoteAim);
+
+                    const sipRatio = activeW > 1e-4 ? (sipW / (toastW + sipW)) : 0;
+                    emoteTarget.lerp(emoteWrist, sipRatio);
+                    wrist.getWorldPosition(emoteWrist);
+                    emoteTarget.lerp(emoteWrist, 1 - activeW);
+                    // Keep elbow comfortably low & forward-outward (NEVER blocking eyes!)
+                    emotePole.set(-0.56, -0.80, 0.22).applyQuaternion(typingYaw);
+                    placeLimbEnd(shoulder, elbow, wrist, emoteTarget, false, emotePole);
+
+                    emoteAim.set(0.35 * sipRatio - 0.08 * (1 - sipRatio), 0.78, 0.50).applyQuaternion(typingYaw);
+                    emoteSideDst.set(-0.25, -0.55, 0.80).applyQuaternion(typingYaw);
+                    this._orientEmoteHand(rightArm, emoteAim, emoteSideDst, activeW);
+                }
+            }
+        }
     }
 
     alignHologramHands(root, desk = false) {

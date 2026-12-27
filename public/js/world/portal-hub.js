@@ -1,5 +1,10 @@
 import { buildSuzumeValleyGate, SUZUME_GATE_POS } from './suzume-realm.js';
 import { buildWeatheringValleyGate, WEATHERING_GATE_POS, SUNSHINE_DURATION_MS } from './weathering-realm.js';
+import { ABURAYA_ENTRANCE } from './aburaya-layout.js';
+
+const ABURAYA_BATH_SOAK_POS = Object.freeze({ x: -4.2, y: 0.16, z: -2.5 });
+const ABURAYA_BATH_STEP_POS = Object.freeze({ x: -4.0, z: 2.2 });
+const ABURAYA_BATH_EXIT_POS = Object.freeze({ x: 0, z: 13.5 });
 
 const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi') ? vi : en;
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -41,6 +46,27 @@ const REALM_META = Object.freeze({
         places: [
             [{ x: 0, z: -10 }, 'Cổng Torii Cầu Nắng', 'Sunshine Torii'],
             [{ x: 0, z: 17 }, 'Cửa Thang Trở Về', 'Return Stair Hatch']
+        ]
+    },
+    aburaya_bath: {
+        curtain: 'A B U R A Y A   B A T H H O U S E',
+        eyebrow: '油屋   /   ABURAYA BATHHOUSE',
+        chipVi: 'Nhà Tắm Aburaya',
+        chipEn: 'Aburaya Bathhouse',
+        enterTitleVi: 'Nhà Tắm Aburaya — Đại Sảnh Suối Khoáng',
+        enterTitleEn: 'Aburaya Grand Bathhouse',
+        enterDescVi: 'Bước qua rèm "湯" vào đại sảnh suối khoáng nhiều tầng nghi ngút hơi ấm, tủ thuốc thảo mộc Kamaji và gác lửng đèn lồng đỏ.',
+        enterDescEn: 'Step past the "湯" noren curtain into the steaming multi-story herbal bathhouse, Kamaji’s apothecary hearth, and crimson lantern gallery.',
+        enterBtnVi: 'Bước vào nhà tắm',
+        enterBtnEn: 'Enter bathhouse',
+        returnDescVi: 'Bạn sẽ bước qua cửa "湯" trở lại sân đá và Cầu Đỏ Aburaya.',
+        returnDescEn: 'You will step back through the "湯" doors onto the terrace and Aburaya Red Bridge.',
+        returnPos: { x: -90.5, z: -46.0 },
+        places: [
+            [{ x: -4.0, z: 2.2 }, 'Suối Khoáng Chính', 'Main Herbal Bath'],
+            [{ x: 0, z: -12.0 }, 'Gác Lửng Tầng 2', '2F Overlook Gallery'],
+            [{ x: -2.0, z: -9.5 }, 'Tủ Thuốc Kamaji', 'Kamaji Apothecary'],
+            [{ x: 0, z: 13.5 }, 'Cổng Trở Về Cầu Đỏ', 'Return to Red Bridge']
         ]
     }
 });
@@ -86,6 +112,17 @@ function ensurePortalHubStyles() {
     border-color: #9ec8e846;
     background: #172b3e;
 }
+#portal-realm-dialog[data-theme="aburaya_bath"] {
+    border-color: #e8b56b64;
+    background: linear-gradient(160deg, #3b1716, #180b0b 74%);
+}
+#portal-realm-dialog[data-theme="aburaya_bath"] button {
+    border-color: #e8b56b48;
+    background: #361918;
+}
+#portal-realm-dialog[data-theme="aburaya_bath"] button:is(:hover, :focus-visible) {
+    background: #522420;
+}
 #portal-realm-dialog::backdrop { background: #090612aa; backdrop-filter: blur(4px); }
 #portal-realm-dialog h2 { font: 28px/1.15 'Newsreader', 'Noto Serif', Georgia, serif; margin: 18px 0 10px; }
 #portal-realm-dialog p { font: 14px/1.55 system-ui; color: #cbc6db; margin: 0 0 16px; }
@@ -111,6 +148,9 @@ function ensurePortalHubStyles() {
 }
 body.in-portal-realm[data-portal-realm="sky_shrine"] #portal-realm-guide {
     background: #102030de; border-color: #9ec8e84a;
+}
+body.in-portal-realm[data-portal-realm="aburaya_bath"] #portal-realm-guide {
+    background: #2b1211de; border-color: #e8b56b58;
 }
 body.in-portal-realm.mode-explore #portal-realm-guide { display: block; }
 body.in-portal-realm :is(.genshin-quest-tracker, .tod-quest-toast, .world-overhead-container, #trail-bearing),
@@ -161,6 +201,7 @@ export class PortalHub {
         this.destination = null;
         this.realms = {};
         this.nextSunshineAt = 0;
+        this._isSoakingBath = false;
 
         // Build both lightweight Valley gates on Valley boot (~6 draw calls total)
         this.suzumeGate = buildSuzumeValleyGate(game.scene, game.collisionSystem);
@@ -205,6 +246,13 @@ export class PortalHub {
                     label: lang('Lên Đền Tầng Mây', 'Ascend to Sky Shrine')
                 };
             }
+            if (Math.hypot(pos.x - ABURAYA_ENTRANCE.x, pos.z - ABURAYA_ENTRANCE.z) <= 4.5) {
+                return {
+                    id: 'enter_aburaya_bath',
+                    worldId: 'aburaya_bath',
+                    label: lang('Bước vào Nhà Tắm Aburaya', 'Enter Aburaya Bathhouse')
+                };
+            }
             return null;
         }
 
@@ -224,6 +272,24 @@ export class PortalHub {
             }
             if (Math.hypot(pos.x, pos.z + 10.0) < 4.2) {
                 return { id: 'sunshine', label: lang('Cầu Nắng', 'Pray for Sunshine') };
+            }
+            return null;
+        }
+
+        if (this.activeWorldId === 'aburaya_bath') {
+            if (Math.hypot(pos.x - ABURAYA_BATH_EXIT_POS.x, pos.z - ABURAYA_BATH_EXIT_POS.z) < 3.6 && (pos.y ?? 0) < 2.2) {
+                return { id: 'exit', worldId: 'valley', label: lang('Trở về Cầu Đỏ Aburaya', 'Return to Aburaya Bridge') };
+            }
+            const nearSteps = Math.hypot(pos.x - ABURAYA_BATH_STEP_POS.x, pos.z - ABURAYA_BATH_STEP_POS.z) < 3.8;
+            const insideMainBath = pos.x >= -9.0 && pos.x <= 1.0 && pos.z >= -6.5 && pos.z <= 2.4;
+            if ((nearSteps || insideMainBath) && (pos.y ?? 0) < 2.2) {
+                const soaking = this._isSoakingBath && this.game.playerEmote === 'Meditate';
+                return {
+                    id: 'soak_bath',
+                    label: soaking
+                        ? lang('Bước lên khỏi suối khoáng', 'Step out of herbal bath')
+                        : lang('Ngâm mình suối khoáng thảo mộc', 'Soak in herbal hot spring')
+                };
             }
             return null;
         }
@@ -260,8 +326,35 @@ export class PortalHub {
             );
             return;
         }
+        if (action.id === 'soak_bath') {
+            const currentlySoaking = this._isSoakingBath && this.game.playerEmote === 'Meditate';
+            if (currentlySoaking) {
+                this._isSoakingBath = false;
+                this.game.cancelPlayerAction?.();
+                this.game.teleportPlayer?.(ABURAYA_BATH_STEP_POS.x, ABURAYA_BATH_STEP_POS.z + 0.15);
+                if (this.game.player) this.game.player.rotation.y = 0;
+                this.game.onToast?.(
+                    lang('Bạn bước lên khỏi bồn suối khoáng ấm áp, tinh thần thật sảng khoái.', 'You step out of the steaming herbal bath feeling refreshed.'),
+                    'info'
+                );
+            } else {
+                this._isSoakingBath = true;
+                this.game.teleportPlayer?.(ABURAYA_BATH_SOAK_POS.x, ABURAYA_BATH_SOAK_POS.z);
+                if (this.game.player) {
+                    this.game.player.position.y = ABURAYA_BATH_SOAK_POS.y;
+                    this.game.player.rotation.y = 0;
+                }
+                this.game.playPlayerEmote?.('Meditate');
+                this.game.onToast?.(
+                    lang('♨ Làn nước suối khoáng thảo mộc ấm áp của Nhà Tắm Aburaya xua tan mọi mệt mỏi.', '♨ Steaming herbal waters of the Aburaya Grand Bathhouse soothe away all weariness.'),
+                    'info'
+                );
+            }
+            return;
+        }
         if (action.id === 'enter_ever_after') return this.confirm('ever_after');
         if (action.id === 'enter_sky_shrine') return this.confirm('sky_shrine');
+        if (action.id === 'enter_aburaya_bath') return this.confirm('aburaya_bath');
         if (action.id === 'exit') return this.confirm('valley');
     }
 
@@ -334,6 +427,9 @@ export class PortalHub {
         } else if (worldId === 'sky_shrine') {
             const { WeatheringRealm } = await import('./weathering-realm.js');
             this.realms.sky_shrine = new WeatheringRealm();
+        } else if (worldId === 'aburaya_bath') {
+            const { AburayaRealm } = await import('./aburaya-realm.js');
+            this.realms.aburaya_bath = new AburayaRealm();
         }
     }
 
@@ -355,6 +451,7 @@ export class PortalHub {
         try {
             await wait(450);
             if (entering) await this.prepare(targetWorldId);
+            client?.sendMovementTick?.();
             const result = await client.requestWorldChange(targetWorldId);
             this.switchScene(targetWorldId, result.position);
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -381,14 +478,17 @@ export class PortalHub {
     switchScene(targetWorldId, position) {
         const w = this.game;
         const entering = targetWorldId !== 'valley';
+        const prevWorldId = this.activeWorldId;
         const realm = entering ? this.realms[targetWorldId] : null;
         if (entering && !realm) return;
 
         this.active = entering;
         this.activeWorldId = entering ? targetWorldId : null;
         this.destination = null;
+        this._isSoakingBath = false;
 
         w.scene = entering ? realm.scene : this.valley;
+        w.postProcessing?.setScene?.(w.scene);
         w.collisionSystem = entering ? realm : this.ground;
         if (w.photoStudio) w.photoStudio.scene = w.scene;
 
@@ -409,10 +509,17 @@ export class PortalHub {
             }
         }
 
-        w.cameraRotation.yaw = w.targetCameraRotation.yaw = 0;
-        w.cameraRotation.pitch = w.targetCameraRotation.pitch = entering ? 0.05 : (this.oldCamera?.pitch ?? 0.22);
-        w.cameraDistance = w.targetCameraDistance = entering ? 6.2 : (this.oldCamera?.distance ?? 6.0);
-        w.player.rotation.y = entering ? Math.PI : 0;
+        const returningFromAburaya = !entering && prevWorldId === 'aburaya_bath';
+        const exitYaw = returningFromAburaya ? -Math.PI * 0.5 : 0;
+        const exitPlayerRotY = returningFromAburaya ? Math.PI * 0.5 : 0;
+        w.cameraRotation.yaw = w.targetCameraRotation.yaw = entering ? 0 : exitYaw;
+        w.cameraRotation.pitch = w.targetCameraRotation.pitch = entering
+            ? (targetWorldId === 'aburaya_bath' ? 0.08 : 0.05)
+            : (this.oldCamera?.pitch ?? 0.22);
+        w.cameraDistance = w.targetCameraDistance = entering
+            ? (targetWorldId === 'aburaya_bath' ? 5.8 : 6.2)
+            : (this.oldCamera?.distance ?? 6.0);
+        w.player.rotation.y = entering ? Math.PI : exitPlayerRotY;
         w.clearPlayerInput?.();
         w.teleportPlayer(position.x, position.z);
 
@@ -442,7 +549,9 @@ export class PortalHub {
         if (entering) {
             const mood = targetWorldId === 'ever_after'
                 ? 'ever_after'
-                : (realm.isSunshineActive ? 'sky_shrine_sun' : 'sky_shrine_storm');
+                : targetWorldId === 'aburaya_bath'
+                    ? 'kataware'
+                    : (realm.isSunshineActive ? 'sky_shrine_sun' : 'sky_shrine_storm');
             w.dayNightCycle?.setEnvironmentMoodOverride?.(mood);
             w.postProcessing?.setGradingMood?.(mood);
             this._lastGradingMood = mood;
@@ -480,6 +589,9 @@ export class PortalHub {
         const realm = this.realms[this.activeWorldId];
         if (!realm) return;
         realm.update(delta, game);
+        if (this._isSoakingBath && game.playerEmote !== 'Meditate') {
+            this._isSoakingBath = false;
+        }
         if (this.activeWorldId === 'sky_shrine') {
             const desiredMood = realm.isSunshineActive ? 'sky_shrine_sun' : 'sky_shrine_storm';
             if (this._lastGradingMood !== desiredMood) {

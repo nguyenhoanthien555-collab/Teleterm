@@ -441,7 +441,7 @@ class MultiplayerClient {
 
     requestWorldChange(worldId) {
         if (!this.myUserId || !this.isConnected || this.pendingWorldChange ||
-            !['valley', 'kumorin', 'ever_after', 'sky_shrine'].includes(worldId) || worldId === this.worldId) {
+            !['valley', 'kumorin', 'ever_after', 'sky_shrine', 'aburaya_bath'].includes(worldId) || worldId === this.worldId) {
             return Promise.reject(new Error('World transfer unavailable'));
         }
         // Flush the final approach before the server checks gate proximity.

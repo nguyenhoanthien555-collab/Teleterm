@@ -21,60 +21,60 @@ export const EMOTE_SLICES = [
         color: '#38bdf8'
     },
     {
+        id: 'bow',
+        anim: 'Bow',
+        label: 'Bow',
+        labelVi: 'Cúi Chào',
+        icon: '🙇',
+        color: '#a855f7'
+    },
+    {
+        id: 'pray',
+        anim: 'Pray',
+        label: 'Pray',
+        labelVi: 'Cầu Nguyện',
+        icon: '🙏',
+        color: '#f472b6'
+    },
+    {
+        id: 'dance',
+        anim: 'VibeDance',
+        label: 'Vibe Dance',
+        labelVi: 'Điệu Nhảy',
+        icon: '💃',
+        color: '#ec4899'
+    },
+    {
+        id: 'meditate',
+        anim: 'Meditate',
+        label: 'Meditate',
+        labelVi: 'Ngồi Thiền',
+        icon: '🧘',
+        color: '#10b981'
+    },
+    {
+        id: 'photo',
+        anim: 'PhotoPose',
+        label: 'Photo Pose',
+        labelVi: 'Tạo Dáng',
+        icon: '✌️',
+        color: '#00f0ff'
+    },
+    {
+        id: 'kanpai',
+        anim: 'DrinkCan',
+        label: 'Kanpai',
+        labelVi: 'Cụng Ly',
+        icon: '🍵',
+        color: '#f97316'
+    },
+    {
         id: 'cheer',
         anim: 'Celebrate',
         label: 'Cheer',
         labelVi: 'Ăn Mừng',
         icon: '🎉',
         color: '#fbbf24'
-    },
-    {
-        id: 'dance',
-        anim: 'VibeDance',
-        label: 'Dance',
-        labelVi: 'Khiêu Vũ',
-        icon: '💃',
-        color: '#ec4899'
-    },
-    {
-        id: 'bow',
-        anim: 'Bow',
-        label: 'Polite Bow',
-        labelVi: 'Cúi Chào',
-        icon: '🙇',
-        color: '#a855f7'
-    },
-    {
-        id: 'zen',
-        anim: 'Meditate',
-        label: 'Meditate',
-        labelVi: 'Thiền Tịnh',
-        icon: '🧘',
-        color: '#10b981'
-    },
-    {
-        id: 'coffee',
-        anim: 'Coffee',
-        label: 'Warm Sip',
-        labelVi: 'Thưởng Trà',
-        icon: '🍵',
-        color: '#f97316'
-    },
-    {
-        id: 'stretch',
-        anim: 'Stretch',
-        label: 'Stretch',
-        labelVi: 'Vươn Vai',
-        icon: '🙆',
-        color: '#06b6d4'
-    },
-    {
-        id: 'photo',
-        anim: 'PhotoPose',
-        label: 'Peace Pose',
-        labelVi: 'Tạo Dáng',
-        icon: '✌️',
-        color: '#00f0ff'
     }
 ];
 

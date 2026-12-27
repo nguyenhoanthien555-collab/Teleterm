@@ -73,7 +73,7 @@ export function bakeLandscapeTint(world) {
     contact(VILLAGE_BOARD.x, VILLAGE_BOARD.z, 1.5);
     for (const h of COTTAGES) wash(h.x, h.z, h.maxX-h.minX, h.maxZ-h.minZ, '#162439', .92);
     contact(CHERRY_GROVE_BENCH.x, CHERRY_GROVE_BENCH.z, 1.5);
-    for (const [x, z] of [[5.5,-6], [8.5,19.2], [34,-48], [38.8,-31.45], [22,56],
+    for (const [x, z] of [[5.5,-6], [8.5,19.2], [34,-48], [38.8,-31.45], [22,67.2],
         [11.75,18.2], [14,16.15], [16.25,18.2]]) wash(x, z, 1.57, .78, '#1a273d', .78);
     contact(42, -32, 1.45);
     for (let i = 0; i < 4; i++) contact(42 + 1.25 * Math.cos(i * Math.PI / 2), -32 + 1.25 * Math.sin(i * Math.PI / 2), .56);

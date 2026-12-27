@@ -497,15 +497,22 @@ export class AburayaSystem {
         timber.box(walnut, 0.14, 0.14, 5.2, -93.92, baseY + 3.66, cz);
 
         // Recessed glowing shoji grand foyer entrance at (-95.8, -46.0)
+        // Brighter warm golden interior hall glow recessed behind the "湯" noren curtain to visibly invite entry
         timber.kumikoWindow(-95.8, baseY + 2.75, cz, 5.4, 4.4, {
             frameColor: walnut,
-            glowColor: 0xffc46b,
+            glowColor: 0xffdf8e,
             cols: 8,
             rows: 5,
             ry: Math.PI * 0.5,
             depth: 0.22,
             addHalo: true
         });
+        // Warm golden interior doorway threshold glow & recessed floor light spill right behind the noren
+        timber.box(0xffd780, 0.08, 3.35, 4.45, -95.25, baseY + 1.72, cz, 0, 0, 0, true);
+        timber.box(0xffc968, 1.85, 0.04, 4.35, -94.45, baseY + 0.03, cz, 0, 0, 0, true);
+        timber.halos.push(-94.15, baseY + 1.95, cz);
+        timber.halos.push(-94.15, baseY + 2.95, cz - 1.25);
+        timber.halos.push(-94.15, baseY + 2.95, cz + 1.25);
         // Flanking Tier 1 glowing amber bathhouse windows on East facade
         for (const wz of [-61.5, -57.5, -53.5, -38.5, -34.5, -30.5]) {
             timber.kumikoWindow(-95.8, baseY + 3.15, wz, 3.1, 2.9, {
@@ -1272,14 +1279,15 @@ export class AburayaSystem {
         const ventCount = 24;    // 12 per terrace vent
         const chimneyCount = 22; // drifting warm boiler puffs
         const creekCount = 28;   // rich drifting onsen bathhouse steam plumes along river beside Cau Do Aburaya
-        const total = ventCount + chimneyCount + creekCount;
+        const doorwayCount = 12; // subtle rising warm interior mist curling out beneath the "湯" noren entrance
+        const total = ventCount + chimneyCount + creekCount + doorwayCount;
 
         const positions = new Float32Array(total * 3);
         const ages = new Float32Array(total);
         const maxAges = new Float32Array(total);
         const baseSizes = new Float32Array(total);
         const seeds = new Float32Array(total);
-        const kinds = new Uint8Array(total); // 0 = vent0, 1 = vent1, 2 = chimney, 3 = creek/bridge steam
+        const kinds = new Uint8Array(total); // 0 = vent0, 1 = vent1, 2 = chimney, 3 = creek/bridge steam, 4 = doorway warmth
 
         const sizeAttr = new Float32Array(total);
         const alphaAttr = new Float32Array(total);
@@ -1300,10 +1308,14 @@ export class AburayaSystem {
                 kinds[i] = 2;
                 maxAges[i] = 6.2 + rand() * 2.8;
                 baseSizes[i] = 5.6 + rand() * 2.8;
-            } else {
+            } else if (i < ventCount + chimneyCount + creekCount) {
                 kinds[i] = 3;
                 maxAges[i] = 5.0 + rand() * 2.6;
                 baseSizes[i] = 4.6 + rand() * 2.4;
+            } else {
+                kinds[i] = 4;
+                maxAges[i] = 3.2 + rand() * 1.6;
+                baseSizes[i] = 2.1 + rand() * 1.2;
             }
             ages[i] = rand() * maxAges[i];
         }
@@ -1393,7 +1405,7 @@ export class AburayaSystem {
                 py = ABURAYA_CHIMNEY.topY + 0.4 + u * 8.5;
                 pz = ABURAYA_CHIMNEY.z + Math.sin(curl) * (0.45 + u * 1.9) + u * 1.8;
                 peakAlpha = 0.34;
-            } else {
+            } else if (kind === 3) {
                 // Warm drifting bathhouse steam plumes rising along the thermal river beside Cau Do Aburaya
                 const sideBias = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 5) * 1.85);
                 const zPos = -46.0 + sideBias + Math.sin(phase * 1.7) * 2.6;
@@ -1402,6 +1414,13 @@ export class AburayaSystem {
                 py = 3.15 + u * 4.2;
                 pz = zPos + Math.sin(tGlobal * 0.32 + phase) * 1.35;
                 peakAlpha = 0.28;
+            } else {
+                // Subtle rising warm interior bathhouse vapor drifting out from under the "湯" noren entrance
+                const sway = tGlobal * 0.75 + phase;
+                px = ABURAYA_ENTRANCE.x - 0.55 + u * 1.55 + Math.cos(sway) * 0.28;
+                py = ABURAYA_ENTRANCE.y + 0.35 + u * 3.15;
+                pz = ABURAYA_ENTRANCE.z + Math.sin(phase * 2.1) * 1.65 + Math.sin(sway * 0.8) * 0.35;
+                peakAlpha = 0.26;
             }
 
             positions[i * 3] = px;
@@ -1471,21 +1490,14 @@ export class AburayaSystem {
     }
 
     /**
-     * Proximity interaction prompt near the "湯" Aburaya Bathhouse entrance (-93.2, -46.0).
-     * Never registers a new InteractionManager anchor (preserves 42-anchor invariant!).
+     * Entrance interaction at (-93.2, -46.0) is owned cleanly by PortalHub
+     * (`[E] Bước vào Nhà Tắm Aburaya` -> enters isolated `aburaya_bath` interior realm),
+     * so AburayaSystem returns null here to avoid any conflicting static toast prompt.
+     * Never registers an InteractionManager anchor (preserves 42-anchor invariant!).
      */
     getNearbyPrompt(playerPos) {
         if (!playerPos) return null;
-        const dist = Math.hypot(playerPos.x - ABURAYA_ENTRANCE.x, playerPos.z - ABURAYA_ENTRANCE.z);
-        if (dist > ABURAYA_ENTRANCE.radius) return null;
-
-        return {
-            id: 'aburaya_admire',
-            key: 'E',
-            label: lang('Ngắm Tháp Nhà Tắm Aburaya', 'Admire Aburaya Bathhouse'),
-            pos: { x: ABURAYA_ENTRANCE.x, y: ABURAYA_ENTRANCE.y, z: ABURAYA_ENTRANCE.z },
-            trigger: (game) => this.interact(game)
-        };
+        return null;
     }
 
     actionAt(playerPos) {
