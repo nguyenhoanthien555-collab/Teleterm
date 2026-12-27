@@ -316,10 +316,10 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 float NdotV = clamp(dot(perturbedNormal, viewDir), 0.0, 1.0);
                 float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
 
-                // 6. Specular Sun Sparkle Ribbon
+                // 6. Specular Sun Sparkle Ribbon (restrained against harsh midday glare)
                 vec3 halfVector = normalize(sunDir + viewDir);
                 float NdotH = max(0.0, dot(perturbedNormal, halfVector));
-                float totalSpecular = (pow(NdotH, 84.0) * 0.16 + pow(NdotH, 260.0) * 0.32) * uDaylight;
+                float totalSpecular = (pow(NdotH, 84.0) * 0.09 + pow(NdotH, 260.0) * 0.18) * uDaylight;
 
                 // 7. Backlit Wave Crest Subsurface Scattering (SSS)
                 float sssBacklight = pow(max(0.0, dot(viewDir, -sunDir)), 3.0);
@@ -343,7 +343,7 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                     * smoothstep(0.25, 0.65, depthFactor) * (1.0 - smoothstep(26.0, 76.0, camDist));
                 float reflMix = clamp(fresnel * mix(0.52, 0.88, mirrorZone) + mirrorZone * 0.24 + glints * 0.18, 0.0, 0.93);
                 vec3 finalSurface = mix(surfaceColor, reflectedColor, reflMix);
-                finalSurface += uSunColor * totalSpecular * (1.0 + mirrorZone * 0.45);
+                finalSurface += uSunColor * totalSpecular * (0.75 + mirrorZone * 0.30);
                 vec3 foamTint = mix(vec3(0.055, 0.095, 0.14), uFoamColor, uDaylight);
                 finalSurface = mix(finalSurface, foamTint, clamp(foam * (0.86 - mirrorZone * 0.28), 0.0, 0.95));
 
@@ -455,7 +455,7 @@ export function createStylizedRiverMaterial(normalMap, foamMap) {
 
                 // Sun glints along flowing ripples
                 vec3 halfVec = normalize(sunDir + viewDir);
-                float sunGlint = pow(max(0.0, dot(perturbedNormal, halfVec)), 110.0) * 0.52 * uDaylight;
+                float sunGlint = pow(max(0.0, dot(perturbedNormal, halfVec)), 110.0) * 0.28 * uDaylight;
 
                 vec3 finalColor = mix(riverColor, skyRefl, clamp(fresnel * 0.58 + 0.06, 0.0, 0.82));
                 finalColor += uSunColor * sunGlint;

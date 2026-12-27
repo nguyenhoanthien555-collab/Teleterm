@@ -299,12 +299,12 @@ export class WeatherSystem {
             for (const mat of this._wettableMaterials) {
                 const baseR = mat.userData?._weatherBaseRoughness;
                 if (typeof baseR === 'number') {
-                    const wetRoughness = Math.max(0.14, baseR * 0.44);
+                    const wetRoughness = Math.max(0.34, baseR * 0.68);
                     mat.roughness = THREE.MathUtils.lerp(baseR, wetRoughness, wetness);
                 }
                 const baseEnv = mat.userData?._weatherBaseEnvMapIntensity;
                 if (typeof baseEnv === 'number') {
-                    mat.envMapIntensity = baseEnv + wetness * 0.36;
+                    mat.envMapIntensity = baseEnv + wetness * 0.12;
                 }
                 if (mat.uniforms?.uRainWetness) {
                     mat.uniforms.uRainWetness.value = wetness;

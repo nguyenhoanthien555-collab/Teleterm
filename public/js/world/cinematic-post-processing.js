@@ -742,8 +742,8 @@ export class HalfResVolumetricSunPass extends Pass {
 
         this.sunDirection = new THREE.Vector3(0.35, 0.72, -0.58).normalize();
         this.sunColor = new THREE.Color(0xffe6b8);
-        this.shaftIntensity = options.shaftIntensity ?? 0.34;
-        this.lensSheenIntensity = options.lensSheenIntensity ?? 0.14;
+        this.shaftIntensity = options.shaftIntensity ?? 0.16;
+        this.lensSheenIntensity = options.lensSheenIntensity ?? 0.04;
         this._explicitSunSynced = false;
 
         // Reusable projection scratch vectors
@@ -1140,8 +1140,8 @@ export class CinematicPostProcessing {
                 {
                     depthProvider: () => this.gtaoPass?.getDepthTexture?.() || null,
                     useHalfFloat: isHalfFloatSupported,
-                    shaftIntensity: 0.34,
-                    lensSheenIntensity: 0.14
+                    shaftIntensity: 0.16,
+                    lensSheenIntensity: 0.04
                 }
             );
             this.volumetricPass.enabled = false;
@@ -1149,9 +1149,9 @@ export class CinematicPostProcessing {
             // 2. Cinematic Anime Bloom Pass (Kawase pyramid, half-resolution 0.5x for 75% GPU blur fill-rate saving)
             this.bloomPass = new UnrealBloomPass(
                 new THREE.Vector2(Math.max(1, Math.floor(this.width * 0.5)), Math.max(1, Math.floor(this.height * 0.5))),
-                0.30,  // strength: radiant anime glow without blinding whiteout
-                0.44,  // radius: soft cinematic light dispersion
-                0.83   // threshold: emissive cyber items, fireflies & sun flare bloom beautifully
+                0.15,  // strength: restrained soft glow without blinding glare
+                0.34,  // radius: crisp optical dispersion
+                1.15   // threshold: only true HDR highlights glow gently
             );
 
             // 2b. Subtle Shinkai Filmic Color Grading Pass (Linear HDR, right before OutputPass)
@@ -1197,7 +1197,7 @@ export class CinematicPostProcessing {
                 this._savedNonRealismExposure = this.renderer.toneMappingExposure || 1.25;
             }
             this.renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
-            this.renderer.toneMappingExposure = 1.04;
+            this.renderer.toneMappingExposure = 0.96;
             if (this.gradePass) this.gradePass.enabled = false;
             if (this.realismPass) this.realismPass.enabled = true;
             if (this.gtaoPass) this.gtaoPass.enabled = true;
@@ -1223,9 +1223,9 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.threshold = 1.14;
-                    this.bloomPass.strength = 0.14;
-                    this.bloomPass.radius = 0.36;
+                    this.bloomPass.threshold = 1.38;
+                    this.bloomPass.strength = 0.08;
+                    this.bloomPass.radius = 0.30;
                 }
                 // Skip software 3-pass SMAAPass when WebGL2 Hardware MSAA is active
                 if (!hasHardwareMsaa) {
@@ -1243,9 +1243,9 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.34;
-                    this.bloomPass.radius = 0.48;
-                    this.bloomPass.threshold = 0.84;
+                    this.bloomPass.strength = 0.16;
+                    this.bloomPass.radius = 0.36;
+                    this.bloomPass.threshold = 1.18;
                 }
                 if (!hasHardwareMsaa) {
                     try {
@@ -1261,9 +1261,9 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.30;
-                    this.bloomPass.radius = 0.44;
-                    this.bloomPass.threshold = 0.84;
+                    this.bloomPass.strength = 0.15;
+                    this.bloomPass.radius = 0.34;
+                    this.bloomPass.threshold = 1.15;
                 }
                 if (!hasHardwareMsaa) {
                     this._setupFXAA();
@@ -1274,9 +1274,9 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.strength = 0.26;
-                    this.bloomPass.radius = 0.40;
-                    this.bloomPass.threshold = 0.86;
+                    this.bloomPass.strength = 0.12;
+                    this.bloomPass.radius = 0.32;
+                    this.bloomPass.threshold = 1.18;
                 }
                 if (!hasHardwareMsaa) {
                     this._setupFXAA();

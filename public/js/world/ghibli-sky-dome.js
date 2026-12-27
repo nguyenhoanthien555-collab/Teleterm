@@ -340,8 +340,8 @@ export class GhibliSkyDome {
                 }
 
                 // Sun & Moon crisp celestial discs
-                float mieCorona = pow(max(0.0, cosSun), 28.0) * 0.28 * daylight;
-                float sunDisc = smoothstep(0.9989, 0.9996, cosSun) * 1.35 * daylight;
+                float mieCorona = pow(max(0.0, cosSun), 28.0) * 0.14 * daylight;
+                float sunDisc = smoothstep(0.9989, 0.9996, cosSun) * 0.92 * daylight;
                 vec3 finalColor = skyColor + uSunGlowColor * (mieCorona + sunDisc);
 
                 // Twin Tiamat Comet streaking directly above Itomori Crater during Kataware-doki (+0 draw calls!)

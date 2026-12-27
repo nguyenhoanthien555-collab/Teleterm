@@ -1,7 +1,7 @@
 import * as THREE from '/vendor/three/build/three.module.js';
 import { persistenceManager } from '../core/persistence-manager.js';
 import { spatialAudioZoneManager } from './spatial-audio-zone-manager.js';
-import { GhibliSkyDome } from './ghibli-sky-dome.js?v=44';
+import { GhibliSkyDome } from './ghibli-sky-dome.js?v=45';
 import { FireflySwarmSystem } from './firefly-swarm-system.js?v=43';
 import { setEnvironmentMood } from './pc-max-materials.js';
 
@@ -64,8 +64,8 @@ export class DayNightCycleSystem {
                 sunColor: new THREE.Color(0xff9d6c),
                 ambientColor: new THREE.Color(0xffc79e),
                 groundColor: new THREE.Color(0x9b867a),
-                lightIntensity: 1.22,
-                ambientIntensity: 0.54,
+                lightIntensity: 1.05,
+                ambientIntensity: 0.46,
                 glow: 0.2
             },
             midday: {
@@ -75,8 +75,8 @@ export class DayNightCycleSystem {
                 sunColor: new THREE.Color(0xfff6e3),
                 ambientColor: new THREE.Color(0xb8d7ff),
                 groundColor: new THREE.Color(0x9a876f),
-                lightIntensity: 1.78,
-                ambientIntensity: 0.62,
+                lightIntensity: 1.38,
+                ambientIntensity: 0.52,
                 glow: 0.0
             },
             twilight: {
@@ -86,8 +86,8 @@ export class DayNightCycleSystem {
                 sunColor: new THREE.Color(0xff7446),
                 ambientColor: new THREE.Color(0xf0b58f),
                 groundColor: new THREE.Color(0x84707d),
-                lightIntensity: 1.15,
-                ambientIntensity: 0.48,
+                lightIntensity: 1.00,
+                ambientIntensity: 0.44,
                 glow: 0.5
             },
             cyberNight: {

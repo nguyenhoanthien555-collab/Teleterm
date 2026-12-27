@@ -354,8 +354,8 @@ export class PathSystem {
                      float dryPathRough = mix(0.88, clamp(asphaltRough * 0.95 + 0.08, 0.46, 0.92), asphaltMask);
                      roughnessFactor = mix(roughnessFactor, dryPathRough, uPbrReady * 0.82);
                  }
-                 roughnessFactor = mix(roughnessFactor, 0.38, dampRim * 0.65);
-                 roughnessFactor = mix(roughnessFactor, 0.12, puddleMask * 0.92);`
+                 roughnessFactor = mix(roughnessFactor, 0.50, dampRim * 0.65);
+                 roughnessFactor = mix(roughnessFactor, 0.30, puddleMask * 0.92);`
             );
 
             shader.fragmentShader = shader.fragmentShader.replace(

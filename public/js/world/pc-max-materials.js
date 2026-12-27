@@ -908,8 +908,8 @@ export class PcMaxMaterialEnhancer {
     _toRealismPhysicalMaterial(material, matchTag) {
         if (!material) return material;
         const isHighGloss = REALISM_HIGH_GLOSS_RE.test(matchTag);
-        const targetClearcoat = isHighGloss ? 0.78 : 0.66;
-        const targetClearcoatRoughness = isHighGloss ? 0.09 : 0.13;
+        const targetClearcoat = isHighGloss ? 0.38 : 0.30;
+        const targetClearcoatRoughness = isHighGloss ? 0.26 : 0.32;
 
         if (material.isMeshPhysicalMaterial) {
             if (!this.realismMutatedPhysical.has(material)) {
@@ -921,7 +921,7 @@ export class PcMaxMaterialEnhancer {
             }
             material.clearcoat = Math.max(material.clearcoat ?? 0, targetClearcoat);
             material.clearcoatRoughness = Math.min(material.clearcoatRoughness || 1, targetClearcoatRoughness);
-            material.envMapIntensity = Math.min(1.35, Math.max(material.envMapIntensity ?? 1, 1.08));
+            material.envMapIntensity = Math.min(0.85, material.envMapIntensity ?? 0.85);
             material.needsUpdate = true;
             return material;
         }
@@ -957,7 +957,7 @@ export class PcMaxMaterialEnhancer {
             alphaTest: material.alphaTest ?? 0,
             side: material.side ?? THREE.FrontSide,
             vertexColors: Boolean(material.vertexColors),
-            envMapIntensity: Math.min(1.35, Math.max((material.envMapIntensity ?? 1) + 0.12, 1.05)),
+            envMapIntensity: Math.min(0.85, material.envMapIntensity ?? 0.85),
             clearcoat: targetClearcoat,
             clearcoatRoughness: targetClearcoatRoughness
         });

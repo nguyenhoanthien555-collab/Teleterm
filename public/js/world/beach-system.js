@@ -103,10 +103,10 @@ export class BeachSystem {
 
         const mat = new THREE.MeshStandardMaterial({
             color: new THREE.Color(0x5a4c3c),
-            roughness: 0.14,
-            metalness: 0.06,
+            roughness: 0.34,
+            metalness: 0.02,
             transparent: true,
-            opacity: 0.62,
+            opacity: 0.42,
             depthWrite: false,
             polygonOffset: true,
             polygonOffsetFactor: -1,

@@ -632,7 +632,7 @@ export class TerrainSystem {
             uPbrReady: { value: 0.0 },
             uPbrStrength: { value: 0.58 },
             uTime: { value: this.time },
-            uTidalSheenRoughness: { value: 0.14 }
+            uTidalSheenRoughness: { value: 0.34 }
         };
         this.shaderUniforms = uniforms;
 

@@ -321,13 +321,13 @@ describe('Item 59b: CinematicPostProcessing setScene, WebGL2 MSAA & AgX preset',
         assert.equal(pp.renderPass.scene, sceneB);
         assert.equal(pp.gtaoPass.scene, sceneB);
 
-        // Realism preset integrity: AgX @ 1.04, bloom 1.14 / 0.14, GTAO + Volumetrics + RealismOptical (AgX-Punchy) ON, SMAA skipped
+        // Realism preset integrity: AgX @ 0.96, bloom 1.38 / 0.08, GTAO + Volumetrics + RealismOptical (AgX-Punchy) ON, SMAA skipped
         pp.setQualityPreset(QUALITY_PRESETS.REALISM);
         assert.equal(pp.isRealismMode(), true);
         assert.equal(renderer.toneMapping, THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping);
-        assert.equal(renderer.toneMappingExposure, 1.04);
-        assert.equal(pp.bloomPass.threshold, 1.14);
-        assert.equal(pp.bloomPass.strength, 0.14);
+        assert.equal(renderer.toneMappingExposure, 0.96);
+        assert.equal(pp.bloomPass.threshold, 1.38);
+        assert.equal(pp.bloomPass.strength, 0.08);
         assert.equal(pp.gtaoPass.enabled, true);
         assert.equal(pp.volumetricPass.enabled, true);
         assert.equal(pp.realismPass.enabled, true);

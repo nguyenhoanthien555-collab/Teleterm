@@ -334,13 +334,13 @@ export class OpenWorld3D {
         this.renderer.setSize(width, height, false);
         this.renderer.setPixelRatio(initialGfx.dpr || (isMobileDevice ? 1.0 : 1.25));
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = initialGfx.shaderMode === 'enhanced' ? 1.28 : 1.22;
+        this.renderer.toneMappingExposure = initialGfx.shaderMode === 'enhanced' ? 0.98 : 0.96;
 
         this.renderer.shadowMap.enabled = initialGfx.shadowQuality !== 'off';
         this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
         // Soft camera-facing anime fill light to illuminate character & face gently without glare
-        this.avatarFrontLight = new THREE.DirectionalLight(0xfff8f0, 0.20);
+        this.avatarFrontLight = new THREE.DirectionalLight(0xfff8f0, 0.10);
         this.avatarFrontLight.position.set(0, 1.5, 3.0);
         this.avatarFrontLight.castShadow = false; // Never casts shadows, purely soft anime fill light
         this.camera.add(this.avatarFrontLight);
@@ -2144,7 +2144,8 @@ export class OpenWorld3D {
     updateSunShaderFx() {
         const sun = this.dayNightCycle?.sunDirection;
         if (!this.sunFlareMesh || !this.camera || !sun) return;
-        this.sunFlareMesh.visible = sun.y > 0.075;
+        const volumetricActive = Boolean(this.postProcessing?.enabled && this.postProcessing?.volumetricPass?.enabled);
+        this.sunFlareMesh.visible = !volumetricActive && sun.y > 0.075;
         if (!this.sunFlareMesh.visible) return;
         this.sunFlareMesh.position.copy(sun).multiplyScalar(270).add(this.camera.position);
         this.sunFlareMesh.quaternion.copy(this.camera.quaternion);
@@ -2155,13 +2156,13 @@ export class OpenWorld3D {
         const dot = this._sunCamDir.dot(this._sunToDir);
 
         const focus = THREE.MathUtils.smoothstep(dot, 0.55, 0.99);
-        this.sunFlareMesh.material.opacity = focus * (0.27 + 0.015 * Math.sin(performance.now() * 0.0016));
+        this.sunFlareMesh.material.opacity = focus * (0.12 + 0.01 * Math.sin(performance.now() * 0.0016));
         this.sunFlareMesh.scale.setScalar(0.53 + focus * 0.10);
     }
 
     initPostProcessing() {
         if (this.postProcessingLoad || this.graphicsSettings.platform === 'mobile') return;
-        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=7')
+        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=8')
             .then(({ CinematicPostProcessing }) => {
                 this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera);
                 if (this.dayNightCycle) this.dayNightCycle.postProcessing = this.postProcessing;
@@ -2339,7 +2340,7 @@ export class OpenWorld3D {
             return;
         }
 
-        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=42')
+        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=43')
             .then(({ PcMaxMaterialEnhancer }) => {
                 this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene, this.renderer);
                 const stillRealism = this.graphicsSettings?.preset === 'realism' || this.graphicsSettings?.shaderMode === 'realism';
@@ -2360,41 +2361,41 @@ export class OpenWorld3D {
             this.sunFlareMesh.visible = isEnhanced;
         }
 
-        // Tone Mapping Exposure & Warmth - Preserve AgX-Punchy exposure (1.04) in Realism Ultra+ mode
+        // Tone Mapping Exposure & Warmth - Calibrated eye-friendly exposure in Realism & Max modes
         if (this.renderer) {
-            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isEnhanced ? 1.08 : 1.00);
+            this.renderer.toneMappingExposure = isRealism ? 0.96 : (isEnhanced ? 0.98 : 0.96);
         }
 
-        // Camera-mounted soft avatar fill light
+        // Camera-mounted soft avatar fill light (kept restrained to avoid flashbulb glare)
         if (this.avatarFrontLight) {
-            this.avatarFrontLight.intensity = isEnhanced ? 0.37 : 0.24;
+            this.avatarFrontLight.intensity = isEnhanced ? 0.10 : 0.08;
         }
 
-        // Water System: Specular glint & caustics shimmer
+        // Water System: Natural silk sky reflections without blinding chrome glare
         const ws = this.worldComposition?.waterSystem || this.worldComposition?.water;
         if (ws) {
             if (ws.waterMat) {
-                ws.waterMat.roughness = isEnhanced ? 0.015 : 0.04;
-                ws.waterMat.metalness = isEnhanced ? 0.42 : 0.18;
+                ws.waterMat.roughness = isEnhanced ? 0.08 : 0.10;
+                ws.waterMat.metalness = isEnhanced ? 0.18 : 0.12;
                 ws.waterMat.bumpScale = isEnhanced ? 0.026 : 0.012;
             }
             if (ws.streamMat) {
-                ws.streamMat.roughness = isEnhanced ? 0.015 : 0.05;
-                ws.streamMat.metalness = isEnhanced ? 0.45 : 0.22;
+                ws.streamMat.roughness = isEnhanced ? 0.09 : 0.11;
+                ws.streamMat.metalness = isEnhanced ? 0.20 : 0.14;
                 ws.streamMat.bumpScale = isEnhanced ? 0.028 : 0.014;
             }
             if (ws.paddyWaterMat) {
-                ws.paddyWaterMat.roughness = isEnhanced ? 0.025 : 0.06;
-                ws.paddyWaterMat.metalness = isEnhanced ? 0.35 : 0.15;
+                ws.paddyWaterMat.roughness = isEnhanced ? 0.12 : 0.14;
+                ws.paddyWaterMat.metalness = isEnhanced ? 0.14 : 0.10;
             }
         }
 
-        // Atmosphere System: Warm anime rim lighting on characters and trees
+        // Atmosphere System: Restrained anime rim lighting on characters and trees
         const as = this.worldComposition?.atmosphereSystem || this.worldComposition?.atmosphere;
         if (as) {
             if (as.rimLight) {
-                as.rimLight.userData.dayIntensity = isEnhanced ? 1.15 : 0.65;
-                as.rimLight.color.setHex(0xfff1e6); // Radiant warm golden anime rim
+                as.rimLight.userData.dayIntensity = isEnhanced ? 0.28 : 0.18;
+                as.rimLight.color.setHex(0xfff1e6); // Soft warm golden anime rim
             }
             if (as.sunLight) {
                 as.sunLight.intensity = isEnhanced ? 0.65 : 0.45;
@@ -2452,7 +2453,7 @@ export class OpenWorld3D {
         // Calibrate tone mapping exposure & atmospheric lighting
         if (this.renderer) {
             const isRealism = Boolean(this.postProcessing?.isRealismMode?.() || this.graphicsSettings?.shaderMode === 'realism');
-            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isLight ? 1.05 : 1.00);
+            this.renderer.toneMappingExposure = isRealism ? 0.96 : (isLight ? 0.98 : 0.95);
         }
 
         const atmos = this.worldComposition?.atmosphereSystem || this.worldComposition?.atmosphere;
