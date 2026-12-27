@@ -212,43 +212,53 @@ export class GhibliSkyDome {
                     * pow(max(0.0, cosSun), 5.0) * (1.0 - smoothstep(0.05, 0.52, elevation)) * daylight * (0.11 + 0.14 * duskGlow);
                 skyColor += uSunGlowColor * (forwardScatter * 0.14 * daylight + crepuscular);
 
-                // 3. Towering Makoto Shinkai Cumulonimbus Cloud Castles (Nyudogumo)
+                // 3. Broad, Rounded Makoto Shinkai Cauliflower Cumulus Cloud Banks
                 if (dir.y > -0.02) {
-                    vec2 towerAz = seamFreeAz(lon, 2.35, uTime * 0.0045);
-                    float towerSeed = fbm(towerAz * 1.15 + vec2(3.7, -1.9));
-                    float peakSeed = fbm(towerAz * 2.55 + vec2(-2.4, 5.1));
-                    // Sculpt 4-6 monumental anvil towers around the horizon with crisp clear azure gaps between!
-                    float towerMask = smoothstep(0.36, 0.68, towerSeed);
-                    float towerTop = mix(0.075, 0.36, towerMask) + peakSeed * 0.115 * towerMask;
-                    float flatBase = 0.028 + fbm(towerAz * 3.1 + 1.2) * 0.018;
+                    vec2 towerAz = seamFreeAz(lon, 1.35, uTime * 0.004);
+                    float towerSeed = fbm(towerAz * 0.72 + vec2(3.7, -1.9));
+                    float peakSeed = fbm(towerAz * 1.45 + vec2(-2.4, 5.1));
+                    // Broad, gentle cumulus bank envelope with crisp open sky between cloud banks
+                    float towerMask = smoothstep(0.38, 0.70, towerSeed);
+                    float domeCrown = mix(towerMask, sqrt(towerMask), 0.5);
+                    float towerTop = mix(0.055, 0.205, domeCrown) + peakSeed * 0.055 * towerMask;
+                    float flatBase = 0.044 + fbm(towerAz * 1.85 + vec2(1.2, -0.6)) * 0.016;
 
-                    // Vertical envelope + multi-octave billow sculpting
-                    float inVert = smoothstep(flatBase - 0.018, flatBase + 0.032, elevation)
-                        * (1.0 - smoothstep(towerTop - 0.075, towerTop + 0.012, elevation));
-                    vec2 puffUv = seamFreeAz(lon, 3.8, uTime * 0.0045) + vec2(elevation * 2.9, -elevation * 4.2);
-                    float billow = fbm(puffUv * 1.85);
-                    float detail = fbm(puffUv * 4.2 + vec2(5.4, 2.1));
-                    float cloudField = inVert * (0.58 + 0.52 * billow + 0.22 * detail);
+                    // Smooth dome falloff + isotropic seam-free cauliflower billow puffs (no spiky peaks!)
+                    float baseEnv = smoothstep(flatBase - 0.022, flatBase + 0.036, elevation);
+                    float topEnv = clamp(1.0 - smoothstep(flatBase + 0.024, towerTop + 0.028, elevation), 0.0, 1.0);
+                    float domeEnv = baseEnv * mix(topEnv, sqrt(topEnv), 0.55);
+                    float bankPresence = smoothstep(0.16, 0.56, towerMask);
 
-                    // Crisp painterly anime edge quantization
-                    float cloudAlpha = smoothstep(0.38, 0.56, cloudField) * (1.0 - smoothstep(0.45, 0.55, elevation));
+                    vec2 puffAz = seamFreeAz(lon, 2.1, uTime * 0.004);
+                    float billowA = fbm(puffAz * 1.25 + vec2(0.0, elevation * 4.8));
+                    float billowB = fbm(puffAz * 1.25 + vec2(elevation * 4.8, 0.0) + vec2(7.3, -4.1));
+                    float billow = 0.52 * billowA + 0.48 * billowB;
+                    float detail = fbm(puffAz * 2.55 + vec2(-elevation * 8.6, elevation * 8.6) + vec2(3.1, 8.7));
+                    float cloudField = domeEnv * bankPresence * (0.28 + 0.78 * billow + 0.24 * detail);
 
-                    // Directional light estimate toward sun & crest height (gives bold 3D anime volume!)
-                    vec2 sunAzOffset = normalize(sunDir.xz + vec2(0.0001)) * 0.16;
-                    float sampleUp = fbm((puffUv + vec2(sunAzOffset.x * 0.35, 0.22)) * 1.85);
-                    float crestLight = clamp((elevation - flatBase) / max(0.08, towerTop - flatBase), 0.0, 1.0);
-                    float litFactor = clamp(0.18 + crestLight * 0.68 + (billow - sampleUp) * 1.45 + max(0.0, cosSun) * 0.28, 0.0, 1.0);
-                    float shadeStep = smoothstep(0.22, 0.62, litFactor);
-                    float brightStep = smoothstep(0.58, 0.88, litFactor);
+                    // Soft painterly cumulus alpha with gentle lower-horizon clearance for coastal silhouettes
+                    float lowHorizonClear = smoothstep(0.032, 0.095, elevation);
+                    float cloudAlpha = smoothstep(0.32, 0.62, cloudField)
+                        * (1.0 - smoothstep(0.27, 0.35, elevation)) * lowHorizonClear;
 
-                    // Palette per time of day (kept <= 0.92 linear in midday so bloom stays selective!)
-                    vec3 dayShadow = vec3(0.40, 0.50, 0.72);
-                    vec3 dayMid = vec3(0.68, 0.75, 0.86);
-                    vec3 dayCrest = vec3(0.88, 0.89, 0.87);
+                    // Directional light estimate toward sun & puff crown for soft 3D cumulus volume
+                    vec2 sunAzOffset = normalize(sunDir.xz + vec2(0.0001)) * 0.14;
+                    float sampleUpA = fbm(puffAz * 1.25 + vec2(sunAzOffset.x, (elevation + 0.032) * 4.8));
+                    float sampleUpB = fbm(puffAz * 1.25 + vec2((elevation + 0.032) * 4.8, sunAzOffset.y) + vec2(7.3, -4.1));
+                    float sampleUp = 0.52 * sampleUpA + 0.48 * sampleUpB;
+                    float crestLight = clamp((elevation - flatBase) / max(0.06, towerTop - flatBase), 0.0, 1.0);
+                    float litFactor = clamp(0.22 + crestLight * 0.62 + (billow - sampleUp) * 1.35 + max(0.0, cosSun) * 0.22, 0.0, 1.0);
+                    float shadeStep = smoothstep(0.20, 0.60, litFactor);
+                    float brightStep = smoothstep(0.56, 0.88, litFactor);
 
-                    vec3 duskShadow = vec3(0.26, 0.14, 0.38);
-                    vec3 duskMid = vec3(0.76, 0.30, 0.44);
-                    vec3 duskCrest = vec3(0.96, 0.68, 0.38);
+                    // Luminous yet soft palettes (avoids blowing out western headland lighthouse contrast)
+                    vec3 dayShadow = vec3(0.46, 0.57, 0.76);
+                    vec3 dayMid = vec3(0.70, 0.78, 0.88);
+                    vec3 dayCrest = vec3(0.86, 0.88, 0.90);
+
+                    vec3 duskShadow = vec3(0.28, 0.18, 0.42);
+                    vec3 duskMid = vec3(0.78, 0.38, 0.50);
+                    vec3 duskCrest = vec3(0.96, 0.72, 0.48);
 
                     vec3 nightShadow = vec3(0.032, 0.045, 0.10);
                     vec3 nightMid = vec3(0.08, 0.11, 0.21);
@@ -265,11 +275,11 @@ export class GhibliSkyDome {
                     vec3 cloudCol = mix(cShadow, cMid, shadeStep);
                     cloudCol = mix(cloudCol, cCrest, brightStep);
 
-                    // Silver lining forward scattering along thin sun-facing cloud rims
-                    float rimMask = cloudAlpha * (1.0 - smoothstep(0.48, 0.78, cloudField));
-                    vec3 rimTint = mix(vec3(0.98, 0.94, 0.86), vec3(1.0, 0.64, 0.32), duskGlow);
+                    // Subtle silver-lining forward scattering along thin sun-facing cumulus rims
+                    float rimMask = cloudAlpha * (1.0 - smoothstep(0.46, 0.78, cloudField));
+                    vec3 rimTint = mix(vec3(0.96, 0.94, 0.88), vec3(1.0, 0.68, 0.42), duskGlow);
                     rimTint = mix(rimTint, vec3(0.55, 0.70, 0.92), uNightFactor);
-                    cloudCol += rimTint * rimMask * (0.14 + 0.34 * pow(max(0.0, cosSun), 6.0));
+                    cloudCol += rimTint * rimMask * (0.08 + 0.22 * pow(max(0.0, cosSun), 6.0));
 
                     // Layer 4: High-Altitude Wind-Swept Cirrus Wisps (elev 0.24..0.88)
                     vec2 cirrusAz = seamFreeAz(lon, 1.55, uTime * 0.0022);
@@ -281,12 +291,12 @@ export class GhibliSkyDome {
                     cirrusTint = mix(cirrusTint, vec3(0.18, 0.25, 0.42), uNightFactor);
                     skyColor = mix(skyColor, cirrusTint, cirrusMask * (0.42 - 0.24 * uNightFactor));
 
-                    // Blend towering cumulonimbus cloud castles smoothly over sky & cirrus
-                    float castleOpacity = cloudAlpha * mix(0.92, 0.48, uNightFactor);
+                    // Blend rounded cumulus cloud banks softly over sky & cirrus
+                    float castleOpacity = cloudAlpha * mix(0.78, 0.42, uNightFactor);
                     skyColor = mix(skyColor, cloudCol, castleOpacity);
 
-                    // Soft atmospheric veil uniting horizon base seamlessly into mountain haze
-                    float horBaseHaze = (1.0 - smoothstep(0.0, 0.065, elevation)) * 0.38;
+                    // Delicate atmospheric horizon veil without washing out distant headland silhouettes
+                    float horBaseHaze = (1.0 - smoothstep(0.0, 0.055, elevation)) * 0.24;
                     vec3 hazeCol = mix(uSkyHorizonColor, vec3(0.96, 0.64, 0.44), duskGlow * 0.6);
                     hazeCol = mix(hazeCol, vec3(0.075, 0.11, 0.22), uNightFactor);
                     skyColor = mix(skyColor, hazeCol, horBaseHaze);

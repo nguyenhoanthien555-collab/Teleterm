@@ -46,8 +46,72 @@ const cache = {
     graniteMoss: null,
     agedCedar: null,
     ceramicTile: null,
-    weatheredConcrete: null
+    weatheredConcrete: null,
+    haloGlow: null
 };
+
+/**
+ * Smooth circular radial-gradient halo glow texture (64x64) with cubic falloff reaching
+ * alpha = 0 by radius 0.94 so PointsMaterial lantern halos are always silky circles
+ * and NEVER render as square quads. Includes headless Node DataTexture fallback.
+ */
+function getHaloGlowTexture() {
+    if (cache.haloGlow) return cache.haloGlow;
+    const size = 64;
+    if (typeof document !== 'undefined') {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const img = ctx.createImageData(size, size);
+        const data = img.data;
+        const half = size * 0.5;
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const dx = (x + 0.5 - half) / half;
+                const dy = (y + 0.5 - half) / half;
+                const r = Math.hypot(dx, dy);
+                const t = Math.max(0, 1 - r / 0.94);
+                const a = t * t * t;
+                const idx = (y * size + x) * 4;
+                data[idx] = 255;
+                data[idx + 1] = 255;
+                data[idx + 2] = 255;
+                data[idx + 3] = Math.round(a * 255);
+            }
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        cache.haloGlow = tex;
+        return tex;
+    }
+
+    const pixels = new Uint8Array(size * size * 4);
+    const half = size * 0.5;
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const dx = (x + 0.5 - half) / half;
+            const dy = (y + 0.5 - half) / half;
+            const r = Math.hypot(dx, dy);
+            const t = Math.max(0, 1 - r / 0.94);
+            const a = t * t * t;
+            const idx = (y * size + x) * 4;
+            pixels[idx] = 255;
+            pixels[idx + 1] = 255;
+            pixels[idx + 2] = 255;
+            pixels[idx + 3] = Math.round(a * 255);
+        }
+    }
+    const tex = new THREE.DataTexture(pixels, size, size);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    cache.haloGlow = tex;
+    return tex;
+}
 
 /**
  * Carved temple granite + organic lichen/moss grain (recommended uvScale: 2.3).
@@ -569,18 +633,14 @@ export function createCraftBuilder(group, texture, options = {}) {
             haloGeo.setAttribute('position', new THREE.Float32BufferAttribute(halos, 3));
             const haloMat = new THREE.PointsMaterial({
                 color: haloColor,
-                size: haloSize,
+                map: getHaloGlowTexture(),
+                size: Math.min(haloSize, 2.0),
+                alphaTest: 0.004,
                 transparent: true,
                 opacity: haloOpacity,
                 depthWrite: false,
                 blending: THREE.AdditiveBlending
             });
-            haloMat.onBeforeCompile = (shader) => {
-                shader.fragmentShader = shader.fragmentShader.replace(
-                    '#include <map_particle_fragment>',
-                    'diffuseColor.a *= pow(max(0., 1. - 2. * length(gl_PointCoord - .5)), 3.);'
-                );
-            };
             haloPoints = new THREE.Points(haloGeo, haloMat);
             if (name) haloPoints.name = `${name}_Halos`;
             haloPoints.matrixAutoUpdate = false;

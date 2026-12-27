@@ -73,7 +73,7 @@ export const ALPINE_CRAGS = [
     [16, -44, 4.2, 4.8, 3.8, 0.28],
     [-14, -44, 4, 4.6, 3.6, -0.35],
     [42, -48, 5.2, 6.2, 4.5, 0.65],
-    [-42, -48, 5, 6, 4.2, -0.55]
+    [-42, -59, 5, 6, 4.2, -0.55]
 ].map(([x, z, sx, sy, sz, rotY]) => ({ x, z, sx, sy, sz, rotY, radius: Math.max(sx, sz) * 0.94 }));
 
 export function pierHalfWidth(z) {

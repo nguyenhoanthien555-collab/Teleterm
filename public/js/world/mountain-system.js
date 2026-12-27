@@ -27,11 +27,16 @@ export class MountainSystem {
         ctx.clearRect(0, 0, width, height);
 
         const traceMassif = (points) => {
+            if (!points.length) return;
             ctx.beginPath();
             ctx.moveTo(points[0].x, points[0].y);
-            for (let i = 1; i < points.length; i++) {
-                ctx.lineTo(points[i].x, points[i].y);
+            for (let i = 1; i < points.length - 1; i++) {
+                const midX = (points[i].x + points[i + 1].x) * 0.5;
+                const midY = (points[i].y + points[i + 1].y) * 0.5;
+                ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
             }
+            const last = points[points.length - 1];
+            ctx.lineTo(last.x, last.y);
             ctx.lineTo(width, height);
             ctx.lineTo(0, height);
             ctx.closePath();
@@ -54,16 +59,21 @@ export class MountainSystem {
             return t * t * (3.0 - 2.0 * t);
         };
 
-        const applyOceanOpening = (points, ridgeDetail) => {
+        const applyOceanOpening = (points, ridgeDetail, smoothFuji = false) => {
             const ridge = [];
             for (let index = 0; index < points.length - 1; index++) {
                 const start = points[index];
                 const end = points[index + 1];
-                const segments = Math.max(1, Math.ceil((end.x - start.x) / 12));
+                const segments = Math.max(1, Math.ceil((end.x - start.x) / 22));
                 for (let step = 0; step < segments; step++) {
                     const t = step / segments;
                     const x = THREE.MathUtils.lerp(start.x, end.x, t);
-                    const detail = (0.64 * Math.sin(x * 0.104) + 0.36 * Math.sin(x * 0.237)) * Math.sin(t * Math.PI) * ridgeDetail;
+                    // Preserve iconic smooth volcanic catenary flanks on Mount Fuji (x ≈ 1024)
+                    const fujiCalm = smoothFuji
+                        ? 1.0 - 0.88 * Math.exp(-Math.pow((x - 1024) / 145, 2))
+                        : 1.0;
+                    const detail = (0.68 * Math.sin(x * 0.042 + 0.6) + 0.32 * Math.sin(x * 0.091 - 0.4))
+                        * Math.sin(t * Math.PI) * ridgeDetail * fujiCalm;
                     const y = THREE.MathUtils.lerp(start.y, end.y, t) + detail;
                     ridge.push({ x, y: height - (height - y) * getSouthernOceanOpeningMask(x) });
                 }
@@ -72,180 +82,247 @@ export class MountainSystem {
             return ridge;
         };
 
-        // --- LAYER 1: Colossal Snow-Capped Alpine Massif (Dãy Núi Tuyết Hùng Vĩ) ---
+        // Helper for soft painterly Bezier snow mantles with atmospheric alpha fade
+        const drawSoftSnowMantle = (topPts, bottomPts, yTop, yBottom, stops) => {
+            ctx.beginPath();
+            ctx.moveTo(topPts[0].x, topPts[0].y);
+            for (let i = 1; i < topPts.length - 1; i++) {
+                const mx = (topPts[i].x + topPts[i + 1].x) * 0.5;
+                const my = (topPts[i].y + topPts[i + 1].y) * 0.5;
+                ctx.quadraticCurveTo(topPts[i].x, topPts[i].y, mx, my);
+            }
+            const lastTop = topPts[topPts.length - 1];
+            ctx.lineTo(lastTop.x, lastTop.y);
+            ctx.lineTo(bottomPts[0].x, bottomPts[0].y);
+            for (let i = 1; i < bottomPts.length - 1; i++) {
+                const mx = (bottomPts[i].x + bottomPts[i + 1].x) * 0.5;
+                const my = (bottomPts[i].y + bottomPts[i + 1].y) * 0.5;
+                ctx.quadraticCurveTo(bottomPts[i].x, bottomPts[i].y, mx, my);
+            }
+            const lastBot = bottomPts[bottomPts.length - 1];
+            ctx.lineTo(lastBot.x, lastBot.y);
+            ctx.closePath();
+
+            const grad = ctx.createLinearGradient(0, yTop, 0, yBottom);
+            for (const [stop, color] of stops) grad.addColorStop(stop, color);
+            ctx.fillStyle = grad;
+            ctx.fill();
+        };
+
+        // --- LAYER 1: Colossal Snow-Capped Alpine Massif & Iconic Mount Fuji Silhouette ---
         // Facing -Z at x: 1024 directly in the player's view
         const rawFarPoints = [
-            { x: 0,    y: 540 },
-            { x: 120,  y: 490 },
-            { x: 260,  y: 420 },
-            { x: 340,  y: 380 },
-            { x: 420,  y: 300 },
-            { x: 480,  y: 240 },  // Western High Horn Peak
-            { x: 560,  y: 330 },
-            { x: 680,  y: 390 },
-            { x: 790,  y: 280 },  // Western Sentinel Peak
-            { x: 880,  y: 340 },
-            { x: 940,  y: 220 },  // West Ridge Shoulder
-            { x: 980,  y: 160 },
-            { x: 1024, y: 95 },   // GRAND CENTRAL SUMMIT (Mount Fuji / Northern Alps Massif)
-            { x: 1068, y: 160 },
-            { x: 1110, y: 220 },  // East Ridge Shoulder
-            { x: 1180, y: 330 },
-            { x: 1260, y: 270 },  // Eastern Sentinel Peak
-            { x: 1380, y: 380 },
-            { x: 1480, y: 310 },
-            { x: 1568, y: 250 },  // Eastern High Horn Peak
-            { x: 1628, y: 300 },
-            { x: 1708, y: 380 },
-            { x: 1780, y: 440 },
-            { x: 1880, y: 490 },
-            { x: 2048, y: 540 }
+            { x: 0,    y: 550 },
+            { x: 140,  y: 500 },
+            { x: 270,  y: 432 },
+            { x: 360,  y: 382 },
+            { x: 430,  y: 312 },
+            { x: 482,  y: 256 },  // Western High Horn Peak (rounded painterly crest)
+            { x: 542,  y: 314 },
+            { x: 640,  y: 388 },
+            { x: 752,  y: 318 },  // Western Sentinel Ridge
+            { x: 856,  y: 356 },  // Mount Fuji West Apron
+            { x: 916,  y: 294 },  // Graceful Concave West Flank
+            { x: 964,  y: 208 },
+            { x: 996,  y: 132 },
+            { x: 1013, y: 104 },  // Mount Fuji West Crater Rim
+            { x: 1024, y: 108 },  // Iconic Subtle Volcanic Crown Dip
+            { x: 1035, y: 104 },  // Mount Fuji East Crater Rim
+            { x: 1052, y: 132 },
+            { x: 1084, y: 208 },  // Graceful Concave East Flank
+            { x: 1132, y: 294 },
+            { x: 1192, y: 356 },  // Mount Fuji East Apron
+            { x: 1292, y: 308 },  // Eastern Sentinel Ridge
+            { x: 1398, y: 382 },
+            { x: 1496, y: 318 },
+            { x: 1564, y: 262 },  // Eastern High Horn Peak
+            { x: 1626, y: 318 },
+            { x: 1716, y: 392 },
+            { x: 1820, y: 458 },
+            { x: 1920, y: 505 },
+            { x: 2048, y: 550 }
         ];
-        const farPoints = applyOceanOpening(rawFarPoints, 8.5);
+        const farPoints = applyOceanOpening(rawFarPoints, 5.2, true);
 
-        const farGrad = ctx.createLinearGradient(0, 95, 0, 800);
-        farGrad.addColorStop(0.0, '#607393');
-        farGrad.addColorStop(0.35, '#7387a3');
-        farGrad.addColorStop(0.70, '#94a9be');
-        farGrad.addColorStop(1.0, '#b8cad9');
+        const farGrad = ctx.createLinearGradient(0, 100, 0, 780);
+        farGrad.addColorStop(0.0, '#667fa3');
+        farGrad.addColorStop(0.42, '#8ba4c2');
+        farGrad.addColorStop(0.80, '#b8cce0');
+        farGrad.addColorStop(1.0, 'rgba(184, 204, 224, 0.92)');
         drawMountainMassif(farPoints, farGrad);
 
-        // Sunlit Snow Caps & Cel-Shaded Glacial Facets
+        // Soft Luminous Snowcaps & Painterly Atmospheric Contour Shading
         ctx.save();
         traceMassif(farPoints);
         ctx.clip();
-        // Grand Central Summit Snowcap (Brilliant Stark White with Soft Sky-Blue Shadow Facets)
-        ctx.beginPath();
-        ctx.moveTo(880, 310);
-        ctx.lineTo(950, 220);
-        ctx.lineTo(980, 160);
-        ctx.lineTo(1024, 95);  // High Crest
-        ctx.lineTo(1068, 160);
-        ctx.lineTo(1100, 220);
-        ctx.lineTo(1160, 310);
-        ctx.lineTo(1120, 280);
-        ctx.lineTo(1080, 330);
-        ctx.lineTo(1050, 290);
-        ctx.lineTo(1024, 340);
-        ctx.lineTo(990, 280);
-        ctx.lineTo(960, 320);
-        ctx.lineTo(920, 275);
-        ctx.closePath();
-        const snowGradC = ctx.createLinearGradient(1024, 95, 1024, 340);
-        snowGradC.addColorStop(0.0, '#eaf2f6');
-        snowGradC.addColorStop(0.60, '#d3e4ee');
-        snowGradC.addColorStop(1.0, 'rgba(215, 235, 255, 0.35)');
-        ctx.fillStyle = snowGradC;
-        ctx.fill();
 
-        // Shaded Left Snow Facet (Cel-shaded glacial couloir)
-        ctx.beginPath();
-        ctx.moveTo(980, 160);
-        ctx.lineTo(1024, 95);
-        ctx.lineTo(1024, 340);
-        ctx.lineTo(990, 280);
-        ctx.lineTo(960, 320);
-        ctx.lineTo(950, 220);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(180, 210, 245, 0.42)';
-        ctx.fill();
+        // Mount Fuji Luminous Draped Snowcap (top generously above summit so clip hugs the Bezier rim cleanly)
+        drawSoftSnowMantle(
+            [
+                { x: 906, y: 266 }, { x: 954, y: 188 }, { x: 990, y: 112 },
+                { x: 1024, y: 88 }, { x: 1058, y: 112 }, { x: 1094, y: 188 }, { x: 1142, y: 266 }
+            ],
+            [
+                { x: 1142, y: 266 }, { x: 1110, y: 248 }, { x: 1084, y: 274 },
+                { x: 1054, y: 246 }, { x: 1024, y: 278 }, { x: 994, y: 248 },
+                { x: 964, y: 272 }, { x: 936, y: 248 }, { x: 906, y: 266 }
+            ],
+            102, 280,
+            [
+                [0.0,  'rgba(244, 248, 253, 0.92)'],
+                [0.45, 'rgba(226, 237, 248, 0.74)'],
+                [0.78, 'rgba(192, 212, 232, 0.28)'],
+                [1.0,  'rgba(184, 204, 224, 0.0)']
+            ]
+        );
 
-        // Western High Horn Snowcap
-        ctx.beginPath();
-        ctx.moveTo(410, 330);
-        ctx.lineTo(480, 240);
-        ctx.lineTo(540, 330);
-        ctx.lineTo(500, 305);
-        ctx.lineTo(480, 325);
-        ctx.lineTo(450, 295);
-        ctx.closePath();
-        ctx.fillStyle = '#d9e5ed';
-        ctx.fill();
+        // Gentle Atmospheric West-Slope Shadow Veil on Fuji (soft cel-watercolor depth)
+        drawSoftSnowMantle(
+            [
+                { x: 916, y: 276 }, { x: 960, y: 192 }, { x: 992, y: 116 }, { x: 1024, y: 90 }
+            ],
+            [
+                { x: 1024, y: 318 }, { x: 1002, y: 296 }, { x: 974, y: 308 }, { x: 916, y: 276 }
+            ],
+            104, 318,
+            [
+                [0.0,  'rgba(130, 158, 196, 0.26)'],
+                [0.62, 'rgba(148, 174, 206, 0.16)'],
+                [1.0,  'rgba(184, 204, 224, 0.0)']
+            ]
+        );
 
-        // Eastern High Horn Snowcap
-        ctx.beginPath();
-        ctx.moveTo(1510, 330);
-        ctx.lineTo(1580, 250);
-        ctx.lineTo(1650, 330);
-        ctx.lineTo(1620, 305);
-        ctx.lineTo(1580, 325);
-        ctx.lineTo(1540, 295);
-        ctx.closePath();
-        ctx.fillStyle = '#d9e5ed';
-        ctx.fill();
+        // Western High Horn Soft Atmospheric Snowcap
+        drawSoftSnowMantle(
+            [
+                { x: 416, y: 336 }, { x: 450, y: 276 }, { x: 482, y: 238 },
+                { x: 516, y: 274 }, { x: 554, y: 336 }
+            ],
+            [
+                { x: 554, y: 336 }, { x: 518, y: 320 }, { x: 484, y: 340 },
+                { x: 450, y: 320 }, { x: 416, y: 336 }
+            ],
+            252, 342,
+            [
+                [0.0,  'rgba(232, 241, 249, 0.72)'],
+                [0.55, 'rgba(205, 221, 237, 0.42)'],
+                [1.0,  'rgba(184, 204, 224, 0.0)']
+            ]
+        );
+
+        // Eastern High Horn Soft Atmospheric Snowcap
+        drawSoftSnowMantle(
+            [
+                { x: 1496, y: 342 }, { x: 1532, y: 282 }, { x: 1564, y: 244 },
+                { x: 1600, y: 280 }, { x: 1638, y: 342 }
+            ],
+            [
+                { x: 1638, y: 342 }, { x: 1600, y: 326 }, { x: 1566, y: 346 },
+                { x: 1532, y: 326 }, { x: 1496, y: 342 }
+            ],
+            258, 348,
+            [
+                [0.0,  'rgba(232, 241, 249, 0.72)'],
+                [0.55, 'rgba(205, 221, 237, 0.42)'],
+                [1.0,  'rgba(184, 204, 224, 0.0)']
+            ]
+        );
+
+        // Delicate Aerial Haze Veil separating Layer 1 from Layer 2
+        const farHaze = ctx.createLinearGradient(0, 390, 0, 740);
+        farHaze.addColorStop(0.0, 'rgba(188, 210, 232, 0.0)');
+        farHaze.addColorStop(1.0, 'rgba(188, 210, 232, 0.32)');
+        ctx.fillStyle = farHaze;
+        ctx.fillRect(0, 390, width, 350);
         ctx.restore();
 
         // --- LAYER 2: Rolling Indigo/Blue Mountain Ridges (Dãy Sườn Núi Lam Chiều) ---
         const rawMidPoints = [
             { x: 0,    y: 630 },
             { x: 160,  y: 560 },
-            { x: 340,  y: 470 },
-            { x: 440,  y: 420 },
-            { x: 490,  y: 390 },
-            { x: 640,  y: 470 },
-            { x: 780,  y: 370 },
-            { x: 920,  y: 430 },
-            { x: 1024, y: 380 },  // Saddle below Grand Summit
-            { x: 1140, y: 350 },
-            { x: 1280, y: 420 },
-            { x: 1440, y: 360 },
-            { x: 1558, y: 420 },
-            { x: 1658, y: 470 },
+            { x: 340,  y: 472 },
+            { x: 440,  y: 424 },
+            { x: 496,  y: 396 },
+            { x: 640,  y: 468 },
+            { x: 780,  y: 378 },
+            { x: 920,  y: 432 },
+            { x: 1024, y: 388 },  // Soft Saddle below Mount Fuji
+            { x: 1140, y: 362 },
+            { x: 1280, y: 422 },
+            { x: 1440, y: 368 },
+            { x: 1558, y: 424 },
+            { x: 1658, y: 472 },
             { x: 1780, y: 530 },
             { x: 1920, y: 580 },
             { x: 2048, y: 630 }
         ];
-        const midPoints = applyOceanOpening(rawMidPoints, 6.0);
-        const midGrad = ctx.createLinearGradient(0, 350, 0, 850);
-        midGrad.addColorStop(0.0, '#536d85');
-        midGrad.addColorStop(0.5, '#6b849b');
-        midGrad.addColorStop(1.0, '#9bafbd');
+        const midPoints = applyOceanOpening(rawMidPoints, 4.5);
+        const midGrad = ctx.createLinearGradient(0, 355, 0, 850);
+        midGrad.addColorStop(0.0, '#587490');
+        midGrad.addColorStop(0.5, '#738ea8');
+        midGrad.addColorStop(1.0, '#a2b8cb');
         drawMountainMassif(midPoints, midGrad);
 
-        // --- LAYER 3: Verdant Forested Foothills (Đồi Thông & Rừng Bách Xanh) ---
+        // --- LAYER 3: Verdant Forested Foothills & Soft Misty Cedar Treeline Ridge ---
         const rawNearPoints = [
             { x: 0,    y: 720 },
             { x: 160,  y: 660 },
-            { x: 340,  y: 580 },
-            { x: 440,  y: 550 },
-            { x: 520,  y: 530 },
-            { x: 710,  y: 570 },
-            { x: 880,  y: 500 },
-            { x: 1024, y: 530 },
-            { x: 1160, y: 490 },
-            { x: 1340, y: 540 },
-            { x: 1520, y: 510 },
-            { x: 1608, y: 550 },
+            { x: 340,  y: 582 },
+            { x: 440,  y: 552 },
+            { x: 520,  y: 534 },
+            { x: 710,  y: 568 },
+            { x: 880,  y: 506 },
+            { x: 1024, y: 534 },
+            { x: 1160, y: 498 },
+            { x: 1340, y: 542 },
+            { x: 1520, y: 514 },
+            { x: 1608, y: 552 },
             { x: 1708, y: 600 },
             { x: 1890, y: 670 },
             { x: 2048, y: 720 }
         ];
-        const nearPoints = applyOceanOpening(rawNearPoints, 4.0);
-        const nearGrad = ctx.createLinearGradient(0, 490, 0, 920);
-        nearGrad.addColorStop(0.0, '#4b6e62');
-        nearGrad.addColorStop(0.5, '#638475');
-        nearGrad.addColorStop(1.0, '#8fa497');
-        drawMountainMassif(nearPoints, nearGrad);
+        const nearPoints = applyOceanOpening(rawNearPoints, 3.2);
 
-        // Crisp Micro Pine Tree Silhouettes along foothill ridgeline (culled in southern ocean opening)
-        ctx.fillStyle = '#102e21';
-        for (let i = 0; i < nearPoints.length - 1; i++) {
-            const p0 = nearPoints[i];
-            const p1 = nearPoints[i + 1];
-            const steps = Math.max(1, Math.round((p1.x - p0.x) / 13));
-            for (let s = 0; s < steps; s++) {
-                const px = p0.x + (p1.x - p0.x) * (s / steps);
-                const py = p0.y + (p1.y - p0.y) * (s / steps);
-                if (getSouthernOceanOpeningMask(px) < 0.05) continue;
-                const treeH = 7 + Math.sin(s * 3.7 + i) * 3.5;
-                ctx.beginPath();
-                ctx.moveTo(px - 3.5, py + 2);
-                ctx.lineTo(px, py - treeH);
-                ctx.lineTo(px + 3.5, py + 2);
-                ctx.closePath();
-                ctx.fill();
+        const sampleNearY = (x) => {
+            for (let i = 0; i < nearPoints.length - 1; i++) {
+                const p0 = nearPoints[i], p1 = nearPoints[i + 1];
+                if (x >= p0.x && x <= p1.x) {
+                    const span = Math.max(1e-4, p1.x - p0.x);
+                    return THREE.MathUtils.lerp(p0.y, p1.y, (x - p0.x) / span);
+                }
             }
-        }
+            return height;
+        };
+
+        const buildCedarRidgePoints = (liftScale, phase) => {
+            const pts = [];
+            for (let x = 0; x <= width; x += 14) {
+                const mask = getSouthernOceanOpeningMask(x);
+                const baseY = sampleNearY(x);
+                const undulation = (5.4 + 2.9 * Math.sin(x * 0.068 + phase)
+                    + 1.9 * Math.cos(x * 0.142 - phase * 1.4)
+                    + 1.0 * Math.sin(x * 0.24 + phase * 0.7)) * liftScale * mask;
+                pts.push({ x, y: baseY - undulation });
+            }
+            return pts;
+        };
+
+        // Distant misty cedar crown veil softly rising behind the main forested foothill
+        const backCedarPts = buildCedarRidgePoints(1.22, 0.4);
+        const backCedarGrad = ctx.createLinearGradient(0, 480, 0, 880);
+        backCedarGrad.addColorStop(0.0, 'rgba(54, 92, 81, 0.56)');
+        backCedarGrad.addColorStop(0.52, 'rgba(84, 120, 108, 0.34)');
+        backCedarGrad.addColorStop(1.0, 'rgba(143, 168, 157, 0.0)');
+        drawMountainMassif(backCedarPts, backCedarGrad);
+
+        // Foreground undulating dark-emerald cedar foothill fading seamlessly into valley mist
+        const frontCedarPts = buildCedarRidgePoints(0.76, 2.1);
+        const nearGrad = ctx.createLinearGradient(0, 485, 0, 920);
+        nearGrad.addColorStop(0.0, '#2a5145');
+        nearGrad.addColorStop(0.24, '#3e6659');
+        nearGrad.addColorStop(0.60, '#5f8276');
+        nearGrad.addColorStop(1.0, '#8fa89d');
+        drawMountainMassif(frontCedarPts, nearGrad);
 
         // --- LAYER 4: Soft Horizon Valley Mist (Lớp Sương Mai Chân Núi) ---
         const mist = ctx.createLinearGradient(0, 720, 0, height);

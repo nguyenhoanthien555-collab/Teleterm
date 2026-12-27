@@ -217,8 +217,8 @@ export class AburayaSystem {
         });
 
         const stone = createCraftBuilder(this.group, graniteMoss(), {
-            roughness: 0.78,
-            metalness: 0.03,
+            roughness: 0.62,
+            metalness: 0.04,
             uvScale: 2.3,
             name: 'AburayaStone',
             cameraSolid: true
@@ -924,85 +924,294 @@ export class AburayaSystem {
     }
 
     /**
-     * 1b. Spirit Bathhouse Lantern Alley flanking East approach (x = -52.5..-42.0),
-     * keeping the 4.6m central walkway (z in [-48.3, -43.7]) 100% open & collision-free!
+     * 1b. Kumorin-grade Staggered Wet Granite Flagstone Promenade & Open Lantern Torii-Frames
+     * along East approach (x = -54.0..-38.5, z = -46.0 ± 3.2m), keeping the central 5.6m+ vista
+     * straight across Cau Do to the Waterfall & 3-tier Bathhouse 100% open and regal!
      */
     buildLanternAlley(timber, stone, roofs) {
-        const baseY = ABURAYA_BRIDGE.eastY; // 6.27m
-        const cz = ABURAYA_BRIDGE.z;        // -46.0
+        const cz = ABURAYA_BRIDGE.z; // -46.0
+        const startX = -54.0;
+        const endX = -38.5;
+        const promWidth = 6.4;
+        const halfW = promWidth * 0.5; // 3.2m
+        const curbZOff = 3.35;
+
         const darkCedar = 0x352019;
-        const warmCedar = 0x5c3626;
-        const crimson = 0xa8231c;
+        const crimson = 0xb5241c;
+        const deepCrimson = 0x861a15;
         const brass = 0xd9aa50;
         const slate = 0x454a4d;
         const jadeTile = 0x31544b;
+        const jointDark = 0x303a2c;
+        const mossRibbonA = 0x4e6334;
+        const mossRibbonB = 0x44582e;
+        const curbMoss = 0x566942;
 
-        // Flanking wooden spirit-market stall facades (strictly outside z in [-49.2, -42.8])
-        for (const s of [-1, 1]) {
-            const stallZ = cz + s * 4.55;
-            for (let i = 0; i < 3; i++) {
-                const sx = -51.4 + i * 3.85;
-                const gY = baseY - 0.25 - i * 0.14;
-                // Deep masonry foundation plinth sinking into hillside so zero corner ever floats
-                stone.box(slate, 3.25, 1.85, 2.05, sx, gY - 0.85, stallZ + s * 0.08);
-                // Timber corner posts & counter facade
-                for (const ox of [-1.45, 1.45]) {
-                    timber.box(darkCedar, 0.16, 3.45, 0.16, sx + ox, gY + 1.45, stallZ - s * 1.05);
-                    timber.box(darkCedar, 0.16, 4.05, 0.16, sx + ox, gY + 1.75, stallZ + s * 0.95);
+        // Exact elevation sampler matching TerrainSystem along the East approach ridge,
+        // with an analytical fallback when instantiated in unit tests with a mock flat terrain.
+        const rawTerrain = this.collisionSystem?.terrain;
+        const hasRealTerrain = !!(
+            rawTerrain &&
+            typeof rawTerrain.getTerrainHeight === 'function' &&
+            Math.abs(rawTerrain.getTerrainHeight(-54.0, cz) - ABURAYA_BRIDGE.eastY) < 0.35
+        );
+        const approachGroundY = (x, z = cz) => {
+            if (hasRealTerrain) {
+                return rawTerrain.getTerrainHeight(x, z);
+            }
+            const dx = Math.max(0, x - startX);
+            const ridge = ABURAYA_BRIDGE.eastY - 0.082 * dx - 0.00315 * dx * dx;
+            const crossDrop = Math.min(0.45, Math.abs(z - cz) * 0.09);
+            return ridge - crossDrop;
+        };
+        const promenadeTopY = (x) => {
+            const yc = approachGroundY(x, cz);
+            const yn = approachGroundY(x, cz - 1.6);
+            const ys = approachGroundY(x, cz + 1.6);
+            const tBridge = Math.max(0, Math.min(1, (x - startX) / 1.4));
+            const rawTop = Math.max(yc, yn, ys) + 0.018;
+            // Meet east bridge threshold (y = 6.27) flush with zero step bump
+            return ABURAYA_BRIDGE.eastY * (1 - tBridge) + rawTop * tBridge;
+        };
+
+        // 3 pairs of carved stone toro lanterns + bridgehead guardian pair (for baked warm stone light pools)
+        const toroXs = [-49.6, -44.2, -39.2];
+        const lightPoolXs = [-53.45, ...toroXs];
+
+        // 1. Kumorin-style Staggered Wet Granite Flagstone Promenade (18 rows, x = -54.0..-38.5)
+        const rows = 18;
+        const rowDx = (endX - startX) / rows;
+        const slabPalette = [0x767c74, 0x82867e, 0x6c7268];
+        const tint = new THREE.Color();
+        const warmGlow = new THREE.Color(0xdca96e);
+
+        for (let i = 0; i < rows; i++) {
+            const x0 = startX + i * rowDx;
+            const x1 = x0 + rowDx;
+            const xm = (x0 + x1) * 0.5;
+            const y0 = promenadeTopY(x0);
+            const y1 = promenadeTopY(x1);
+            const ym = (y0 + y1) * 0.5;
+            const pitchZ = Math.atan2(y1 - y0, rowDx);
+            const segLen = Math.hypot(rowDx, y1 - y0);
+
+            // Dark recessed joint backing sunk deep (0.85m) so zero flank edge ever floats on hillside
+            stone.box(jointDark, segLen + 0.02, 0.85, promWidth + 0.16, xm, ym - 0.024 - 0.425, cz, 0, 0, pitchZ);
+
+            // 7 staggered weathered granite flagstones across the 6.4m width
+            let zStart = -halfW;
+            const cols = 7;
+            for (let j = 0; j < cols; j++) {
+                const zNext = j === cols - 1
+                    ? halfW
+                    : -halfW + ((j + 1) * promWidth) / cols + 0.22 * Math.sin(i * 37 + j * 81);
+                const zLocal = (zStart + zNext) * 0.5;
+                const colW = zNext - zStart;
+                const shoulder = Math.abs(zLocal) > halfW - 0.65;
+
+                let brightness = 0.88 + 0.13 * Math.cos(i * 3 + j * 71) + 0.09 * Math.cos(zLocal * 0.92 + i * 0.74);
+                let warmPool = 0;
+                for (const lx of lightPoolXs) {
+                    const falloff = Math.max(0, 1 - Math.hypot(xm - lx, Math.abs(zLocal) - curbZOff) / 3.9);
+                    brightness += 0.36 * falloff;
+                    warmPool = Math.max(warmPool, falloff);
                 }
-                timber.box(warmCedar, 3.05, 1.05, 0.18, sx, gY + 0.55, stallZ - s * 1.05);
-                timber.box(darkCedar, 3.15, 2.25, 1.85, sx, gY + 1.35, stallZ + s * 0.12);
-                // Warm recessed stall glowing window
-                timber.kumikoWindow(sx, gY + 2.02, stallZ - s * 0.85, 2.25, 1.15, {
-                    frameColor: darkCedar,
-                    glowColor: i === 1 ? 0xffb852 : 0xffa642,
-                    cols: 4,
-                    rows: 2,
-                    ry: s > 0 ? Math.PI : 0,
-                    depth: 0.14,
-                    addHalo: i === 0 || i === 2
-                });
-                // Sloped tiled stall eave jutting toward walkway
-                roofs.box(jadeTile, 3.45, 0.16, 2.65, sx, gY + 3.28, stallZ - s * 0.15, s * 0.26, 0, 0);
-                roofs.box(brass, 3.55, 0.08, 0.14, sx, gY + 2.98, stallZ - s * 1.42);
-                // Hanging crimson & gold chochin lanterns beneath eaves
-                for (const ox of [-1.05, 0.0, 1.05]) {
-                    timber.lantern(sx + ox, gY + 2.86, stallZ - s * 1.32, {
-                        style: 'hanging',
-                        scale: ox === 0 ? 0.64 : 0.52,
-                        glowColor: ox === 0 ? 0xff6238 : 0xffba54,
-                        addHalo: ox === 0
-                    });
+
+                const baseHex = shoulder
+                    ? 0x56643c
+                    : slabPalette[(i * 5 + j * 3) % slabPalette.length];
+                tint.setHex(baseHex).multiplyScalar(brightness);
+                if (warmPool > 0.01) {
+                    tint.lerp(warmGlow, warmPool * 0.24);
                 }
+
+                stone.box(
+                    tint,
+                    segLen - 0.022,
+                    0.24,
+                    Math.max(0.24, colW - 0.022),
+                    xm,
+                    ym - 0.12,
+                    cz + zLocal,
+                    0,
+                    0,
+                    pitchZ
+                );
+                zStart = zNext;
+            }
+
+            // Irregular mossy shoulder curb ribbons hugging both edges of the granite promenade
+            for (const side of [-1, 1]) {
+                const mossW = 0.44 + 0.24 * Math.cos(i * 7.5 + side * 1.4);
+                stone.box(
+                    i % 2 === 0 ? mossRibbonA : mossRibbonB,
+                    segLen - 0.016,
+                    0.055,
+                    mossW,
+                    xm,
+                    ym - 0.012,
+                    cz + side * (halfW - mossW * 0.5),
+                    0,
+                    0,
+                    pitchZ
+                );
+
+                // Low mossy stone retaining curbs flanking z = -46.0 ± 3.35, rooted deep into slope
+                const curbZ = cz + side * curbZOff;
+                stone.box(slate, segLen + 0.02, 1.05, 0.36, xm, ym - 0.34, curbZ, 0, 0, pitchZ);
+                stone.box(
+                    i % 2 === 0 ? curbMoss : 0x677266,
+                    segLen + 0.01,
+                    0.12,
+                    0.42,
+                    xm,
+                    ym + 0.22,
+                    curbZ,
+                    0,
+                    0,
+                    pitchZ
+                );
             }
         }
 
-        // Tall ornate stone guardian lantern beacons framing the east bridgehead (deep plinths rooted into hill!)
-        for (const s of [-1, 1]) {
-            const bx = -53.2;
-            const bz = cz + s * 2.92;
-            stone.box(slate, 1.25, 1.95, 1.25, bx, baseY - 0.58, bz);
-            stone.box(0x6d7269, 0.92, 0.85, 0.92, bx, baseY + 0.78, bz);
-            stone.column(0x767c72, 0.26, 0.34, 1.45, bx, baseY + 1.88, bz, 8);
-            stone.box(slate, 0.86, 0.14, 0.86, bx, baseY + 2.68, bz);
-            timber.box(0xffc966, 0.50, 0.52, 0.50, bx, baseY + 2.98, bz, 0, 0, 0, true);
-            timber.halos.push(bx, baseY + 3.00, bz);
-            stone.column(0x5a6849, 0.12, 0.62, 0.42, bx, baseY + 3.44, bz, 8);
-            stone.column(brass, 0.05, 0.12, 0.18, bx, baseY + 3.72, bz, 8);
+        // 2. ~260 Scattered Fallen Crimson & Amber Autumn Leaves hugging stone edges & mossy curbs
+        //    (merged into AburayaTimber_Solid -> 0 extra draw calls, crisp warm autumn palette!)
+        let leafSeed = 79631;
+        const leafRand = () => {
+            leafSeed = (Math.imul(leafSeed, 1664525) + 1013904223) >>> 0;
+            return leafSeed / 4294967296;
+        };
+        const leafPalette = [0xa82e24, 0xc7522a, 0xd98a36, 0x8a4224, 0x997c36];
+        const leafCount = 260;
+        for (let i = 0; i < leafCount; i++) {
+            const side = i % 2 === 0 ? 1 : -1;
+            const lx = startX + 0.35 + leafRand() * (endX - startX - 0.7);
+            // Bias heavily toward mossy shoulders & curb edges while scattering a few across flagstones
+            const edgeBias = halfW - 3.05 * Math.pow(leafRand(), 3.6);
+            const lz = cz + side * edgeBias;
+            const ly0 = promenadeTopY(lx - 0.2);
+            const ly1 = promenadeTopY(lx + 0.2);
+            const ly = promenadeTopY(lx) + (Math.abs(edgeBias) > halfW - 0.55 ? 0.022 : 0.012);
+            const lPitch = Math.atan2(ly1 - ly0, 0.4);
+            const w = 0.07 + leafRand() * 0.085;
+            const d = 0.11 + leafRand() * 0.11;
+            const leafGeo = new THREE.PlaneGeometry(w, d);
+            leafGeo.rotateX(-Math.PI * 0.5);
+            leafGeo.rotateY(leafRand() * Math.PI * 2);
+            timber.put(leafGeo, leafPalette[i % leafPalette.length], lx, ly, lz, 0, 0, lPitch);
         }
 
-        // Overhead catenary strings of glowing chochin lanterns arching across the alley
-        for (const [ax, topY] of [[-51.6, baseY + 4.45], [-47.8, baseY + 4.25], [-44.2, baseY + 4.05]]) {
-            const p0 = [ax, topY, cz - 3.35];
-            const p1 = [ax, topY, cz + 3.35];
-            timber.catenaryRope(p0, p1, { sag: 0.55, strands: 1, radius: 0.025, color: 0x2a1d17, shideCount: 0, tasselCount: 0 });
-            for (const f of [0.22, 0.36, 0.50, 0.64, 0.78]) {
-                const lz = cz - 3.35 + f * 6.70;
-                const ly = topY - 4 * 0.55 * f * (1 - f) - 0.12;
+        // 3. Pair of Tall Ornate Stone Guardian Lantern Beacons framing the East Bridgehead (x = -53.45)
+        const bhY = promenadeTopY(-53.45);
+        for (const s of [-1, 1]) {
+            const bx = -53.45;
+            const bz = cz + s * curbZOff;
+            stone.box(slate, 1.18, 1.85, 1.18, bx, bhY - 0.62, bz);
+            stone.box(0x6d7269, 0.88, 0.78, 0.88, bx, bhY + 0.68, bz);
+            stone.column(0x767c72, 0.24, 0.32, 1.38, bx, bhY + 1.72, bz, 8);
+            stone.box(slate, 0.84, 0.14, 0.84, bx, bhY + 2.48, bz);
+            timber.box(0xffc966, 0.48, 0.50, 0.48, bx, bhY + 2.78, bz, 0, 0, 0, true);
+            timber.halos.push(bx, bhY + 2.80, bz);
+            stone.column(0x52643d, 0.12, 0.60, 0.40, bx, bhY + 3.22, bz, 8);
+            stone.column(brass, 0.05, 0.12, 0.18, bx, bhY + 3.50, bz, 8);
+        }
+
+        // 4. 3 Pairs of Carved Stone Toro Lanterns flanking the stone promenade along z = -46.0 ± 3.35
+        for (const tx of toroXs) {
+            const ty = promenadeTopY(tx);
+            for (const s of [-1, 1]) {
+                const tz = cz + s * curbZOff;
+                const sc = 0.92;
+                // Grounded plinth sinking into embankment
+                stone.box(slate, 0.92, 1.10, 0.92, tx, ty - 0.36, tz);
+                stone.column(slate, 0.40 * sc, 0.48 * sc, 0.22 * sc, tx, ty + 0.24 * sc, tz, 8);
+                stone.column(0x767c74, 0.18 * sc, 0.24 * sc, 0.82 * sc, tx, ty + 0.72 * sc, tz, 8);
+                stone.column(0x82867e, 0.44 * sc, 0.20 * sc, 0.18 * sc, tx, ty + 1.20 * sc, tz, 8);
+                stone.box(slate, 0.74 * sc, 0.09 * sc, 0.74 * sc, tx, ty + 1.32 * sc, tz);
+                for (const i of [-1, 1]) {
+                    for (const j of [-1, 1]) {
+                        stone.box(slate, 0.075 * sc, 0.50 * sc, 0.075 * sc, tx + i * 0.24 * sc, ty + 1.60 * sc, tz + j * 0.24 * sc);
+                    }
+                }
+                stone.column(slate, 0.58 * sc, 0.64 * sc, 0.10 * sc, tx, ty + 1.88 * sc, tz, 8);
+                stone.column(curbMoss, 0.11 * sc, 0.62 * sc, 0.32 * sc, tx, ty + 2.09 * sc, tz, 8);
+                stone.column(brass, 0.045 * sc, 0.11 * sc, 0.15 * sc, tx, ty + 2.32 * sc, tz, 8);
+                // Warm amber firebox + additive halo routed into AburayaTimber
+                timber.box(0xffc062, 0.44 * sc, 0.45 * sc, 0.44 * sc, tx, ty + 1.60 * sc, tz, 0, 0, 0, true);
+                timber.halos.push(tx, ty + 1.62 * sc, tz);
+            }
+        }
+
+        // 5. 3 Tall Open Overhead Crimson Lacquer Lantern Torii-Frames + Catenary Chochin Arches
+        //    (beam & catenary clearances >= baseY + 4.45m+, keeping central 5.6m+ vista 100% open!)
+        const archXs = [-52.0, -46.8, -41.6];
+        for (const ax of archXs) {
+            const ay = promenadeTopY(ax);
+            const postH = 5.15;
+            const beamY = ay + 5.12;
+            const nukiY = ay + 4.62;
+
+            for (const s of [-1, 1]) {
+                const pz = cz + s * curbZOff;
+                // Heavy dark stone pillar footing grounded into embankment
+                stone.box(slate, 0.66, 1.15, 0.66, ax, ay - 0.35, pz);
+                stone.box(0x636b5e, 0.54, 0.28, 0.54, ax, ay + 0.28, pz);
+                // Tall crimson lacquer torii column + brass collars
+                timber.column(crimson, 0.15, 0.19, postH, ax, ay + 0.28 + postH * 0.5, pz, 10);
+                timber.column(brass, 0.21, 0.21, 0.14, ax, ay + 0.58, pz, 10);
+                timber.column(brass, 0.18, 0.18, 0.12, ax, nukiY, pz, 10);
+                timber.box(darkCedar, 0.44, 0.16, 0.44, ax, beamY - 0.18, pz);
+            }
+
+            // Lower crimson nuki tie-beam + central name plaque block
+            timber.box(deepCrimson, 0.20, 0.24, curbZOff * 2 + 1.35, ax, nukiY, cz);
+            timber.box(darkCedar, 0.26, 0.50, 0.42, ax, nukiY + 0.26, cz);
+            timber.box(brass, 0.28, 0.10, 0.46, ax, nukiY + 0.26, cz);
+
+            // Gently upturned overhead kasagi lacquer lintel (Kumorin u^4 flare) + oxidized jade tile cap
+            const kasagiSpan = curbZOff * 2 + 2.15;
+            const kasagiGeo = new THREE.BoxGeometry(0.38, 0.28, kasagiSpan, 1, 1, 14);
+            const kp = kasagiGeo.attributes.position;
+            for (let k = 0; k < kp.count; k++) {
+                const u = kp.getZ(k) / (kasagiSpan * 0.5);
+                kp.setY(k, kp.getY(k) + 0.34 * u * u * u * u);
+            }
+            kasagiGeo.computeVertexNormals();
+            timber.put(kasagiGeo, crimson, ax, beamY, cz);
+
+            const capGeo = new THREE.BoxGeometry(0.52, 0.14, kasagiSpan + 0.22, 1, 1, 14);
+            const cp = capGeo.attributes.position;
+            for (let k = 0; k < cp.count; k++) {
+                const u = cp.getZ(k) / ((kasagiSpan + 0.22) * 0.5);
+                cp.setY(k, cp.getY(k) + 0.36 * u * u * u * u);
+            }
+            capGeo.computeVertexNormals();
+            roofs.put(capGeo, jadeTile, ax, beamY + 0.19, cz);
+
+            // Brass end-caps on upturned kasagi tips
+            for (const s of [-1, 1]) {
+                timber.box(brass, 0.42, 0.30, 0.12, ax, beamY + 0.34, cz + s * (kasagiSpan * 0.5));
+            }
+
+            // Overhead catenary string of glowing chochin lanterns suspended beneath the torii-frame
+            const ropeY = nukiY + 0.14;
+            const p0 = [ax, ropeY, cz - curbZOff + 0.16];
+            const p1 = [ax, ropeY, cz + curbZOff - 0.16];
+            timber.catenaryRope(p0, p1, {
+                sag: 0.30,
+                strands: 1,
+                radius: 0.022,
+                color: darkCedar,
+                shideCount: 0,
+                tasselCount: 0
+            });
+            for (const f of [0.18, 0.34, 0.50, 0.66, 0.82]) {
+                const lz = (cz - curbZOff + 0.16) + f * (curbZOff * 2 - 0.32);
+                const ly = ropeY - 4 * 0.30 * f * (1 - f) - 0.06;
                 timber.lantern(ax, ly, lz, {
                     style: 'hanging',
-                    scale: f === 0.50 ? 0.66 : 0.50,
-                    glowColor: Math.abs(f - 0.5) < 0.05 ? 0xffaa44 : 0xff5432,
+                    scale: f === 0.50 ? 0.62 : 0.48,
+                    glowColor: Math.abs(f - 0.5) < 0.05 ? 0xffb24c : 0xff5a36,
                     addHalo: f === 0.50
                 });
             }
@@ -1018,10 +1227,6 @@ export class AburayaSystem {
                 addHalo: i % 2 === 0
             });
         }
-
-        // Entrance alley carved crimson wooden archway beam
-        timber.box(crimson, 0.34, 0.36, 7.6, -52.9, baseY + 4.55, cz);
-        timber.box(brass, 0.42, 0.12, 7.9, -52.9, baseY + 4.74, cz);
     }
 
     /**

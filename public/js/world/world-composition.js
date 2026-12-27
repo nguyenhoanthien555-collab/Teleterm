@@ -365,6 +365,7 @@ export class WorldComposition {
             ]) {
                 addLayer(this.itomori.group.getObjectByName(name), 125, -130, 88, 96);
             }
+            addLayer(this.itomori.group.getObjectByName('GoshinbokuCanopy_Needles'), 125, -130, 96, 106);
         }
         if (this.umihara?.group) {
             addLayer(this.umihara.group.getObjectByName('KamakuraFumikiri'), 34, 56, 50, 56);

@@ -196,7 +196,8 @@ function createMirrorWaterMaterial({ everAfter = false } = {}) {
         depthWrite: false,
         uniforms: {
             uTime: { value: 0 },
-            uEverAfter: { value: everAfter ? 1.0 : 0.0 }
+            uEverAfter: { value: everAfter ? 1.0 : 0.0 },
+            uDoorPos: { value: new THREE.Vector2(SUZUME_GATE_POS.x, SUZUME_GATE_POS.z) }
         },
         vertexShader: /* glsl */ `
             varying vec3 vWorldPos;
@@ -211,6 +212,7 @@ function createMirrorWaterMaterial({ everAfter = false } = {}) {
         fragmentShader: /* glsl */ `
             uniform float uTime;
             uniform float uEverAfter;
+            uniform vec2 uDoorPos;
             varying vec3 vWorldPos;
             varying vec2 vUv;
 
@@ -232,10 +234,9 @@ function createMirrorWaterMaterial({ everAfter = false } = {}) {
 
             void main() {
                 vec3 V = normalize(cameraPosition - vWorldPos);
-                float fresnel = pow(1.0 - max(V.y, 0.0), 3.0);
+                float ndotv = max(V.y, 0.0);
+                float fresnel = pow(1.0 - ndotv, 3.0);
                 float rDist = length(vUv - 0.5) * 2.0;
-                float ripple = sin(rDist * 24.0 - uTime * 1.45) * 0.5 + 0.5;
-                float micro = noise(vWorldPos.xz * 2.4 + vec2(uTime * 0.25, -uTime * 0.18));
 
                 vec3 col;
                 float alpha;
@@ -246,11 +247,45 @@ function createMirrorWaterMaterial({ everAfter = false } = {}) {
                     col = mix(deep, refl, 0.35 + fresnel * 0.55) + vec3(1.0, 0.85, 0.95) * starSpark * 0.28;
                     alpha = 0.82 * (1.0 - smoothstep(0.86, 1.0, rDist));
                 } else {
-                    vec3 shallow = vec3(0.16, 0.25, 0.31);
-                    vec3 skyMirror = mix(vec3(0.52, 0.64, 0.78), vec3(0.88, 0.58, 0.72), 0.38 * (1.0 - rDist));
-                    col = mix(shallow, skyMirror, 0.32 + fresnel * 0.58);
-                    col += vec3(0.24, 0.20, 0.28) * ripple * (1.0 - rDist) * 0.22 + (micro - 0.5) * 0.05;
-                    alpha = (0.72 + fresnel * 0.2) * (1.0 - smoothstep(0.90, 1.0, rDist));
+                    // Kumorin-inspired deep dark jade-indigo mirror pool (NO bullseye rings!)
+                    vec2 p = vWorldPos.xz;
+                    float wave = noise(p * vec2(1.85, 2.95) + vec2(uTime * 0.28, uTime * 0.19))
+                        + noise(p * vec2(4.4, 2.35) - vec2(uTime * 0.22, -uTime * 0.16)) - 1.0;
+                    float fineWave = noise(p * vec2(7.6, 6.2) + vec2(-uTime * 0.14, uTime * 0.24)) - 0.5;
+
+                    // Deep shadowed Kumorin dark jade-slate pool floor transitioning to mossy outer rim
+                    vec3 floorDeep = vec3(0.016, 0.050, 0.056);
+                    vec3 mossyRim = vec3(0.032, 0.082, 0.068);
+                    vec3 waterBody = mix(floorDeep, mossyRim, smoothstep(0.68, 0.96, rDist));
+
+                    // Rippled dark emerald-indigo forest reflection, blending to twilight sky only at grazing Fresnel
+                    vec2 reflUv = V.xz * 26.0 + vec2(wave * 1.75, fineWave * 1.15);
+                    float canopyNoise = noise(reflUv * 0.32) * 0.65 + noise(reflUv * 1.45) * 0.35;
+                    float grazing = pow(1.0 - ndotv, 3.8);
+                    float skyPatch = smoothstep(0.28, 0.78, canopyNoise + 0.16 * wave);
+                    vec3 forestDark = vec3(0.022, 0.052, 0.056);
+                    vec3 forestJadeRefl = vec3(0.11, 0.22, 0.27);
+                    vec3 twilightGrazing = mix(vec3(0.20, 0.30, 0.38), vec3(0.44, 0.30, 0.46), smoothstep(0.35, 0.85, canopyNoise));
+                    vec3 envRefl = mix(forestDark, forestJadeRefl, skyPatch * 0.78);
+                    envRefl = mix(envRefl, twilightGrazing, grazing * (0.45 + 0.45 * skyPatch));
+
+                    // Controlled Fresnel balance so steep daylight angles stay unmistakably deep dark jade-indigo
+                    float reflWeight = clamp(0.14 + fresnel * 0.56, 0.14, 0.74);
+                    col = mix(waterBody, envRefl, reflWeight);
+                    col += vec3(0.016, 0.028, 0.030) * wave + vec3(0.042, 0.064, 0.070) * smoothstep(0.56, 0.90, wave + fineWave * 0.4);
+
+                    // Soft delicate violet-rose Ever-After doorway shimmer dancing on the front pool surface
+                    vec2 doorRel = p - uDoorPos;
+                    float beamWidth = 0.72 + max(0.0, doorRel.y) * 0.26;
+                    float portalMask = exp(-pow(doorRel.x / beamWidth, 2.0))
+                        * smoothstep(-0.18, 0.32, doorRel.y)
+                        * (1.0 - smoothstep(0.65, 5.1, doorRel.y));
+                    float portalRipple = 0.64 + 0.56 * smoothstep(-0.35, 0.65, wave + fineWave * 0.5);
+                    vec3 portalTint = mix(vec3(0.64, 0.28, 0.54), vec3(0.92, 0.48, 0.68), smoothstep(0.0, 2.4, doorRel.y));
+                    col += portalTint * portalMask * portalRipple * (0.26 + 0.20 * reflWeight);
+
+                    col = max(col, vec3(0.005));
+                    alpha = (0.91 + fresnel * 0.07) * (1.0 - smoothstep(0.93, 1.0, rDist));
                 }
 
                 gl_FragColor = vec4(col, alpha);
@@ -383,87 +418,344 @@ export function buildSuzumeValleyGate(scene, collisionSystem) {
     group.name = 'SuzumeValleyGate';
 
     const builder = createCraftBuilder(group, graniteMoss(), {
-        roughness: 0.78,
+        roughness: 0.68,
         metalness: 0.05,
         uvScale: 2.3,
         name: 'SuzumeGateRuins',
         cameraSolid: true
     });
 
-    const stoneDark = 0x5c635c;
-    const stoneMoss = 0x6f7a68;
-    const brickOld = 0x7c5548;
-    const plaster = 0x9b978d;
+    const basinBed = 0x2b3632;
+    const stepDeep = 0x3b4843;
+    const stepUpper = 0x4c5952;
+    const stoneDark = 0x4d5650;
+    const stoneMoss = 0x62705a;
+    const stoneLight = 0x7a8076;
+    const brickOld = 0x734c40;
+    const brickDark = 0x563830;
+    const plaster = 0x959084;
+    const plasterMoss = 0x7e8374;
+    const bathTileA = 0x3f5b55;
+    const bathTileB = 0x526f67;
+    const kawaraDark = 0x2d3a37;
+    const kawaraMid = 0x384843;
+    const rafterWood = 0x3d2c23;
 
-    // 1. Flooded stone courtyard basin floor + submerged skirt rooting into hillside
-    builder.column(stoneDark, 6.55, 6.95, 0.95, gx, gy - 0.48, gz, 24);
-    // Mossy perimeter stone curb segments (leaving south entrance + walkaround openings clear)
-    const curbAngles = [
-        -2.75, -2.35, -1.95, -1.55, -1.15, -0.75, -0.35,
-        0.18, 0.62, 2.52, 2.94
-    ];
-    for (const a of curbAngles) {
-        const cx = gx + Math.cos(a) * 6.32;
-        const cz = gz + Math.sin(a) * 6.32;
-        builder.box(stoneMoss, 2.1, 0.34, 0.52, cx, gy + 0.14, cz, 0, -a + Math.PI * 0.5, 0);
+    let rSeed = 55183;
+    const rand = () => {
+        rSeed = (Math.imul(rSeed, 1664525) + 1013904223) >>> 0;
+        return rSeed / 4294967296;
+    };
+
+    // 1. Recessed Sunken Mossy Granite Onsen Basin + 2 Submerged Perimeter Stone Steps
+    // Deep recessed basin bed rooted solidly into the hillside (top at gy - 0.34, mirror water sits at gy + 0.04)
+    builder.column(basinBed, 6.65, 7.15, 1.05, gx, gy - 0.865, gz, 28);
+
+    // 2 submerged perimeter onsen steps descending into the dark mirror pool + broken ceramic tile waterline trim
+    const rimSegs = 24;
+    for (let i = 0; i < rimSegs; i++) {
+        const a = (i / rimSegs) * Math.PI * 2 - Math.PI;
+        const yaw = -a + Math.PI * 0.5;
+        const cA = Math.cos(a);
+        const sA = Math.sin(a);
+        const isSouthOpening = Math.abs(a - Math.PI * 0.5) < 0.34;
+
+        // Lower submerged stone bench step (top at gy - 0.14)
+        const rLow = 5.12;
+        builder.box(stepDeep, 1.48, 0.24, 0.74, gx + cA * rLow, gy - 0.26, gz + sA * rLow, 0, yaw, 0);
+
+        // Upper submerged perimeter stone step (top at gy - 0.02)
+        const rUp = 5.76;
+        builder.box(i % 2 ? stepUpper : 0x536058, 1.62, 0.34, 0.68, gx + cA * rUp, gy - 0.19, gz + sA * rUp, 0, yaw, 0);
+
+        // Irregular weathered granite coping curb stones & broken mossy bathhouse ceramic tile trim
+        if (!isSouthOpening) {
+            const curbH = 0.24 + (i % 3) * 0.065 + rand() * 0.04;
+            const curbTilt = (rand() - 0.5) * 0.05;
+            const rCurb = 6.32;
+            const curbCol = i % 3 === 0 ? stoneMoss : (i % 3 === 1 ? stoneLight : stoneDark);
+            builder.box(curbCol, 1.68, curbH + 0.42, 0.58, gx + cA * rCurb, gy + curbH * 0.5 - 0.16, gz + sA * rCurb, curbTilt, yaw, (rand() - 0.5) * 0.03);
+
+            // Broken mossy bathhouse ceramic tile band hugging inner basin rim
+            if (i % 5 !== 2) {
+                const tileW = 1.05 + rand() * 0.45;
+                builder.box(i % 2 ? bathTileA : bathTileB, tileW, 0.16, 0.12, gx + cA * 6.02, gy + 0.06, gz + sA * 6.02, 0, yaw, 0);
+            }
+        }
     }
 
-    // 2. Grounded broken ancient bathhouse brick/stone columns framing the outer ruin perimeter
-    const archSpecs = [
-        { ang: -Math.PI * 0.76, h: 3.3 },
-        { ang: -Math.PI * 0.50, h: 3.7 },
-        { ang: -Math.PI * 0.24, h: 3.1 },
-        { ang: Math.PI * 0.06, h: 2.4 },
-        { ang: Math.PI * 0.94, h: 2.5 }
-    ];
-    for (let i = 0; i < archSpecs.length; i++) {
-        const { ang, h } = archSpecs[i];
-        const r = 5.85;
-        const px = gx + Math.cos(ang) * r;
-        const pz = gz + Math.sin(ang) * r;
+    // 2. Curved Partially Collapsed Mossy Stone Japanese Bathhouse Ruin Walls (NW/N/NE Arc)
+    //    3 arched masonry bays with carved semicircular window cutouts + stepped ruined flanks
+    const rWall = 5.98;
+    const placeArcBlock = (ang, rad, w, h, d, yCenter, col, lrx = 0, lrz = 0) => {
         const yaw = -ang + Math.PI * 0.5;
-        // Column shaft rooted solidly into the basin floor
-        builder.box(brickOld, 0.72, h + 0.16, 0.66, px, gy + h * 0.5 - 0.08, pz, 0, yaw, 0);
-        builder.box(stoneMoss, 0.88, 0.28, 0.82, px, gy + 0.10, pz, 0, yaw, 0);
-        builder.box(plaster, 0.78, 0.18, 0.74, px, gy + h + 0.08, pz, 0, yaw, 0);
+        builder.box(col, w, h, d, gx + Math.cos(ang) * rad, yCenter, gz + Math.sin(ang) * rad, lrx, yaw, lrz);
+    };
 
-        if (collisionSystem?.obstacles) {
+    const ruinBays = [
+        { ang: -Math.PI * 0.74, wallH: 3.45, winH: 1.35, hasRoof: true, roofTilt: -0.045 },
+        { ang: -Math.PI * 0.50, wallH: 3.85, winH: 1.55, hasRoof: false, roofTilt: 0.0 },
+        { ang: -Math.PI * 0.26, wallH: 3.30, winH: 1.32, hasRoof: true, roofTilt: 0.05 }
+    ];
+
+    for (const [bayIdx, bay] of ruinBays.entries()) {
+        const { ang, wallH, winH } = bay;
+        const yaw = -ang + Math.PI * 0.5;
+        const cA = Math.cos(ang);
+        const sA = Math.sin(ang);
+        const tX = -sA; // tangent X
+        const tZ = cA;  // tangent Z
+        const bx = gx + cA * rWall;
+        const bz = gz + sA * rWall;
+
+        const putBay = (lx, ly, lz, w, h, d, col, lrx = 0, lrz = 0) => {
+            const wx = bx + tX * lx + cA * lz;
+            const wz = bz + tZ * lx + sA * lz;
+            builder.box(col, w, h, d, wx, gy + ly, wz, lrx, yaw, lrz);
+        };
+
+        // Grounded mossy stone plinth + lower wainscot masonry wall + tiled bathhouse dado
+        putBay(0, 0.12, 0, 3.65, 0.72, 0.86, stoneDark);
+        putBay(0, 0.78, 0, 3.48, 0.76, 0.62, plasterMoss);
+        putBay(0, 0.64, -0.32, 3.25, 0.34, 0.08, bayIdx % 2 ? bathTileA : bathTileB);
+        // Carved granite window sill ledge
+        putBay(0, 1.18, 0, 1.84, 0.14, 0.72, stoneLight);
+
+        // Flanking left & right brick/plaster wall piers framing the arched window cutout
+        for (const side of [-1, 1]) {
+            const pierH = wallH - 0.35 + (side === 1 ? -0.18 : 0.12) * (bayIdx === 1 ? 0.5 : 1.0);
+            const pxLocal = side * 1.32;
+            // Core plaster pier with weathered brick reveals & mossy plinth collar
+            putBay(pxLocal, pierH * 0.5 + 0.12, 0, 0.96, pierH, 0.64, plaster);
+            putBay(pxLocal, pierH * 0.44 + 0.10, -0.02, 0.78, pierH * 0.78, 0.68, side > 0 ? brickOld : brickDark);
+            putBay(pxLocal, 0.24, 0, 1.08, 0.44, 0.78, stoneMoss);
+            // Jagged broken masonry top courses (organic ruin silhouette)
+            putBay(pxLocal - side * 0.16, pierH + 0.22, 0, 0.52, 0.24, 0.58, brickOld, 0, side * 0.05);
+            putBay(pxLocal + side * 0.18, pierH + 0.14, 0.03, 0.42, 0.18, 0.54, plasterMoss);
+
+            // Register compact solid collider strictly on the outer wall piers
+            if (collisionSystem?.obstacles) {
+                const wx = bx + tX * pxLocal;
+                const wz = bz + tZ * pxLocal;
+                collisionSystem.obstacles.push({
+                    minX: wx - 0.46, maxX: wx + 0.46,
+                    minZ: wz - 0.46, maxZ: wz + 0.46
+                });
+            }
+        }
+
+        // Carved semicircular arched window opening (7 tapered brick/stone voussoirs framing Kumorin cedars behind!)
+        const archR = 0.84;
+        const archCenterY = 1.18 + winH * 0.62;
+        const voussoirs = 7;
+        for (let v = 0; v < voussoirs; v++) {
+            const va = ((v + 0.5) / voussoirs) * Math.PI;
+            const vx = Math.cos(va) * archR;
+            const vy = archCenterY + Math.sin(va) * archR;
+            // With yaw = -ang + PI/2, local +X maps to -tX, so +Z rotation (PI/2 - va) aligns tangent cleanly around the arch
+            const vRot = Math.PI * 0.5 - va;
+            putBay(vx, vy, 0, 0.36, 0.26, 0.66, v % 2 === 0 ? brickOld : stoneLight, 0, vRot);
+        }
+        // Spandrel masonry & weathered lintel above the arched window (broken center on N bay for ruined sky reveal!)
+        const spandrelY = archCenterY + archR + 0.24;
+        if (bayIdx !== 1) {
+            putBay(0, spandrelY, 0, 3.55, 0.42, 0.64, plasterMoss);
+            putBay(0, spandrelY + 0.26, 0, 3.68, 0.18, 0.76, stoneDark);
+        } else {
+            // North focal bay: weathered cracked arch crown opening gracefully to the tall forest sky
+            putBay(-0.98, spandrelY + 0.06, 0, 1.38, 0.48, 0.64, plaster);
+            putBay(0.95, spandrelY - 0.04, 0, 1.32, 0.38, 0.64, plasterMoss);
+            putBay(-0.22, spandrelY - 0.14, 0, 0.52, 0.22, 0.62, brickOld, 0, 0.08);
+        }
+    }
+
+    // Stepped collapsed low masonry wing walls tapering gracefully down on the far W & E flanks (1.8m..2.35m)
+    const flankSpecs = [
+        { ang: -Math.PI * 0.90, h: 2.25 },
+        { ang: Math.PI * 0.98, h: 1.75 },
+        { ang: -Math.PI * 0.10, h: 2.15 },
+        { ang: Math.PI * 0.04, h: 1.68 }
+    ];
+    for (const [fIdx, fl] of flankSpecs.entries()) {
+        placeArcBlock(fl.ang, rWall, 1.48, fl.h + 0.35, 0.62, gy + fl.h * 0.5 - 0.14, fIdx % 2 ? plasterMoss : brickOld);
+        placeArcBlock(fl.ang, rWall, 1.62, 0.36, 0.76, gy + 0.12, stoneMoss);
+        placeArcBlock(fl.ang, rWall, 0.92, 0.24, 0.56, gy + fl.h + 0.12, stoneLight, 0, (fIdx % 2 ? 0.07 : -0.06));
+        if (collisionSystem?.obstacles && fIdx % 2 === 0) {
+            const px = gx + Math.cos(fl.ang) * rWall;
+            const pz = gz + Math.sin(fl.ang) * rWall;
             collisionSystem.obstacles.push({
-                minX: px - 0.42, maxX: px + 0.42,
-                minZ: pz - 0.42, maxZ: pz + 0.42
+                minX: px - 0.45, maxX: px + 0.45,
+                minZ: pz - 0.45, maxZ: pz + 0.45
             });
         }
     }
 
-    // Grounded fallen mossy stone lintel, broken bathhouse tiled eaves & hanging emerald ivy curtains
-    builder.box(stoneMoss, 2.15, 0.36, 0.54, gx - 2.35, gy + 0.12, gz - 4.75, 0.04, 0.42, 0.03);
-    builder.box(brickOld, 0.82, 0.26, 0.58, gx - 3.65, gy + 0.08, gz - 4.15, 0, -0.35, 0);
-    builder.box(stoneMoss, 1.35, 0.30, 0.48, gx + 2.45, gy + 0.10, gz - 4.65, -0.03, -0.52, 0.02);
-    builder.box(plaster, 0.68, 0.22, 0.52, gx + 3.45, gy + 0.07, gz - 3.95, 0, 0.28, 0);
+    // 3. Authentic Curved Weathered Kawara Tiled Ruin Roof Corners (Kumorin u^4 upturned eave flare!)
+    //    perched gracefully across the NW and NE ruin bays + exposed dark timber rafters
+    for (const bay of ruinBays) {
+        if (!bay.hasRoof) continue;
+        const { ang, wallH, roofTilt } = bay;
+        const yaw = -ang + Math.PI * 0.5;
+        const cA = Math.cos(ang);
+        const sA = Math.sin(ang);
+        const bx = gx + cA * (rWall + 0.15);
+        const bz = gz + sA * (rWall + 0.15);
+        const baseRoofY = gy + wallH + 0.26;
+        const roofW = 4.95;
+        const halfRW = roofW * 0.5;
 
-    // Overhead ruined connecting beams & tilted mossy kawara tiled eave fragments framing backdrop columns
-    builder.box(stoneDark, 4.6, 0.36, 0.52, gx - 2.2, gy + 3.45, gz - 5.15, 0, 0.42, -0.06);
-    builder.box(0x36443d, 4.8, 0.18, 1.85, gx - 2.3, gy + 3.68, gz - 5.35, 0.28, 0.42, -0.08);
-    builder.box(stoneDark, 4.2, 0.34, 0.50, gx + 2.3, gy + 3.25, gz - 5.10, 0, -0.44, 0.05);
-    builder.box(0x324038, 4.4, 0.18, 1.72, gx + 2.4, gy + 3.48, gz - 5.25, 0.26, -0.44, 0.07);
-    // Draped mossy vines/ivy curtains hanging from broken eaves toward mirror pool
-    const vineGreen = 0x3b5c3b;
-    for (let v = 0; v < 12; v++) {
-        const ang = -Math.PI * 0.80 + (v / 11) * Math.PI * 0.60;
-        const vx = gx + Math.cos(ang) * 5.45;
-        const vz = gz + Math.sin(ang) * 5.45;
-        const vLen = 1.15 + (v % 4) * 0.45;
-        builder.box(v % 2 ? vineGreen : 0x2d4b31, 0.14, vLen, 0.10, vx, gy + 3.15 - vLen * 0.5, vz, 0, -ang, 0.06);
+        // Exposed dark cedar under-rafters sloping gracefully down toward the courtyard pool (-0.34 rad pitch)
+        for (let r = -3; r <= 3; r++) {
+            const rxOff = r * 0.66;
+            const wx = bx + (-sA) * rxOff;
+            const wz = bz + cA * rxOff;
+            builder.box(rafterWood, 0.10, 0.12, 2.35, wx, baseRoofY + 0.14, wz, -0.34, yaw, roofTilt);
+        }
+
+        // 5 overlapping curved kawara slate-jade roof courses with Kumorin u^4 upturned corner flare!
+        const courses = 5;
+        for (let k = 0; k < courses; k++) {
+            const t = k / (courses - 1);
+            const cw = roofW * (1 - 0.14 * t);
+            const cd = 0.52;
+            const courseGeo = new THREE.BoxGeometry(cw, 0.13, cd, 12, 1, 1);
+            const pos = courseGeo.attributes.position;
+            for (let vi = 0; vi < pos.count; vi++) {
+                const u = pos.getX(vi) / halfRW;
+                const u2 = u * u;
+                pos.setY(vi, pos.getY(vi) + 0.48 * u2 * u2);
+            }
+            courseGeo.computeVertexNormals();
+            const depthOff = -0.88 + t * 1.48;
+            const yOff = 0.05 + 0.58 * t * t;
+            const wx = bx + cA * depthOff;
+            const wz = bz + sA * depthOff;
+            builder.put(courseGeo, k % 2 ? kawaraDark : kawaraMid, wx, baseRoofY + yOff, wz, -0.34, yaw, roofTilt);
+        }
+
+        // Broken kawara ridge beam + mossy stone corner finial
+        const ridgeGeo = new THREE.BoxGeometry(roofW * 0.80, 0.18, 0.24, 10, 1, 1);
+        const rp = ridgeGeo.attributes.position;
+        for (let vi = 0; vi < rp.count; vi++) {
+            const u = rp.getX(vi) / halfRW;
+            rp.setY(vi, rp.getY(vi) + 0.34 * Math.pow(u, 4));
+        }
+        ridgeGeo.computeVertexNormals();
+        builder.put(ridgeGeo, 0x25302e, bx + cA * 0.62, baseRoofY + 0.72, bz + sA * 0.62, 0, yaw, roofTilt);
     }
 
-    // Scattered mossy stone stepping slabs leading from +Z approach toward the door
-    for (let s = 0; s < 4; s++) {
-        const sz = gz + 5.6 - s * 1.12;
-        const sx = gx + (s % 2 ? 0.18 : -0.18);
-        builder.box(stoneMoss, 0.95, 0.12, 0.62, sx, gy + 0.01, sz, 0, s * 0.14, 0);
+    // 4. Fallen Mossy Kawara Roof Tiles, Collapsed Lintels & Half-Submerged Broken Stone Toro Lantern
+    const rubblePieces = [
+        [-2.45, 0.05, -4.65, 2.05, 0.32, 0.50, 0.04, 0.44, 0.03, stoneMoss],
+        [-3.75, 0.02, -3.95, 0.86, 0.22, 0.56, 0.08, -0.35, -0.05, brickOld],
+        [-4.25, 0.01, -2.55, 0.62, 0.10, 0.46, 0.14, 0.72, 0.10, kawaraMid],
+        [-3.65, -0.01, -2.85, 0.48, 0.08, 0.38, -0.10, -0.45, 0.08, kawaraDark],
+        [2.55, 0.04, -4.55, 1.42, 0.28, 0.46, -0.03, -0.52, 0.02, stoneMoss],
+        [3.60, 0.02, -3.75, 0.74, 0.20, 0.52, 0.05, 0.32, -0.04, plaster],
+        [4.15, 0.00, -2.45, 0.58, 0.10, 0.42, -0.12, -0.64, -0.08, kawaraMid],
+        [3.35, -0.02, -2.95, 0.44, 0.08, 0.34, 0.09, 0.82, 0.06, kawaraDark]
+    ];
+    for (const [ox, oy, oz, w, h, d, rx, ry, rz, col] of rubblePieces) {
+        builder.box(col, w, h, d, gx + ox, gy + oy, gz + oz, rx, ry, rz);
     }
 
-    builder.finish(); // Ruin stone & brick batch
+    // Broken carved stone toro lantern half-submerged & tilted gracefully at the SW pool edge
+    const lx = gx - 3.65;
+    const lz = gz + 2.55;
+    builder.column(stoneDark, 0.38, 0.48, 0.32, lx, gy - 0.10, lz, 8, 0.12, 0.3, -0.18);
+    builder.column(stoneMoss, 0.18, 0.24, 0.78, lx + 0.08, gy + 0.28, lz - 0.04, 8, 0.20, 0.3, -0.26);
+    builder.box(stoneDark, 0.66, 0.10, 0.66, lx + 0.18, gy + 0.66, lz - 0.09, 0.20, 0.3, -0.26);
+    // Fallen mossy stone lantern umbrella cap resting half-submerged beside its broken shaft
+    builder.column(0x4b5c43, 0.11, 0.58, 0.30, lx + 0.78, gy - 0.02, lz + 0.42, 8, 0.44, 0.8, 0.52);
+
+    // 5. Delicate Thin Draped Organic Moss/Ivy Tendrils (subtle thin tapered strands, NO blocky boxes!)
+    const ivyTones = [0x395638, 0x2d482f, 0x4b6a42];
+    for (let v = 0; v < 22; v++) {
+        const ang = -Math.PI * 0.82 + (v / 21) * Math.PI * 0.64;
+        const rIvy = rWall - 0.34 + (rand() - 0.5) * 0.16;
+        const vx = gx + Math.cos(ang) * rIvy;
+        const vz = gz + Math.sin(ang) * rIvy;
+        const startY = gy + (v % 3 === 0 ? 1.24 : 3.28 + (rand() - 0.5) * 0.32);
+        const segs = 3 + (v % 3);
+        let curY = startY;
+        let curX = vx;
+        let curZ = vz;
+        for (let k = 0; k < segs; k++) {
+            const segH = 0.34 + rand() * 0.26;
+            const thin = Math.max(0.026, 0.048 - k * 0.006);
+            const swayX = (rand() - 0.5) * 0.06;
+            const swayZ = (rand() - 0.5) * 0.06;
+            builder.box(
+                ivyTones[(v + k) % ivyTones.length],
+                thin,
+                segH,
+                thin * 0.85,
+                curX + swayX * 0.5,
+                curY - segH * 0.5,
+                curZ + swayZ * 0.5,
+                swayZ * 1.4,
+                -ang,
+                -swayX * 1.4
+            );
+            curX += swayX;
+            curZ += swayZ;
+            curY -= segH * 0.92;
+        }
+    }
+
+    // 6. Staggered Wet Mossy Flagstone Stepping Walkway from South Trail (gz + 7.2) -> White Door Threshold
+    const stepTones = [0x767c74, 0x82867e, 0x6c7268, 0x5c6a4f];
+    const steppingSpecs = [
+        [0.05, 7.15, 1.38, 0.78, 0.06],
+        [-0.24, 6.32, 1.18, 0.74, -0.09],
+        [0.22, 5.50, 1.14, 0.72, 0.11],
+        [-0.18, 4.68, 1.16, 0.70, -0.08],
+        [0.16, 3.88, 1.12, 0.68, 0.07],
+        [-0.15, 3.08, 1.14, 0.68, -0.06],
+        [0.14, 2.28, 1.18, 0.70, 0.05],
+        [-0.08, 1.48, 1.32, 0.72, -0.03],
+        [0.00, 0.76, 1.62, 0.80, 0.01]
+    ];
+    for (let s = 0; s < steppingSpecs.length; s++) {
+        const [ox, oz, sw, sd, ry] = steppingSpecs[s];
+        const topY = gy + 0.058; // 1.8cm above dark mirror water (gy + 0.04) -> crisp wet-stone gleam!
+        // Dark wet submerged plinth base rooted cleanly into the basin bed
+        builder.box(stepDeep, sw - 0.12, 0.42, sd - 0.10, gx + ox, topY - 0.25, gz + oz, 0, ry, 0);
+        // Staggered weathered granite flagstone top
+        builder.box(stepTones[s % stepTones.length], sw, 0.11, sd, gx + ox, topY - 0.055, gz + oz, 0, ry, 0);
+        // Occasional small mossy companion accent stone tucked beside the walkway
+        if (s >= 1 && s <= 6 && s % 2 === 1) {
+            const side = s % 4 === 1 ? 1 : -1;
+            builder.box(stoneMoss, 0.46, 0.10, 0.38, gx + ox + side * 0.82, topY - 0.06, gz + oz + 0.18, 0, ry + 0.35, 0);
+        }
+    }
+
+    // Scattered fallen crimson/amber autumn leaves resting on curbs, stepping stones & fallen lintels
+    const leafCols = [0x9e3528, 0xb8662e, 0x7d4526, 0x8f8842];
+    for (let i = 0; i < 48; i++) {
+        let lx;
+        let ly;
+        let lz;
+        if (i < 30) {
+            const ang = -Math.PI + rand() * Math.PI * 2;
+            if (Math.abs(ang - Math.PI * 0.5) < 0.35) continue;
+            const rL = 6.18 + (rand() - 0.5) * 0.36;
+            lx = gx + Math.cos(ang) * rL;
+            lz = gz + Math.sin(ang) * rL;
+            ly = gy + 0.18 + rand() * 0.04;
+        } else {
+            const sp = steppingSpecs[i % steppingSpecs.length];
+            lx = gx + sp[0] + (rand() - 0.5) * (sp[2] * 0.72);
+            lz = gz + sp[1] + (rand() - 0.5) * (sp[3] * 0.72);
+            ly = gy + 0.068;
+        }
+        const leafGeo = new THREE.PlaneGeometry(0.07 + rand() * 0.07, 0.10 + rand() * 0.09);
+        leafGeo.rotateX(-Math.PI * 0.5);
+        leafGeo.rotateY(rand() * Math.PI * 2);
+        builder.put(leafGeo, leafCols[i % leafCols.length], lx, ly, lz);
+    }
+
+    builder.finish(); // Ruin stone, curved kawara roofs, stepping stones & autumn leaves batch
 
     // 3. Standalone White Japanese Lattice Doorframe (1.45m x 2.65m) with its OWN clean painted-white timber material
     const doorBuilder = createCraftBuilder(group, paintedWhiteTimber(), {

@@ -38,6 +38,7 @@ const outDir = process.env.TELETERM_QA_SHOTS || path.join(__dirname, '..', 'scra
     const shot = async (name, time, px, pz, yaw, pitch, dist = 6.2) => {
         await page.evaluate(({ time, px, pz, yaw, pitch, dist }) => {
             const w = window.openWorld3D;
+            w.dayNightCycle?.lockTime(time);
             w.worldComposition.timeOfDay.lockTime(time);
             w.teleportPlayer(px, pz);
             w.cameraRotation.yaw = w.targetCameraRotation.yaw = yaw;

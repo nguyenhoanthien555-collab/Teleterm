@@ -4,6 +4,7 @@ import {
     graniteMoss,
     agedCedar
 } from './kumorin-craft.js';
+import { forestResources, randomStream } from './kumorin-flora.js';
 import {
     SUGA_STAIRS,
     ITOMORI_CRATER,
@@ -13,6 +14,15 @@ import {
     sugaStairsWorld,
     itomoriCausewayHeight
 } from './itomori-layout.js';
+
+let cachedKumorinNeedleMap = undefined;
+function getKumorinNeedleMap() {
+    if (cachedKumorinNeedleMap === undefined) {
+        const res = forestResources();
+        cachedKumorinNeedleMap = res?.needles?.map || null;
+    }
+    return cachedKumorinNeedleMap;
+}
 
 const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi' ? vi : en);
 
@@ -87,8 +97,10 @@ export class ItomoriSystem {
         this.lakeMaterial = null;
         this.haloPoints = null;
         this.motePoints = null;
+        this._canopyWind = null;
         this._moteSeeds = [];
         this._lanternPositions = [];
+        this._causewayLanterns = [];
         this._collidersRegistered = false;
 
         this.buildSugaStairs();
@@ -341,32 +353,250 @@ export class ItomoriSystem {
     }
 
     /**
-     * South Stepping-Stone Causeway:
-     * x in [123.4, 126.6], z in [-124.0, -97.0] matching itomoriCausewayHeight(z) to the centimeter.
-     * Exact draw calls: 1 (ItomoriCauseway_Solid).
+     * Kumorin-style Wet Granite SW Rim Promenade + South Stepping-Stone Causeway:
+     * Connects Suga Overlook east edge (x ≈ 108.5, z ≈ -102.5, y = 22.40) smoothly along the
+     * scenic timber fence arc (r ≈ 33.4m) into the 6.8m Granite Torii Gate apron (125, -99.5, y = 22.40),
+     * then descends cleanly along itomoriCausewayHeight(z) to Goshinboku Island.
+     * Exact draw calls: 1 (ItomoriCauseway_Solid — lantern glows route into GoshinbokuShrine!).
      */
     buildSteppingStoneCauseway() {
         const stone = createCraftBuilder(this.group, graniteMoss(), {
-            roughness: 0.87,
-            metalness: 0.02,
+            roughness: 0.66,
+            metalness: 0.03,
             uvScale: 2.3,
             name: 'ItomoriCauseway',
             cameraSolid: false
         });
 
-        const { cx, width, minZ, maxZ, rimHeadMaxZ, waterEdgeZ } = ITOMORI_CAUSEWAY;
-        const stoneTones = [0x898d84, 0x7e837a, 0x93958c, 0x767c72, 0x868a80];
+        const { cx, width, minZ, maxZ, waterEdgeZ } = ITOMORI_CAUSEWAY;
+        const { cx: craterX, cz: craterZ } = ITOMORI_CRATER;
+        const stoneTones = [0x767c74, 0x82867e, 0x6c7268, 0x7d8279, 0x888c84];
+        const jointDark = 0x303a2c;
+        const mossRibbonA = 0x4e6334;
+        const mossRibbonB = 0x44592e;
+        const rimTopY = 22.41; // +1cm above 22.40 -> ZERO Z-fighting & ZERO step bump!
+        const tint = new THREE.Color();
+        const warmPool = new THREE.Color(0xdcb072);
+        this._causewayLanterns = [];
 
-        // 1. Rim Threshold Apron (z = -101.0 .. -97.0, flat at y = 22.40)
-        for (let i = 0; i < 5; i++) {
-            const z = maxZ + (i + 0.5) * ((rimHeadMaxZ - maxZ) / 5);
-            const h = 0.85;
-            stone.box(stoneTones[i % stoneTones.length], width + 0.35, h, 0.84, cx, 22.40 - h * 0.5, z);
+        const toriiZ = -99.5;
+        const toriiY = 22.40;
+        const toriiLanternPts = [
+            [cx - 3.35, toriiZ + 0.55],
+            [cx + 3.35, toriiZ + 0.55]
+        ];
+
+        // 0. Kumorin-style Curved SW Rim Wet Granite Promenade connecting Suga Overlook east edge -> Torii Gate Apron
+        const promRadius = 33.6;
+        const promWidth = 3.5;
+        const promHalfW = promWidth * 0.5;
+        const arcStart = 2.125;           // meets Suga Overlook east edge cleanly without clipping deck (22.54)
+        const arcEnd = Math.PI * 0.5 + 0.095; // blends straight into the 8.6m Torii Granite Apron
+        const arcSteps = 18;
+        const dAng = (arcEnd - arcStart) / arcSteps;
+        const randProm = randomStream(44219);
+
+        for (let i = 0; i < arcSteps; i++) {
+            const ang = arcStart + (i + 0.5) * dAng;
+            const cA = Math.cos(ang);
+            const sA = Math.sin(ang);
+            const segArcLen = Math.abs(dAng) * promRadius;
+            // Yaw aligning local +Z radially (cA, sA) and local +X tangentially (sA, -cA) along the curved rim
+            const tangentYaw = Math.atan2(cA, sA);
+            const rx = craterX + cA * promRadius;
+            const rz = craterZ + sA * promRadius;
+
+            // Dark recessed joint backing sunk 0.42m deep
+            stone.box(jointDark, segArcLen + 0.14, 0.42, promWidth + 0.12, rx, rimTopY - 0.022 - 0.21, rz, 0, tangentYaw, 0);
+
+            // 4 staggered wet granite flagstones across the 3.5m rim promenade
+            let rStart = -promHalfW;
+            const cols = 4;
+            for (let j = 0; j < cols; j++) {
+                const rNext = j === cols - 1
+                    ? promHalfW
+                    : -promHalfW + ((j + 1) * promWidth) / cols + 0.16 * Math.sin(i * 29 + j * 67);
+                const rOff = (rStart + rNext) * 0.5;
+                const colW = rNext - rStart;
+                const sx = craterX + cA * (promRadius + rOff);
+                const sz = craterZ + sA * (promRadius + rOff);
+                const shoulder = Math.abs(rOff) > promHalfW - 0.45;
+                let bright = 0.88 + 0.12 * Math.cos(i * 5 + j * 53) + 0.08 * Math.sin(i * 0.8 + j * 1.1);
+                let warm = 0;
+                for (const [lx, lz] of toriiLanternPts) {
+                    const f = Math.max(0, 1 - Math.hypot(sx - lx, sz - lz) / 4.2);
+                    bright += 0.32 * f;
+                    warm = Math.max(warm, f);
+                }
+                tint.setHex(shoulder ? 0x56643c : stoneTones[(i * 3 + j * 5) % stoneTones.length]).multiplyScalar(bright);
+                if (warm > 0.01) tint.lerp(warmPool, warm * 0.22);
+                stone.box(
+                    tint,
+                    segArcLen + 0.05,
+                    0.22,
+                    Math.max(0.26, colW - 0.022),
+                    sx,
+                    rimTopY - 0.11,
+                    sz,
+                    0,
+                    tangentYaw,
+                    0
+                );
+                rStart = rNext;
+            }
+
+            // Irregular mossy shoulder ribbons flanking both curved edges of the rim promenade
+            for (const side of [-1, 1]) {
+                const mW = 0.36 + 0.16 * Math.cos(i * 6.4 + side);
+                const mx = craterX + cA * (promRadius + side * (promHalfW - mW * 0.42));
+                const mz = craterZ + sA * (promRadius + side * (promHalfW - mW * 0.42));
+                stone.box(
+                    i % 2 === 0 ? mossRibbonA : mossRibbonB,
+                    segArcLen + 0.06,
+                    0.05,
+                    mW,
+                    mx,
+                    rimTopY - 0.008,
+                    mz,
+                    0,
+                    tangentYaw,
+                    0
+                );
+            }
+        }
+
+        // 1. Broad Kumorin Wet Granite Torii Gate Apron (x = 120.7..129.3, z = -101.0..-94.6, flush at y = 22.41)
+        const apronMinZ = -101.0;
+        const apronMaxZ = -94.6;
+        const apronW = 8.6;
+        const apronHalfW = apronW * 0.5;
+        const apronRows = 8;
+        const apronDz = (apronMaxZ - apronMinZ) / apronRows;
+
+        for (let i = 0; i < apronRows; i++) {
+            const z = apronMinZ + (i + 0.5) * apronDz;
+            // Dark recessed joint backing sunk 0.48m deep
+            stone.box(jointDark, apronW + 0.16, 0.48, apronDz + 0.02, cx, rimTopY - 0.022 - 0.24, z);
+
+            let xStart = -apronHalfW;
+            const cols = 8;
+            for (let j = 0; j < cols; j++) {
+                const xNext = j === cols - 1
+                    ? apronHalfW
+                    : -apronHalfW + ((j + 1) * apronW) / cols + 0.20 * Math.sin(i * 41 + j * 79);
+                const xLocal = (xStart + xNext) * 0.5;
+                const sx = cx + xLocal;
+                const colW = xNext - xStart;
+                const shoulder = Math.abs(xLocal) > apronHalfW - 0.65;
+                let bright = 0.88 + 0.13 * Math.cos(i * 7 + j * 61) + 0.08 * Math.cos(xLocal * 0.85 + i * 0.7);
+                let warm = 0;
+                for (const [lx, lz] of toriiLanternPts) {
+                    const f = Math.max(0, 1 - Math.hypot(sx - lx, z - lz) / 4.2);
+                    bright += 0.38 * f;
+                    warm = Math.max(warm, f);
+                }
+                tint.setHex(shoulder ? 0x54623a : stoneTones[(i * 5 + j * 3) % stoneTones.length]).multiplyScalar(bright);
+                if (warm > 0.01) tint.lerp(warmPool, warm * 0.25);
+                stone.box(
+                    tint,
+                    Math.max(0.28, colW - 0.022),
+                    0.24,
+                    apronDz - 0.020,
+                    sx,
+                    rimTopY - 0.12,
+                    z
+                );
+                xStart = xNext;
+            }
+
+            // Mossy shoulder curbs flanking east & west edges of the Torii apron
+            for (const side of [-1, 1]) {
+                const mW = 0.48 + 0.24 * Math.cos(i * 5.2 + side);
+                stone.box(
+                    i % 2 === 0 ? mossRibbonA : mossRibbonB,
+                    mW,
+                    0.055,
+                    apronDz - 0.016,
+                    cx + side * (apronHalfW - mW * 0.32),
+                    rimTopY - 0.006,
+                    z
+                );
+            }
+        }
+
+        // Organic weathered mossy curb strips wrapping the South front edge (z = -94.6) + staggered
+        // irregular granite stepping-stone slabs feathering cleanly into hillside grass (ZERO step spike!)
+        const southCurbSegs = 9;
+        for (let k = 0; k < southCurbSegs; k++) {
+            const u = (k + 0.5) / southCurbSegs;
+            const sx = cx - apronHalfW + u * apronW;
+            const mDepth = 0.38 + 0.24 * Math.sin(k * 2.1 + 0.4);
+            stone.box(
+                k % 2 === 0 ? mossRibbonA : mossRibbonB,
+                apronW / southCurbSegs + 0.04,
+                0.055,
+                mDepth,
+                sx,
+                rimTopY - 0.009,
+                apronMaxZ + mDepth * 0.38
+            );
+        }
+
+        // 10 irregular granite stepping-stone slabs fanning off the south, east & west apron edges
+        const apronFeatherSlabs = [
+            // South organic approach stones feathering from Torii apron into rim meadow
+            [-2.45, -94.08, 1.24, 0.72,  0.12, 0x6f766c],
+            [-0.95, -93.88, 1.36, 0.78, -0.08, 0x7c8178],
+            [ 0.55, -93.96, 1.28, 0.76,  0.07, 0x747a70],
+            [ 2.10, -94.14, 1.18, 0.70, -0.14, 0x677063],
+            [-1.55, -92.98, 1.08, 0.64,  0.18, 0x5c694b],
+            [ 0.05, -92.84, 1.22, 0.68, -0.05, 0x767c74],
+            [ 1.48, -93.08, 1.04, 0.62,  0.22, 0x626e52],
+            [-0.45, -91.95, 0.96, 0.58,  0.11, 0x5a6849],
+            // East & west mossy corner shoulder slabs breaking the rectangular footprint
+            [ 4.68, -95.45, 0.96, 0.78, -0.16, 0x5a6848],
+            [ 4.74, -97.15, 0.88, 0.72,  0.14, 0x687262],
+            [-4.68, -95.25, 0.94, 0.74,  0.15, 0x5a6848]
+        ];
+        for (const [ox, sz, sw, sd, ry, col] of apronFeatherSlabs) {
+            const topSlabY = 22.404; // +4mm above 22.40 -> flush with grass, zero step spike!
+            stone.box(jointDark, sw + 0.08, 0.32, sd + 0.08, cx + ox, topSlabY - 0.175, sz, 0, ry, 0);
+            stone.box(col, sw, 0.14, sd, cx + ox, topSlabY - 0.07, sz, 0, ry, 0);
+        }
+
+        // Scattered fallen autumn leaves along the SW rim promenade, Torii apron & feathered perimeter stones
+        const leafColors = [0x9c3e26, 0xba6930, 0x857d3a, 0x6b4528];
+        for (let i = 0; i < 145; i++) {
+            let lx;
+            let lz;
+            let ly = rimTopY + 0.010;
+            if (i < 65) {
+                const ang = arcStart + randProm() * (arcEnd - arcStart);
+                const side = i % 2 === 0 ? 1 : -1;
+                const rOff = side * (promHalfW - 1.55 * Math.pow(randProm(), 3.2));
+                lx = craterX + Math.cos(ang) * (promRadius + rOff);
+                lz = craterZ + Math.sin(ang) * (promRadius + rOff);
+                if (Math.abs(rOff) > promHalfW - 0.45) ly += 0.014;
+            } else if (i < 110) {
+                const side = i % 2 === 0 ? 1 : -1;
+                const xOff = side * (apronHalfW - 3.6 * Math.pow(randProm(), 2.8));
+                lx = cx + xOff;
+                lz = apronMinZ + 0.25 + randProm() * (apronMaxZ - apronMinZ - 0.5);
+                if (Math.abs(xOff) > apronHalfW - 0.55) ly += 0.014;
+            } else {
+                // Feather leaves organically around south/east/west perimeter stones into the grass edge
+                const slab = apronFeatherSlabs[i % apronFeatherSlabs.length];
+                lx = cx + slab[0] + (randProm() - 0.5) * 1.65;
+                lz = slab[1] + (randProm() - 0.5) * 1.25;
+                ly = 22.416;
+            }
+            const leafGeo = new THREE.PlaneGeometry(0.08 + randProm() * 0.08, 0.11 + randProm() * 0.10);
+            leafGeo.rotateX(-Math.PI * 0.5);
+            leafGeo.rotateY(randProm() * Math.PI * 2);
+            stone.put(leafGeo, leafColors[i % leafColors.length], lx, ly, lz);
         }
 
         // Low granite entry bollards + MONUMENTAL 6.8m Mossy Granite Torii Gate framing descent at z = -99.5!
-        const toriiZ = -99.5;
-        const toriiY = 22.40;
         const tSpan = 2.45;
         for (const side of [-1, 1]) {
             stone.column(0x70756c, 0.24, 0.29, 0.88, cx + side * 2.08, toriiY + 0.42, -97.8, 8);
@@ -374,8 +604,8 @@ export class ItomoriSystem {
             // Torii stone base plinth & inward-canted mossy granite pillar
             stone.column(0x525951, 0.42, 0.50, 0.62, cx + side * tSpan, toriiY + 0.30, toriiZ, 10);
             stone.column(0x747a71, 0.29, 0.36, 6.20, cx + side * (tSpan - 0.10), toriiY + 3.40, toriiZ, 12, 0, 0, side * 0.035);
-            // Tall carved stone tōrō beacons flanking the Torii gate
-            stone.lantern(cx + side * 3.35, toriiY, toriiZ + 0.55, { style: 'stone', scale: 1.08, glowColor: 0xffc66b, addHalo: true });
+            // Defer carved stone tōrō beacons to GoshinbokuShrine so all lantern lights/halos share 1 batch!
+            this._causewayLanterns.push({ x: cx + side * 3.35, y: rimTopY, z: toriiZ + 0.55, scale: 1.08, addHalo: true });
         }
         // Lower nuki tie-beam + central tablet gakuzuka + curved upturned kasagi lintel
         stone.box(0x7c8178, 6.20, 0.38, 0.32, cx, toriiY + 5.20, toriiZ);
@@ -433,13 +663,14 @@ export class ItomoriSystem {
                     stone.box(0x7c8177, 0.42, 0.09, descentDz * 1.95, cx + side * (width * 0.5 + 0.24), yTop + 0.52, z);
                 }
             }
-            // Warm glowing stone path lanterns every ~4.2m down the sacred descent!
+            // Warm glowing stone path lanterns every ~4.2m down the sacred descent (batched in GoshinbokuShrine)
             if (i === 4 || i === 10 || i === 16 || i === 22) {
                 for (const side of [-1, 1]) {
-                    stone.lantern(cx + side * (width * 0.5 + 0.44), yTop, z, {
-                        style: 'stone',
+                    this._causewayLanterns.push({
+                        x: cx + side * (width * 0.5 + 0.44),
+                        y: yTop,
+                        z,
                         scale: 0.64,
-                        glowColor: 0xffc66b,
                         addHalo: false
                     });
                 }
@@ -733,78 +964,215 @@ export class ItomoriSystem {
             });
         }
 
-        // 3. Sweeping Ancient Boughs & Layered Matte Mossy/Cedar Canopy Tiers (NO glossy spheres!)
-        const canopyTones = [0x26442d, 0x2f5336, 0x3b623f, 0x213b27, 0x476f45, 0x335a38];
+        // 3. Sweeping Ancient Timber Boughs + Kumorin Alpha-Tested Cedar Needle Crown (+1 DC, zero solid discs!)
         const boughTiers = [
-            { y: 7.4, count: 7, reach: 5.4, frondR: 2.55, frondH: 0.92, spreadTilt: 0.22 },
-            { y: 9.8, count: 8, reach: 5.0, frondR: 2.35, frondH: 0.88, spreadTilt: 0.19 },
-            { y: 12.2, count: 8, reach: 4.4, frondR: 2.15, frondH: 0.84, spreadTilt: 0.16 },
-            { y: 14.5, count: 7, reach: 3.7, frondR: 1.95, frondH: 0.80, spreadTilt: 0.14 },
-            { y: 16.8, count: 6, reach: 2.9, frondR: 1.75, frondH: 0.76, spreadTilt: 0.12 },
-            { y: 19.0, count: 6, reach: 2.1, frondR: 1.55, frondH: 0.72, spreadTilt: 0.10 },
-            { y: 20.9, count: 5, reach: 1.35, frondR: 1.35, frondH: 0.68, spreadTilt: 0.08 }
+            { y: 7.4,  count: 7, reach: 5.8, sprayLen: 3.15, sprays: 9, spreadTilt: 0.22 },
+            { y: 9.8,  count: 8, reach: 5.4, sprayLen: 2.95, sprays: 9, spreadTilt: 0.19 },
+            { y: 12.2, count: 8, reach: 4.8, sprayLen: 2.75, sprays: 8, spreadTilt: 0.16 },
+            { y: 14.5, count: 7, reach: 4.0, sprayLen: 2.50, sprays: 8, spreadTilt: 0.14 },
+            { y: 16.8, count: 6, reach: 3.2, sprayLen: 2.25, sprays: 7, spreadTilt: 0.12 },
+            { y: 19.0, count: 6, reach: 2.3, sprayLen: 1.95, sprays: 7, spreadTilt: 0.10 },
+            { y: 21.1, count: 5, reach: 1.5, sprayLen: 1.70, sprays: 6, spreadTilt: 0.08 }
         ];
 
-        let toneIdx = 0;
+        const needlePos = [];
+        const needleUv = [];
+        const needleCol = [];
+        const needleIdx = [];
+        const randCanopy = randomStream(91753);
+        const colBase = new THREE.Color();
+        const colMid = new THREE.Color();
+        const colTip = new THREE.Color();
+        const tmpCol = new THREE.Color();
+
+        // Append a gracefully arched & drooping 2-segment alpha-tested cedar spray (6 verts, 4 tris)
+        const pushSpray = (ox, oy, oz, dirX, dirY, dirZ, len, wing, tiltRoll, baseHex, midHex, tipHex, droop = 0.24) => {
+            const horiz = Math.hypot(dirX, dirZ) || 1;
+            const fx = dirX / horiz;
+            const fz = dirZ / horiz;
+            // Side vector perpendicular to horizontal direction
+            const sx = -fz;
+            const sz = fx;
+            const cosR = Math.cos(tiltRoll);
+            const sinR = Math.sin(tiltRoll);
+            const wx = sx * cosR;
+            const wy = sinR;
+            const wz = sz * cosR;
+
+            const shade = 0.80 + randCanopy() * 0.36;
+            colBase.setHex(baseHex).multiplyScalar(shade);
+            colMid.setHex(midHex).multiplyScalar(shade);
+            colTip.setHex(tipHex).multiplyScalar(shade);
+
+            const baseV = needlePos.length / 3;
+            const steps = [
+                { t: 0.0, wScale: 0.72, yDrop: 0.0, col: colBase },
+                { t: 0.52, wScale: 1.0, yDrop: len * (dirY * 0.52 + 0.08), col: colMid },
+                { t: 1.0, wScale: 0.86, yDrop: len * (dirY - droop), col: colTip }
+            ];
+            for (const st of steps) {
+                const dist = st.t * len;
+                const cxS = ox + fx * dist;
+                const cyS = oy + st.yDrop;
+                const czS = oz + fz * dist;
+                const hw = wing * st.wScale;
+                for (const k of [-1, 1]) {
+                    needlePos.push(cxS + wx * k * hw, cyS + wy * k * hw, czS + wz * k * hw);
+                    needleUv.push(k < 0 ? 0 : 1, st.t);
+                    tmpCol.copy(st.col);
+                    if (k > 0) tmpCol.multiplyScalar(1.06);
+                    needleCol.push(tmpCol.r, tmpCol.g, tmpCol.b);
+                }
+            }
+            // Quad 1 (base -> mid) & Quad 2 (mid -> tip)
+            needleIdx.push(
+                baseV + 0, baseV + 1, baseV + 3,
+                baseV + 0, baseV + 3, baseV + 2,
+                baseV + 2, baseV + 3, baseV + 5,
+                baseV + 2, baseV + 5, baseV + 4
+            );
+        };
+
         for (const [tierIdx, tier] of boughTiers.entries()) {
+            const heightRatio = tierIdx / (boughTiers.length - 1); // 0 bottom -> 1 crown
+            const baseHex = heightRatio < 0.35 ? 0x132c25 : 0x18382e;
+            const midHex = heightRatio < 0.45 ? 0x265239 : 0x326643;
+            const tipHex = heightRatio > 0.60 ? 0x56915c : 0x4c8556;
+
             for (let b = 0; b < tier.count; b++) {
                 const ang = (b / tier.count) * Math.PI * 2 + tierIdx * 0.47;
                 const c = Math.cos(ang);
                 const s = Math.sin(ang);
                 const reach = tier.reach * (0.88 + 0.22 * ((b * 5 + tierIdx) % 3) / 2);
 
-                // Sweeping timber branch reaching outward from trunk (negative Z rotation flares narrow +Y tip outward)
-                const branchLen = reach * 0.92;
-                const branchGeo = new THREE.CylinderGeometry(0.11, 0.24, branchLen, 6);
+                // Sweeping gnarled timber branch reaching outward from trunk
+                const branchLen = reach * 0.90;
+                const branchGeo = new THREE.CylinderGeometry(0.10, 0.24, branchLen, 6);
                 tree.put(
                     branchGeo,
                     barkDark,
                     gx + c * (branchLen * 0.46),
-                    gy + tier.y - 0.25,
+                    gy + tier.y - 0.26,
                     gz + s * (branchLen * 0.46),
                     0,
                     -ang,
                     -(1.28 - tier.spreadTilt * 0.5)
                 );
 
-                // Layered sculpted hexagonal-conical cedar foliage pad (organic drooping cedar bough)
-                const padX = gx + c * reach;
-                const padY = gy + tier.y + ((b % 3) - 1) * 0.24;
-                const padZ = gz + s * reach;
+                // Cluster layered drooping Kumorin alpha-tested cedar sprays along the bough (mid + tip fan + volume cross)
+                const boughY = gy + tier.y + ((b % 3) - 1) * 0.22;
+                for (let k = 0; k < tier.sprays; k++) {
+                    const frac = k / tier.sprays;
+                    const radialFrac = 0.24 + 0.66 * (k % 3) / 2; // inner collar, mid bough, outer sweep
+                    const fanAng = ang + (randCanopy() - 0.5) * 1.15;
+                    const fC = Math.cos(fanAng);
+                    const fS = Math.sin(fanAng);
+                    const sx = gx + c * (reach * radialFrac) + (randCanopy() - 0.5) * 0.45;
+                    const sy = boughY + (radialFrac - 0.4) * 0.38 + (randCanopy() - 0.5) * 0.55;
+                    const sz = gz + s * (reach * radialFrac) + (randCanopy() - 0.5) * 0.45;
+                    const len = tier.sprayLen * (0.78 + randCanopy() * 0.42);
+                    const wing = len * (0.50 + randCanopy() * 0.14);
+                    // Mix shallow horizontal bough fronds & cross-tilted filler fronds for full 3D silhouette from all angles
+                    const roll = (k % 3 === 0 ? 0.62 : 0.26) * (k % 2 === 0 ? 1 : -1) + (randCanopy() - 0.5) * 0.25;
+                    const lift = 0.08 + heightRatio * 0.22 + (randCanopy() - 0.5) * 0.22;
+                    const droop = 0.24 + (1 - heightRatio) * 0.16;
+                    pushSpray(sx, sy, sz, fC, lift, fS, len, wing, roll, baseHex, midHex, tipHex, droop);
 
-                // Lower shadowed mossy cedar skirt
-                const lowerPad = new THREE.CylinderGeometry(tier.frondR * 0.52, tier.frondR * 1.06, tier.frondH * 0.85, 7);
-                tree.put(
-                    lowerPad,
-                    canopyTones[(toneIdx++) % canopyTones.length],
-                    padX,
-                    padY - 0.16,
-                    padZ,
-                    Math.sin(ang) * tier.spreadTilt,
-                    ang * 0.7,
-                    -Math.cos(ang) * tier.spreadTilt
-                );
+                    // Extra underside shadowed layer on lower sweeping boughs
+                    if (tierIdx <= 2 && frac < 0.34) {
+                        pushSpray(
+                            sx, sy - 0.32, sz,
+                            fC, -0.05, fS,
+                            len * 0.85, wing * 0.88, -roll * 0.6,
+                            0x112721, 0x1c3f30, 0x356444,
+                            0.36
+                        );
+                    }
+                }
 
-                // Upper sunlit cedar bough tier offset slightly outward/upward
-                const upperPad = new THREE.CylinderGeometry(tier.frondR * 0.24, tier.frondR * 0.84, tier.frondH * 0.78, 7);
-                tree.put(
-                    upperPad,
-                    canopyTones[(toneIdx + 2) % canopyTones.length],
-                    padX - c * 0.35,
-                    padY + 0.26,
-                    padZ - s * 0.35,
-                    Math.sin(ang) * (tier.spreadTilt * 0.6),
-                    ang * 1.1 + 0.4,
-                    -Math.cos(ang) * (tier.spreadTilt * 0.6)
-                );
+                // Delicate hanging mossy lichen wisps draped beneath the lowest ancient boughs (tiers 0 & 1)
+                if (tierIdx <= 1) {
+                    const wispCount = tierIdx === 0 ? 5 : 3;
+                    for (let w = 0; w < wispCount; w++) {
+                        const rW = reach * (0.45 + 0.48 * (w / wispCount));
+                        const wx = gx + c * rW + (randCanopy() - 0.5) * 0.7;
+                        const wy = boughY - 0.12 - randCanopy() * 0.35;
+                        const wz = gz + s * rW + (randCanopy() - 0.5) * 0.7;
+                        const wLen = 0.95 + randCanopy() * 1.15;
+                        const wWing = 0.16 + randCanopy() * 0.14;
+                        const wAng = randCanopy() * Math.PI * 2;
+                        const wc = Math.cos(wAng);
+                        const ws = Math.sin(wAng);
+                        const baseV = needlePos.length / 3;
+                        const wShade = 0.82 + randCanopy() * 0.28;
+                        const cTop = tmpCol.setHex(0x3a5435).multiplyScalar(wShade).toArray();
+                        const cBot = colTip.setHex(0x6c8754).multiplyScalar(wShade).toArray();
+                        // Vertical hanging mossy ribbon (uv.y = 1 at bottom tip -> sways gently in wind!)
+                        needlePos.push(
+                            wx - wc * wWing, wy, wz - ws * wWing,
+                            wx + wc * wWing, wy, wz + ws * wWing,
+                            wx - wc * wWing * 0.45, wy - wLen, wz - ws * wWing * 0.45,
+                            wx + wc * wWing * 0.45, wy - wLen, wz + ws * wWing * 0.45
+                        );
+                        needleUv.push(0, 0, 1, 0, 0, 1, 1, 1);
+                        needleCol.push(...cTop, ...cTop, ...cBot, ...cBot);
+                        needleIdx.push(baseV, baseV + 1, baseV + 3, baseV, baseV + 3, baseV + 2);
+                    }
+                }
             }
         }
 
-        // Crown spire foliage plates topping out at ~23.5m
-        tree.column(0x365d3b, 0.28, 2.25, 1.35, gx, gy + 22.15, gz, 7);
-        tree.column(0x456e44, 0.12, 1.40, 1.05, gx + 0.14, gy + 23.05, gz - 0.12, 7);
+        // Lush alpha-tested sacred crown spire crowning Goshinboku at y = 21.5..23.6m
+        for (let i = 0; i < 18; i++) {
+            const f = i / 18;
+            const ang = i * 2.39996;
+            const c = Math.cos(ang);
+            const s = Math.sin(ang);
+            const yCrown = gy + 21.2 + f * 2.1;
+            const len = (2.15 - f * 0.95) * (0.88 + randCanopy() * 0.24);
+            pushSpray(
+                gx + c * 0.18, yCrown, gz + s * 0.18,
+                c, 0.34 + f * 0.38, s,
+                len, len * 0.56, (i % 2 ? 0.42 : -0.42),
+                0x1a3d31, 0x356b46, 0x5d9a62,
+                0.14
+            );
+        }
 
-        // 4. Sacred Stone Sanctuary Apron, Offering Slab & 4 Glowing Stone Tōrō Lanterns
+        const canopyGeo = new THREE.BufferGeometry();
+        canopyGeo.setAttribute('position', new THREE.Float32BufferAttribute(needlePos, 3));
+        canopyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(needleUv, 2));
+        canopyGeo.setAttribute('color', new THREE.Float32BufferAttribute(needleCol, 3));
+        canopyGeo.setIndex(needleIdx);
+        canopyGeo.computeVertexNormals();
+
+        const canopyMat = new THREE.MeshLambertMaterial({
+            map: getKumorinNeedleMap(),
+            alphaTest: 0.30,
+            vertexColors: true,
+            side: THREE.DoubleSide
+        });
+        this._canopyWind = { value: 0 };
+        canopyMat.onBeforeCompile = (shader) => {
+            shader.uniforms.windClock = this._canopyWind;
+            shader.vertexShader = 'uniform float windClock;\n' + shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                float phase = dot(position.xz, vec2(0.42, 0.37)) + position.y * 0.18;
+                float sway = sin(phase + windClock * 1.05) + 0.40 * sin(phase * 0.72 + windClock * 2.25);
+                transformed.x += uv.y * sway * 0.16;
+                transformed.z += uv.y * cos(phase * 0.85 + windClock * 0.92) * 0.10;`
+            );
+        };
+        const canopyMesh = new THREE.Mesh(canopyGeo, canopyMat);
+        canopyMesh.name = 'GoshinbokuCanopy_Needles';
+        canopyMesh.castShadow = false;
+        canopyMesh.receiveShadow = true;
+        canopyMesh.matrixAutoUpdate = false;
+        canopyMesh.updateMatrix();
+        this.group.add(canopyMesh);
+
+        // 4. Sacred Stone Sanctuary Apron, Offering Slab & Carved Stone Tōrō Lanterns (Island + Torii + Causeway)
         // Circular mossy stone shrine ring around the roots
         shrine.column(0x767b72, 3.05, 3.25, 0.20, gx, gy - 0.04, gz, 16);
         shrine.column(0x888c83, 2.55, 2.70, 0.12, gx, gy + 0.06, gz, 16);
@@ -821,6 +1189,15 @@ export class ItomoriSystem {
             const lz = gz + Math.sin(ang) * 4.65;
             shrine.lantern(lx, gy, lz, { style: 'stone', scale: 1.02, glowColor: 0xffc66b, addHalo: true });
             this._lanternPositions.push({ x: lx, z: lz, radius: 0.48 });
+        }
+        // Also batch the Torii Gate & Causeway stone lanterns into GoshinbokuShrine so all lights/halos share 1 draw call!
+        for (const spot of this._causewayLanterns) {
+            shrine.lantern(spot.x, spot.y, spot.z, {
+                style: 'stone',
+                scale: spot.scale,
+                glowColor: 0xffc66b,
+                addHalo: spot.addHalo
+            });
         }
 
         tree.finish();
@@ -903,6 +1280,9 @@ export class ItomoriSystem {
     update(delta, timeOfDay = 12, atmosphereUniforms = null, playerPos = null) {
         const dt = Math.min(Math.max(delta || 0, 0), 0.05);
         this.elapsed += dt;
+        if (this._canopyWind) {
+            this._canopyWind.value = this.elapsed;
+        }
 
         // Compute Kataware-doki factor from shared atmosphere uniform or timeOfDay
         const kataware = atmosphereUniforms?.uKatawareFactor?.value ?? (

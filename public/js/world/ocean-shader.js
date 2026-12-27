@@ -125,6 +125,31 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
             varying vec3 vViewDir;
             varying float vWaveCrest;
 
+            // Lightweight 2D Hash, Smooth Value Noise & 2-Octave FBM for Painterly Sky-Mirror Clouds
+            float oceanHash21(vec2 p) {
+                p = fract(p * vec2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return fract(p.x * p.y);
+            }
+
+            float oceanValueNoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                vec2 u = f * f * (3.0 - 2.0 * f);
+                float a = oceanHash21(i);
+                float b = oceanHash21(i + vec2(1.0, 0.0));
+                float c = oceanHash21(i + vec2(0.0, 1.0));
+                float d = oceanHash21(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            }
+
+            float oceanFbm2(vec2 p) {
+                float v = 0.64 * oceanValueNoise(p);
+                mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+                v += 0.36 * oceanValueNoise(rot * p * 2.08 + vec2(11.3, 7.7));
+                return v;
+            }
+
             // Analytical Coastal Bed Elevation (Matching Terrain System)
             float getCoastalBedHeight(vec3 worldPos) {
                 float z = worldPos.z;
@@ -208,15 +233,22 @@ export function createStylizedOceanMaterial(normalMap, foamMap, causticMap) {
                 vec3 reflDir = reflect(-viewDir, perturbedNormal);
                 float reflElev = clamp(reflDir.y, 0.0, 1.0);
                 float duskMask = clamp(1.0 - smoothstep(0.06, 0.36, sunDir.y), 0.0, 1.0) * smoothstep(-0.08, 0.02, sunDir.y);
-                vec3 skyZenithRefl = mix(vec3(0.06, 0.26, 0.68), vec3(0.22, 0.16, 0.46), duskMask);
-                skyZenithRefl = mix(skyZenithRefl, vec3(0.04, 0.08, 0.19), 1.0 - uDaylight);
-                vec3 mirrorSky = mix(uSkyColor, skyZenithRefl, smoothstep(0.04, 0.62, reflElev));
-                // Subtle drifting cumulus cloud luminance reflection on the glassy sea
-                float reflCloud = smoothstep(0.46, 0.82,
-                    sin(vWorldPosition.x * 0.028 + uTime * 0.022 + sin(vWorldPosition.z * 0.036) * 1.4) * 0.5 + 0.5);
-                vec3 reflCloudTint = mix(vec3(0.95, 0.96, 0.98), vec3(1.0, 0.62, 0.42), duskMask * 0.85);
-                reflCloudTint = mix(reflCloudTint, vec3(0.26, 0.34, 0.52), 1.0 - uDaylight);
-                mirrorSky = mix(mirrorSky, reflCloudTint, reflCloud * mirrorZone * 0.34 * (1.0 - smoothstep(0.32, 0.72, reflElev)));
+                vec3 skyZenithRefl = mix(vec3(0.08, 0.30, 0.72), vec3(0.20, 0.19, 0.44), duskMask);
+                skyZenithRefl = mix(skyZenithRefl, vec3(0.04, 0.08, 0.20), 1.0 - uDaylight);
+                vec3 mirrorSky = mix(uSkyColor, skyZenithRefl, smoothstep(0.04, 0.64, reflElev));
+                // Painterly Shinkai cloud banks sampled via perspective-foreshortened reflection ray coordinates
+                vec2 cloudRayUV = reflDir.xz / max(reflDir.y + 0.18, 0.18);
+                vec2 cloudDrift = vec2(uTime * 0.0045, -uTime * 0.0022);
+                float cloudBase = oceanFbm2(cloudRayUV * 0.32 + cloudDrift);
+                float cloudWisp = oceanValueNoise(cloudRayUV * 0.78 - cloudDrift * 1.4 + vec2(cloudBase * 0.85));
+                float reflCloud = smoothstep(0.46, 0.84, cloudBase * 0.72 + cloudWisp * 0.28);
+                float cloudElevFade = smoothstep(0.03, 0.24, reflElev) * (1.0 - smoothstep(0.42, 0.82, reflElev));
+                vec3 dayCloudTint = mix(vec3(0.94, 0.96, 0.99), uSunColor, 0.18);
+                vec3 duskCloudTint = vec3(0.98, 0.74, 0.64);
+                vec3 nightCloudTint = vec3(0.22, 0.30, 0.48);
+                vec3 reflCloudTint = mix(dayCloudTint, duskCloudTint, duskMask * 0.88);
+                reflCloudTint = mix(reflCloudTint, nightCloudTint, 1.0 - uDaylight);
+                mirrorSky = mix(mirrorSky, reflCloudTint, reflCloud * (0.12 + mirrorZone * 0.22) * cloudElevFade);
                 vec3 reflectedColor = mix(mirrorSky, uSunColor, totalSpecular * 0.45);
                 // Narrow bands of skylight on the windward faces, fading before the horizon.
                 float glints = smoothstep(0.50, 0.92, n1.y + n2.x * 0.32)

@@ -129,6 +129,11 @@ export class PineForestSystem {
             const pz = row ? row[1] : -46 - rnd() * 34;
             if (!row && cedarRows.some(([x,z]) => Math.hypot(px-x,pz-z) < 2.4)) continue;
 
+            // Exclude Aburaya East Promenade & bridgehead corridor
+            if (px < -35.0 && pz > -54.0) {
+                continue;
+            }
+
             // Exclude Alpine Overlook observation deck at (34.0, -48.0)
             const distToOverlook = Math.hypot(px - 34.0, pz - -48.0);
             if (distToOverlook < 4.5) {

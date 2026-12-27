@@ -86,22 +86,35 @@ export class BeachSystem {
 
     buildHeadlands(group) {
         const islands = [], pines = [];
-        // Keep the central horizon open from the fishing bench.
+        // Scenic western cove headlands only — keeping central-to-eastern southern ocean horizon 100% open.
         for (const [x, z, width, height] of [[-34, 134, 16, 8], [-15, 129, 8, 3.8],
-            [31, 142, 10, 5], [51, 148, 18, 12], [87, 126, 11, 6], [-79, 130, 28, 10]]) {
+            [-79, 130, 28, 10], [-108, 138, 22, 9]]) {
             for (let i = -3; i <= 3; i++) {
                 const px = x + width * i * 0.35;
                 const pz = z + Math.sin(i * 2.53) * 2;
                 const h = height * (1 - Math.abs(i) * 0.24) * (1 + Math.sin(i * 4.2) * 0.2);
                 islands.push([px, -1, pz, width * 0.53, h + 1, width * 0.44, 0x586766, i * 0.15]);
                 islands.push([px, h * 0.59, pz, width * 0.43, h * 0.46, width * 0.41, i % 2 ? 0x426e62 : 0x527769, i * 0.15]);
+                // Keep the lighthouse plinth crest at (-79, 130) unobstructed by pine canopies.
+                if (x === -79 && i === 0) continue;
                 for (let j = -1; j <= 1; j++) {
-                    pines.push([px + j * 0.94, h, pz, 0.86, 3.1 + Math.sin(i + j), 0.85, 0x315550]);
+                    const sx = 1.32 + Math.sin(i * 2.1 + j * 1.7) * 0.26;
+                    const sy = 1.24 + Math.cos(i * 1.6 - j * 2.3) * 0.24;
+                    const sz = 1.26 + Math.sin(i * 1.3 + j * 2.9) * 0.24;
+                    pines.push([
+                        px + j * 1.28,
+                        h * 0.94 + sy * 0.42,
+                        pz + Math.cos(i * 1.9 + j * 2.1) * 1.05,
+                        sx, sy, sz,
+                        0x32524c,
+                        i * 0.7 + j * 1.3,
+                        Math.sin(i + j * 2.1) * 0.08
+                    ]);
                 }
             }
         }
         instances(group, 'CoastalIslets', new THREE.DodecahedronGeometry(1, 0), islands);
-        instances(group, 'IslandCypress', new THREE.ConeGeometry(1, 1, 6), pines);
+        instances(group, 'IslandCypress', new THREE.IcosahedronGeometry(1, 1), pines);
         const outcrops = [];
         for (let i = 0; i < 57; i++) {
             const x = -49 + i * 2;
