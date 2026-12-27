@@ -308,10 +308,11 @@ export class HalfResBilateralGTAOPass extends Pass {
         this.strength = options.strength ?? 0.50;
         this.radius = options.radius ?? 0.85;
 
-        const halfW = Math.max(1, Math.floor(width * 0.5));
-        const halfH = Math.max(1, Math.floor(height * 0.5));
+        const halfW = Math.max(1, Math.floor(width * 0.375));
+        const halfH = Math.max(1, Math.floor(height * 0.375));
         this.halfWidth = halfW;
         this.halfHeight = halfH;
+        this._traverseStack = [];
 
         // Dedicated non-MSAA half-res DepthTexture target (100% ANGLE/WebGL2 safe)
         const depthTexture = new THREE.DepthTexture(halfW, halfH);
@@ -431,7 +432,7 @@ export class HalfResBilateralGTAOPass extends Pass {
                     float aspectFix = uInvResolution.x / max(uInvResolution.y, 1e-5);
 
                     float occSum = 0.0;
-                    const int NUM_SLICES = 4;
+                    const int NUM_SLICES = 3;
                     const int STEPS = 3;
 
                     for (int s = 0; s < NUM_SLICES; s++) {
@@ -591,8 +592,8 @@ export class HalfResBilateralGTAOPass extends Pass {
     }
 
     setSize(width, height) {
-        const halfW = Math.max(1, Math.floor(width * 0.5));
-        const halfH = Math.max(1, Math.floor(height * 0.5));
+        const halfW = Math.max(1, Math.floor(width * 0.375));
+        const halfH = Math.max(1, Math.floor(height * 0.375));
         if (halfW === this.halfWidth && halfH === this.halfHeight) return;
         this.halfWidth = halfW;
         this.halfHeight = halfH;
@@ -607,38 +608,57 @@ export class HalfResBilateralGTAOPass extends Pass {
     _renderHalfResDepthPrepass(renderer) {
         const scene = this.scene;
         const camera = this.camera;
-        if (!scene || !camera) return;
+        if (!scene || !camera) return camera?.far || 1000.0;
 
         const hidden = this._hiddenObjects;
         hidden.length = 0;
 
-        scene.traverse((obj) => {
-            if (!obj.visible) return;
+        // Iterative subtree-skipping traversal: hides sky/skipGTAO subtrees, particles, sprites, skinned meshes & transparents
+        const stack = this._traverseStack;
+        stack.length = 0;
+        stack.push(scene);
+        while (stack.length > 0) {
+            const obj = stack.pop();
+            if (!obj.visible) continue;
             if (obj.name === 'GhibliSkyDomeGroup' || obj.userData?.skipGTAO) {
                 obj.visible = false;
                 hidden.push(obj);
-                return;
+                continue;
             }
-            if (obj.isPoints || obj.isLine || obj.isSprite) {
+            if (obj.isPoints || obj.isLine || obj.isSprite || obj.isSkinnedMesh) {
                 obj.visible = false;
                 hidden.push(obj);
-                return;
+                continue;
             }
             if (obj.isMesh && obj.material && !Array.isArray(obj.material)) {
                 const mat = obj.material;
                 if (mat.transparent || mat.depthWrite === false || mat.alphaTest > 0) {
                     obj.visible = false;
                     hidden.push(obj);
+                    continue;
                 }
             }
-        });
+            const children = obj.children;
+            if (children && children.length > 0) {
+                for (let i = children.length - 1; i >= 0; i--) {
+                    stack.push(children[i]);
+                }
+            }
+        }
 
         const prevOverride = scene.overrideMaterial;
         const prevBackground = scene.background;
         const prevShadowAuto = renderer.shadowMap ? renderer.shadowMap.autoUpdate : false;
         const prevAutoClear = renderer.autoClear;
+        const origFar = camera.far || 1000.0;
+        const prepassFar = Math.min(origFar, 98.0);
+        const changedFar = prepassFar !== origFar && typeof camera.updateProjectionMatrix === 'function';
 
         try {
+            if (changedFar) {
+                camera.far = prepassFar;
+                camera.updateProjectionMatrix();
+            }
             if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
             scene.overrideMaterial = this._depthMaterial;
             scene.background = null;
@@ -647,6 +667,10 @@ export class HalfResBilateralGTAOPass extends Pass {
             renderer.clear(false, true, false);
             renderer.render(scene, camera);
         } finally {
+            if (changedFar) {
+                camera.far = origFar;
+                camera.updateProjectionMatrix();
+            }
             scene.overrideMaterial = prevOverride;
             scene.background = prevBackground;
             renderer.autoClear = prevAutoClear;
@@ -656,15 +680,16 @@ export class HalfResBilateralGTAOPass extends Pass {
             }
             hidden.length = 0;
         }
+        return prepassFar;
     }
 
     render(renderer, writeBuffer, readBuffer) {
         if (!this.scene || !this.camera) return;
 
-        // 1. Half-res non-MSAA Z-only depth prepass
-        this._renderHalfResDepthPrepass(renderer);
+        // 1. 0.375x non-MSAA Z-only depth prepass with tight 98m far-plane frustum cull
+        const prepassFar = this._renderHalfResDepthPrepass(renderer);
 
-        // 2. Sync camera projection parameters
+        // 2. Sync camera projection parameters (matching exact prepassFar for accurate linearization)
         const fovRad = THREE.MathUtils.degToRad(this.camera.fov || 60);
         const tanHalfFov = Math.tan(fovRad * 0.5);
         const aspect = this.camera.aspect || (this.halfWidth / Math.max(1, this.halfHeight));
@@ -672,7 +697,7 @@ export class HalfResBilateralGTAOPass extends Pass {
         gU.tDepth.value = this.depthTarget.depthTexture;
         gU.uProjScale.value.set(tanHalfFov * aspect, tanHalfFov);
         gU.uCameraNear.value = this.camera.near || 0.1;
-        gU.uCameraFar.value = this.camera.far || 1000.0;
+        gU.uCameraFar.value = prepassFar;
         gU.uRadius.value = this.radius;
         gU.uStrength.value = this.strength;
 
@@ -735,8 +760,8 @@ export class HalfResVolumetricSunPass extends Pass {
         this.enabled = false;
         this.depthProvider = options.depthProvider || null;
 
-        const halfW = Math.max(1, Math.floor(width * 0.5));
-        const halfH = Math.max(1, Math.floor(height * 0.5));
+        const halfW = Math.max(1, Math.floor(width * 0.25));
+        const halfH = Math.max(1, Math.floor(height * 0.25));
         this.halfWidth = halfW;
         this.halfHeight = halfH;
 
@@ -817,8 +842,8 @@ export class HalfResVolumetricSunPass extends Pass {
                 tMask: { value: this.maskTarget.texture },
                 uSunScreenPos: { value: new THREE.Vector2(0.5, 0.75) },
                 uDensity: { value: 0.92 },
-                uDecay: { value: 0.935 },
-                uWeight: { value: 0.11 }
+                uDecay: { value: 0.925 },
+                uWeight: { value: 0.145 }
             },
             vertexShader: FULLSCREEN_VERTEX_SHADER,
             fragmentShader: /* glsl */`
@@ -835,7 +860,7 @@ export class HalfResVolumetricSunPass extends Pass {
                 }
 
                 void main() {
-                    const int SAMPLES = 18;
+                    const int SAMPLES = 12;
                     vec2 deltaUv = (vUv - uSunScreenPos) * (uDensity / float(SAMPLES));
                     float jitter = ign(gl_FragCoord.xy);
                     vec2 coord = vUv - deltaUv * jitter;
@@ -941,8 +966,8 @@ export class HalfResVolumetricSunPass extends Pass {
     }
 
     setSize(width, height) {
-        const halfW = Math.max(1, Math.floor(width * 0.5));
-        const halfH = Math.max(1, Math.floor(height * 0.5));
+        const halfW = Math.max(1, Math.floor(width * 0.25));
+        const halfH = Math.max(1, Math.floor(height * 0.25));
         const aspect = width / Math.max(1, height);
         this.maskMaterial.uniforms.uAspect.value = aspect;
         this.compositeMaterial.uniforms.uAspect.value = aspect;
@@ -987,6 +1012,13 @@ export class HalfResVolumetricSunPass extends Pass {
                 }
             }
         }
+
+        // Zero-cost bypass when sun is outside view frustum (avoids full-res HalfFloat copy pass)
+        if (effectiveShaft <= 0.002 && effectiveSheen <= 0.002 && !this.renderToScreen) {
+            this.needsSwap = false;
+            return;
+        }
+        this.needsSwap = true;
 
         if (effectiveShaft > 0.002) {
             const depthTex = typeof this.depthProvider === 'function' ? this.depthProvider() : null;
@@ -1146,12 +1178,17 @@ export class CinematicPostProcessing {
             );
             this.volumetricPass.enabled = false;
 
-            // 2. Cinematic Anime Bloom Pass (Kawase pyramid, half-resolution 0.5x for 75% GPU blur fill-rate saving)
+            // 2. Cinematic Anime Bloom Pass (0.35x resolution cuts bloom fill-rate by ~51% with identical soft glow)
             this.bloomPass = new UnrealBloomPass(
-                new THREE.Vector2(Math.max(1, Math.floor(this.width * 0.5)), Math.max(1, Math.floor(this.height * 0.5))),
+                new THREE.Vector2(Math.max(1, Math.floor(this.width * 0.35)), Math.max(1, Math.floor(this.height * 0.35))),
                 0.15,  // strength: restrained soft glow without blinding glare
                 0.34,  // radius: crisp optical dispersion
                 1.15   // threshold: only true HDR highlights glow gently
+            );
+            const _origBloomSetSize = this.bloomPass.setSize.bind(this.bloomPass);
+            this.bloomPass.setSize = (w, h) => _origBloomSetSize(
+                Math.max(1, Math.floor(w * 0.35)),
+                Math.max(1, Math.floor(h * 0.35))
             );
 
             // 2b. Subtle Shinkai Filmic Color Grading Pass (Linear HDR, right before OutputPass)

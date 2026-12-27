@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HUB_DECK } from './hub-layout.js';
 import { ALPINE_OVERLOOK, CAMPFIRE, CEDAR_WOODS, SUMMIT, TEA_PAVILION, MAPLE_TRAIL, RICE_BRIDGE, isOnMapleBridge, isInVillageCourt, isOnRiverBridge } from './landmark-layout.js';
 import { ABURAYA_APPROACH_TRAIL } from './aburaya-layout.js';
@@ -376,26 +377,36 @@ export class PathSystem {
         this.pathMaterials.push(pathMat);
         this._wirePbrAssetLoader();
 
-        // Generate Ribbon Mesh for Main Path
+        // Generate Ribbon Mesh for Main Path (retains vertex colors for coastal sand blending)
         const mainMesh = this.generateRibbonMesh(this.pathCurve, 120, 2.6, pathMat);
+        pathGroup.name = 'RuralPathNetwork';
         pathGroup.add(mainMesh);
 
+        // Pool all shared-pathMat static ribbons + hilltop viewing pad into 1 single merged draw call
+        const mergedPathGeos = [];
+        const addSharedPathMesh = (mesh) => {
+            const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+            for (const attr of Object.keys(g.attributes)) {
+                if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+                    g.deleteAttribute(attr);
+                }
+            }
+            mergedPathGeos.push(g);
+            mesh.geometry.dispose();
+        };
+
         // Generate Ribbon Mesh for Hilltop Branch
-        const hillMesh = this.generateRibbonMesh(hillCurve, 60, 2.2, pathMat);
-        pathGroup.add(hillMesh);
-        pathGroup.add(this.generateRibbonMesh(approach, 12, 2.12, pathMat));
+        addSharedPathMesh(this.generateRibbonMesh(hillCurve, 60, 2.2, pathMat));
+        addSharedPathMesh(this.generateRibbonMesh(approach, 12, 2.12, pathMat));
 
         // Generate Ribbon Mesh for Bamboo Forest Branch
-        const bambooMesh = this.generateRibbonMesh(bambooCurve, 45, 2.0, pathMat, true);
-        pathGroup.add(bambooMesh);
+        addSharedPathMesh(this.generateRibbonMesh(bambooCurve, 45, 2.0, pathMat, true));
 
         // Generate Ribbon Mesh for Maple Valley Branch
-        const mapleMesh = this.generateRibbonMesh(mapleCurve, 35, 1.8, pathMat, true, 4.2);
-        pathGroup.add(mapleMesh);
+        addSharedPathMesh(this.generateRibbonMesh(mapleCurve, 35, 1.8, pathMat, true, 4.2));
 
         // Generate Ribbon Mesh for Alpine Ascent Branch
-        const alpineMesh = this.generateRibbonMesh(alpineCurve, 50, 2.0, pathMat, true);
-        pathGroup.add(alpineMesh);
+        addSharedPathMesh(this.generateRibbonMesh(alpineCurve, 50, 2.0, pathMat, true));
 
         const links = [
             // Walk from the shopfronts along the north edge of the square to Hanami Lane.
@@ -412,7 +423,7 @@ export class PathSystem {
             this.branchCurves.push(branch);
             const [endX, endZ] = link[link.length - 1];
             const endsAtBridge = endX === RICE_BRIDGE.x + RICE_BRIDGE.span / 2 && endZ === RICE_BRIDGE.z;
-            pathGroup.add(this.generateRibbonMesh(branch, 24, 1.65, pathMat, !endsAtBridge));
+            addSharedPathMesh(this.generateRibbonMesh(branch, 24, 1.65, pathMat, !endsAtBridge));
         }
 
         // Expansion ring dirt/stone trails connecting core Valley to Aburaya, Itomori, Suzume & Umihara
@@ -427,13 +438,24 @@ export class PathSystem {
             const branch = new THREE.CatmullRomCurve3(spec.waypoints.map(([x, z]) =>
                 new THREE.Vector3(x, this.terrainSystem.getTerrainHeight(x, z) + 0.042, z)));
             this.branchCurves.push(branch);
-            pathGroup.add(this.generateRibbonMesh(branch, spec.segments, spec.width, pathMat, spec.roundEnd));
+            addSharedPathMesh(this.generateRibbonMesh(branch, spec.segments, spec.width, pathMat, spec.roundEnd));
         }
 
         // Generate Round Level Gravel Viewing Pad before the bench
         const pad = ALPINE_OVERLOOK.gravelPad;
-        const padMesh = this.buildHilltopViewingPad(pad.x, pad.z, pad.radius, pathMat);
-        pathGroup.add(padMesh);
+        addSharedPathMesh(this.buildHilltopViewingPad(pad.x, pad.z, pad.radius, pathMat));
+
+        if (mergedPathGeos.length > 0) {
+            const mergedGeo = mergeGeometries(mergedPathGeos, false);
+            for (const g of mergedPathGeos) g.dispose();
+            const mergedMesh = new THREE.Mesh(mergedGeo, pathMat);
+            mergedMesh.name = 'RuralPathMergedBranches';
+            mergedMesh.receiveShadow = true;
+            mergedMesh.renderOrder = 2;
+            mergedMesh.matrixAutoUpdate = false;
+            mergedMesh.updateMatrix();
+            pathGroup.add(mergedMesh);
+        }
 
         this.scene.add(pathGroup);
     }

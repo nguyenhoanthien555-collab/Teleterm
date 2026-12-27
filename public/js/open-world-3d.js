@@ -2162,7 +2162,7 @@ export class OpenWorld3D {
 
     initPostProcessing() {
         if (this.postProcessingLoad || this.graphicsSettings.platform === 'mobile') return;
-        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=8')
+        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=9')
             .then(({ CinematicPostProcessing }) => {
                 this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera);
                 if (this.dayNightCycle) this.dayNightCycle.postProcessing = this.postProcessing;
@@ -3569,14 +3569,21 @@ export class OpenWorld3D {
             this.qualityScaler.update(frameMs / 1000);
         }
 
-        // 3l. Update Diegetic Terminal Kiosk (Interactive 3D screen at Hub)
+        // 3l. Update Diegetic Terminal Kiosk (distance-gated beyond 48m from Hub)
         if (!inForest && this.diegeticKiosk && this.player) {
-            this.diegeticKiosk.update(delta);
+            const kdx = this.player.position.x - 12;
+            const kdz = this.player.position.z + 10;
+            if (kdx * kdx + kdz * kdz <= 48 * 48) {
+                this.diegeticKiosk.update(delta);
+            }
         }
 
-        // 3m. Update Time-of-Day Quest Manager
+        // 3m. Update Time-of-Day Quest Manager (throttled to every 15 frames)
         if (!inForest && this.timeOfDayQuestManager && this.dayNightCycle) {
-            this.timeOfDayQuestManager.update();
+            this._perfFrameTick = ((this._perfFrameTick || 0) + 1);
+            if (this._perfFrameTick % 15 === 0) {
+                this.timeOfDayQuestManager.update();
+            }
         }
 
         // 3n. Update Spatial Party Boombox Audio Position
@@ -3584,10 +3591,15 @@ export class OpenWorld3D {
             window.spatialBoomboxManager.update(delta);
         }
 
-        // 3o. Update Zen Garden Pomodoro Focus System & Auras
+        // 3o. Update Zen Garden Pomodoro Focus System & Auras (skip when idle and >55m away)
         const pomodoroSys = this.zenGardenPomodoro || window.zenGardenPomodoro;
         if (pomodoroSys) {
-            pomodoroSys.update(delta, this.player ? this.player.position : null);
+            const pPos = this.player?.position;
+            const zdx = pPos ? (pPos.x - 36) : 0;
+            const zdz = pPos ? (pPos.z + 26) : 0;
+            if (pomodoroSys.state !== 'IDLE' || !pPos || (zdx * zdx + zdz * zdz <= 55 * 55)) {
+                pomodoroSys.update(delta, pPos || null);
+            }
         }
 
         // 4. Update 3D Comic Speech Bubbles

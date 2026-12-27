@@ -17,6 +17,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const TORII_DESTINATIONS = [
     {
@@ -146,6 +147,21 @@ export class ToriiWarpSystem {
             transparent: true, opacity: .75, depthWrite: false, blending: THREE.AdditiveBlending
         });
 
+        // Shared non-indexed geometry pools merged across all Torii gates (kept in sibling group so toriiWarp.group.children stays strictly the 6 shrineRoots)
+        const vermilionShadowGeos = [];
+        const vermilionFlatGeos = [];
+        const blackLacqueredGeos = [];
+        const neonRingGeos = [];
+        const pushTransformed = (pool, geo, px, py, pz, groundY, destX, destZ, rotY) => {
+            const g = geo.index ? geo.toNonIndexed() : geo.clone();
+            if (g.attributes.uv) g.deleteAttribute('uv');
+            g.translate(px, py, pz);
+            g.rotateY(rotY);
+            g.translate(destX, groundY, destZ);
+            g.computeVertexNormals();
+            pool.push(g);
+        };
+
         TORII_DESTINATIONS.forEach((dest) => {
             const shrineRoot = new THREE.Group();
             shrineRoot.userData = { destination: dest };
@@ -168,56 +184,43 @@ export class ToriiWarpSystem {
 
             shrineRoot.position.set(dest.pos.x, groundY, dest.pos.z);
 
-            // 1. Two Main Pillars
+            // 1. Two Main Pillars (shadow-casting vermilion batch)
             const pillarGeo = new THREE.CylinderGeometry(0.22, 0.26, 4.2, 12);
-            const pillarLeft = new THREE.Mesh(pillarGeo, pillarMat);
-            pillarLeft.position.set(-1.8, 2.1, 0);
-            pillarLeft.castShadow = true;
-            shrineRoot.add(pillarLeft);
-
-            const pillarRight = new THREE.Mesh(pillarGeo, pillarMat);
-            pillarRight.position.set(1.8, 2.1, 0);
-            pillarRight.castShadow = true;
-            shrineRoot.add(pillarRight);
+            pushTransformed(vermilionShadowGeos, pillarGeo, -1.8, 2.1, 0, groundY, dest.pos.x, dest.pos.z, rotY);
+            pushTransformed(vermilionShadowGeos, pillarGeo, 1.8, 2.1, 0, groundY, dest.pos.x, dest.pos.z, rotY);
+            pillarGeo.dispose();
 
             // Pillar Bases (Extended Black stone plinths to prevent air gaps on slopes)
             for (const [pillarX, terrainY] of [[-r, yL], [r, yR]]) {
                 const height = groundY - terrainY + 0.61;
-                const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.43, height, 12), blackLacqueredMat);
-                base.position.set(pillarX, 0.35 - height / 2, 0);
-                shrineRoot.add(base);
+                const baseGeo = new THREE.CylinderGeometry(0.35, 0.43, height, 12);
+                pushTransformed(blackLacqueredGeos, baseGeo, pillarX, 0.35 - height / 2, 0, groundY, dest.pos.x, dest.pos.z, rotY);
+                baseGeo.dispose();
             }
 
             // 2. Horizontal Beams (Kasagi & Shimaki)
             const topBeamGeo = new THREE.BoxGeometry(4.8, 0.32, 0.45);
-            const topBeam = new THREE.Mesh(topBeamGeo, pillarMat);
-            topBeam.position.set(0, 4.1, 0);
-            topBeam.castShadow = true;
-            shrineRoot.add(topBeam);
+            pushTransformed(vermilionShadowGeos, topBeamGeo, 0, 4.1, 0, groundY, dest.pos.x, dest.pos.z, rotY);
+            topBeamGeo.dispose();
 
             // Curved Cap Roof Lintel (Black lacquered top)
             const capGeo = new THREE.BoxGeometry(5.1, 0.14, 0.52);
-            const capMesh = new THREE.Mesh(capGeo, blackLacqueredMat);
-            capMesh.position.set(0, 4.3, 0);
-            shrineRoot.add(capMesh);
+            pushTransformed(blackLacqueredGeos, capGeo, 0, 4.3, 0, groundY, dest.pos.x, dest.pos.z, rotY);
+            capGeo.dispose();
 
             // Tie-Beam (Nuki) - Underneath top beam; keep castShadow false for shadow budget compliance
             const tieBeamGeo = new THREE.BoxGeometry(4.2, 0.22, 0.28);
-            const tieBeam = new THREE.Mesh(tieBeamGeo, pillarMat);
-            tieBeam.position.set(0, 3.3, 0);
-            tieBeam.castShadow = false;
-            shrineRoot.add(tieBeam);
+            pushTransformed(vermilionFlatGeos, tieBeamGeo, 0, 3.3, 0, groundY, dest.pos.x, dest.pos.z, rotY);
+            tieBeamGeo.dispose();
 
             // 3. Central Glowing Cyber Tablet / Crest
             const tabletGeo = new THREE.BoxGeometry(0.6, 0.8, 0.08);
-            const tabletMesh = new THREE.Mesh(tabletGeo, blackLacqueredMat);
-            tabletMesh.position.set(0, 3.7, 0);
-            shrineRoot.add(tabletMesh);
+            pushTransformed(blackLacqueredGeos, tabletGeo, 0, 3.7, 0, groundY, dest.pos.x, dest.pos.z, rotY);
+            tabletGeo.dispose();
 
             const ringGeo = new THREE.TorusGeometry(0.18, 0.03, 8, 16);
-            const ringMesh = new THREE.Mesh(ringGeo, neonGlowMat);
-            ringMesh.position.set(0, 3.7, 0.05);
-            shrineRoot.add(ringMesh);
+            pushTransformed(neonRingGeos, ringGeo, 0, 3.7, 0.05, groundY, dest.pos.x, dest.pos.z, rotY);
+            ringGeo.dispose();
 
             // 4. Ground Teleportation Ring (Pedestal)
             const groundRingGeo = new THREE.RingGeometry(1.68, 1.75, 64);
@@ -272,6 +275,30 @@ export class ToriiWarpSystem {
                 groundY
             });
         });
+
+        // Build sibling static batch (4 merged meshes instead of 42 individual gate meshes)
+        const staticBatchGroup = new THREE.Group();
+        staticBatchGroup.name = 'ToriiWarpStaticBatch';
+        const addMergedBatch = (pool, mat, castShadow, label) => {
+            if (pool.length === 0) return;
+            const merged = mergeGeometries(pool, false);
+            for (const g of pool) g.dispose();
+            const mesh = new THREE.Mesh(merged, mat);
+            mesh.name = label;
+            mesh.castShadow = castShadow;
+            mesh.receiveShadow = true;
+            mesh.matrixAutoUpdate = false;
+            mesh.updateMatrix();
+            staticBatchGroup.add(mesh);
+        };
+        addMergedBatch(vermilionShadowGeos, pillarMat, true, 'ToriiVermilionPillars');
+        addMergedBatch(vermilionFlatGeos, pillarMat, false, 'ToriiVermilionTieBeams');
+        addMergedBatch(blackLacqueredGeos, blackLacqueredMat, false, 'ToriiBlackLacquer');
+        addMergedBatch(neonRingGeos, neonGlowMat, false, 'ToriiCrestRings');
+        staticBatchGroup.matrixAutoUpdate = false;
+        staticBatchGroup.updateMatrix();
+        this.staticBatchGroup = staticBatchGroup;
+        this.scene.add(staticBatchGroup);
 
         this.scene.add(toriiGroup);
         this.group = toriiGroup;

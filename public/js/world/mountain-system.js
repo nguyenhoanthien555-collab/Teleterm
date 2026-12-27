@@ -1,6 +1,7 @@
 import { ALPINE_CRAGS } from './landmark-layout.js';
 import { buildNorthernTrail } from './northern-trail.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * DISTANT MOUNTAIN BACKDROP & 3D ALPINE FOOTHILLS CRAGS SYSTEM (V5 MASTERWORK)
@@ -396,10 +397,17 @@ export class MountainSystem {
 
         const snow = new THREE.Color(0xe6efef);
 
-        // 16 Major Alpine Massifs along the northern ridgeline z in [-78, -44]
+        // 16 Major Alpine Massifs merged into 1 single draw call along the northern ridgeline z in [-78, -44]
+        const cragGeos = [];
+        const tmpMat = new THREE.Matrix4();
+        const tmpPos = new THREE.Vector3();
+        const tmpQuat = new THREE.Quaternion();
+        const tmpEuler = new THREE.Euler(0.12, 0, -0.08);
+        const tmpScale = new THREE.Vector3();
+
         ALPINE_CRAGS.forEach(c => {
             const gy = this.terrain ? this.terrain.getTerrainHeight(c.x, c.z) : 6.0;
-            const granite = new THREE.DodecahedronGeometry(1, 3);
+            const granite = new THREE.DodecahedronGeometry(1, 2);
             const vertices = granite.attributes.position;
             const colors = [];
             const foot = new THREE.Color(0x53624d);
@@ -421,18 +429,28 @@ export class MountainSystem {
                 colors.push(color.r, color.g, color.b);
             }
             granite.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-            granite.computeVertexNormals();
-            const cragMesh = new THREE.Mesh(granite, graniteMat);
-            cragMesh.position.set(c.x, gy + c.sy * 0.42, c.z);
-            cragMesh.scale.set(c.sx, c.sy, c.sz);
-            cragMesh.rotation.set(0.12, c.rotY, -0.08);
-            cragMesh.castShadow = false; // Distant alpine mountain crags (z: -120 to -180m) do not cast dynamic shadow
-            cragMesh.receiveShadow = true;
-            cragMesh.matrixAutoUpdate = false;
-            cragMesh.updateMatrix();
-            cragGroup.add(cragMesh);
-
+            const nonIdx = granite.index ? granite.toNonIndexed() : granite;
+            if (nonIdx !== granite) granite.dispose();
+            nonIdx.computeVertexNormals();
+            tmpPos.set(c.x, gy + c.sy * 0.42, c.z);
+            tmpEuler.set(0.12, c.rotY, -0.08);
+            tmpQuat.setFromEuler(tmpEuler);
+            tmpScale.set(c.sx, c.sy, c.sz);
+            tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+            nonIdx.applyMatrix4(tmpMat);
+            // Strip uv if inconsistent across geometries
+            if (nonIdx.attributes.uv) nonIdx.deleteAttribute('uv');
+            cragGeos.push(nonIdx);
         });
+
+        const mergedCrags = mergeGeometries(cragGeos, false);
+        for (const g of cragGeos) g.dispose();
+        const cragMesh = new THREE.Mesh(mergedCrags, graniteMat);
+        cragMesh.castShadow = false; // Distant alpine mountain crags (z: -120 to -180m) do not cast dynamic shadow
+        cragMesh.receiveShadow = true;
+        cragMesh.matrixAutoUpdate = false;
+        cragMesh.updateMatrix();
+        cragGroup.add(cragMesh);
 
         cragGroup.matrixAutoUpdate = false;
         cragGroup.updateMatrix();

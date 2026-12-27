@@ -259,9 +259,13 @@ export class StreamingGrassSystem {
 
                  // Instance world anchor (from instanceMatrix translation column)
                  vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-
-                 // Smooth distance fade at outer edge of 32m ring (zero popping!)
                  float distToPlayer = length(instOrigin.xz - uPlayerPos.xz);
+
+                 // Early-out inactive slots & thin outer-ring tufts beyond 19.5m before wind/parting math
+                 if (aGrassMeta.w <= 0.001 || (distToPlayer > 19.5 && fract(aGrassMeta.x * 13.73) > 0.52)) {
+                     transformed = vec3(0.0);
+                 } else {
+                 // Smooth distance fade at outer edge of 32m ring (zero popping!)
                  float edgeFade = 1.0 - smoothstep(uRingRadius - 4.5, uRingRadius, distToPlayer);
                  transformed *= edgeFade;
 
@@ -305,7 +309,8 @@ export class StreamingGrassSystem {
                      dot(worldDisp, axX) / lenX,
                      dot(worldDisp, axY) / lenY,
                      dot(worldDisp, axZ) / lenZ
-                 );`
+                 );
+                 }`
             );
 
             shader.fragmentShader = shader.fragmentShader.replace(
@@ -339,6 +344,7 @@ export class StreamingGrassSystem {
 
         this.mesh = new THREE.InstancedMesh(this.geometry, this.material, this.instanceCount);
         this.mesh.name = 'StreamingGrassField';
+        this.mesh.userData.skipGTAO = true;
         this.mesh.frustumCulled = false;
         this.mesh.receiveShadow = true;
         this.mesh.castShadow = false;
