@@ -27,6 +27,15 @@ function getKumorinNeedleMap() {
 
 const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi' ? vi : en);
 
+export const ITOMORI_RARE_FISH = Object.freeze([
+    'itomori_comet_carp',
+    'itomori_twilight_ayu',
+    'itomori_jade_eel'
+]);
+
+const ITOMORI_OVERLOOK_BENCH = Object.freeze({ x: 105.5, y: 22.54, z: -104.0 });
+const ITOMORI_OMIKUJI_POS = Object.freeze({ x: 99.0, y: 22.4, z: -100.0 });
+
 function createMoteTexture() {
     if (typeof document === 'undefined') {
         const size = 16;
@@ -88,6 +97,7 @@ export class ItomoriSystem {
         this.scene = scene;
         this.collisionSystem = collisionSystem;
         this.onToast = options.onToast || null;
+        this.onActivityComplete = options.onActivityComplete || null;
 
         this.group = new THREE.Group();
         this.group.name = 'ItomoriSanctuary';
@@ -96,6 +106,13 @@ export class ItomoriSystem {
         this.elapsed = 0;
         this.prayerBurst = 0;
         this._nextPrayAt = 0;
+        this.katawareShowerRemaining = 0;
+        this.katawareShowerDuration = 15;
+        this._katawareGame = null;
+        this._katawareMoodApplied = false;
+        this._overlookSeated = false;
+        this._savedOverlookCam = null;
+        this._nextFishHintAt = 0;
 
         this.lakeMaterial = null;
         this.godRayMaterial = null;
@@ -1721,22 +1738,37 @@ export class ItomoriSystem {
             this._canopyWind.value = this.elapsed;
         }
 
-        // Compute Kataware-doki factor from shared atmosphere uniform or timeOfDay
-        const kataware = atmosphereUniforms?.uKatawareFactor?.value ?? (
+        // Compute Kataware-doki factor from shared atmosphere uniform or timeOfDay,
+        // boosted temporarily during the 15s Kumihimo & Twin Tiamat Comet Shower!
+        let showerBoost = 0;
+        if (this.katawareShowerRemaining > 0) {
+            this.katawareShowerRemaining = Math.max(0, this.katawareShowerRemaining - dt);
+            showerBoost = Math.min(1, this.katawareShowerRemaining / 2.2);
+            if (this.katawareShowerRemaining === 0 && this._katawareMoodApplied) {
+                this._katawareMoodApplied = false;
+                const g = this._katawareGame;
+                if (g && !g.inIsolatedRealm) {
+                    g.dayNightCycle?.setEnvironmentMoodOverride?.(null);
+                }
+            }
+        }
+
+        const baseKataware = atmosphereUniforms?.uKatawareFactor?.value ?? (
             THREE.MathUtils.smoothstep(timeOfDay, 17.5, 17.95) *
             (1.0 - THREE.MathUtils.smoothstep(timeOfDay, 18.4, 18.75))
         );
+        const kataware = Math.max(baseKataware, showerBoost);
         const isWarmHour = timeOfDay < 6.5 || timeOfDay > 17.0;
         const glowBias = Math.max(isWarmHour ? 1.0 : 0.38, kataware);
 
         if (this.haloPoints?.material) {
             const pulse = 0.90 + 0.10 * Math.sin(this.elapsed * 2.1);
-            this.haloPoints.material.opacity = (0.22 + 0.34 * glowBias + 0.18 * this.prayerBurst) * pulse;
+            this.haloPoints.material.opacity = (0.22 + 0.34 * glowBias + 0.18 * this.prayerBurst + 0.20 * showerBoost) * pulse;
         }
 
         if (this.godRayMaterial) {
             const daySun = THREE.MathUtils.smoothstep(timeOfDay, 6.0, 8.2) * (1.0 - THREE.MathUtils.smoothstep(timeOfDay, 18.6, 19.8));
-            const rayAmp = Math.max(daySun * 0.14, kataware * 0.22) + this.prayerBurst * 0.12;
+            const rayAmp = Math.max(daySun * 0.14, kataware * 0.24) + this.prayerBurst * 0.12 + showerBoost * 0.18;
             this.godRayMaterial.uniforms.uTime.value = this.elapsed;
             this.godRayMaterial.uniforms.uKatawareFactor.value = kataware;
             this.godRayMaterial.uniforms.uIntensity.value = rayAmp;
@@ -1772,14 +1804,14 @@ export class ItomoriSystem {
         if (this.motePoints && distSq < 150 * 150) {
             const pos = this.motePoints.geometry.attributes.position;
             const { x: gx, y: gy, z: gz } = GOSHINBOKU_SHRINE;
-            const speedBoost = 1.0 + this.prayerBurst * 2.4;
+            const speedBoost = 1.0 + this.prayerBurst * 2.4 + showerBoost * 1.9;
 
             for (let i = 0; i < this._moteSeeds.length; i++) {
                 const s = this._moteSeeds[i];
                 s.yOff += dt * s.speed * speedBoost;
                 if (s.yOff > 8.6) s.yOff -= 8.1;
-                const ang = s.ang + this.elapsed * (0.14 + this.prayerBurst * 0.45);
-                const swirlR = s.rad + Math.sin(this.elapsed * 0.9 + s.phase) * 0.28;
+                const ang = s.ang + this.elapsed * (0.14 + this.prayerBurst * 0.45 + showerBoost * 0.65);
+                const swirlR = s.rad + Math.sin(this.elapsed * 0.9 + s.phase) * (0.28 + showerBoost * 0.42);
                 pos.setXYZ(
                     i,
                     gx + Math.cos(ang) * swirlR,
@@ -1788,27 +1820,252 @@ export class ItomoriSystem {
                 );
             }
             pos.needsUpdate = true;
-            this.motePoints.material.opacity = 0.26 + 0.34 * Math.max(kataware, isWarmHour ? 0.65 : 0.15) + 0.42 * this.prayerBurst;
-            this.motePoints.material.size = 0.22 + 0.16 * this.prayerBurst + 0.06 * kataware;
+            this.motePoints.material.opacity = Math.min(1, 0.26 + 0.34 * Math.max(kataware, isWarmHour ? 0.65 : 0.15) + 0.42 * this.prayerBurst + 0.28 * showerBoost);
+            this.motePoints.material.size = 0.22 + 0.16 * this.prayerBurst + 0.06 * kataware + 0.14 * showerBoost;
         }
     }
 
     /**
-     * Proximity prompt beneath Sacred Goshinboku (125, -130) within 4.8m.
-     * Never registers a new InteractionManager anchor (preserves 42-anchor invariant!).
+     * Item 32: Caldera Island & causeway water-edge fishing spot hook.
+     */
+    isCalderaFishingSpot(pos) {
+        if (!pos) return false;
+        const distIsland = Math.hypot(pos.x - ITOMORI_CRATER.cx, pos.z - ITOMORI_CRATER.cz);
+        const onIslandShore = distIsland >= 3.2 && distIsland <= ITOMORI_CRATER.islandRadius + 1.2;
+        const onCausewayWater = Math.abs(pos.x - ITOMORI_CAUSEWAY.cx) <= 2.4 &&
+            pos.z >= ITOMORI_CAUSEWAY.minZ - 0.5 && pos.z <= -114.5;
+        return onIslandShore || onCausewayWater;
+    }
+
+    pickCalderaRareFish(rand = Math.random) {
+        const idx = Math.floor(Math.max(0, Math.min(0.999999, rand())) * ITOMORI_RARE_FISH.length);
+        return ITOMORI_RARE_FISH[idx];
+    }
+
+    /**
+     * Item 30: Trigger 15-second Kataware-doki Sunset & Twin Tiamat Comet Shower.
+     */
+    triggerKatawareShower(game = null, durationSec = 15, opts = {}) {
+        const dur = Math.max(3, Number(durationSec) || 15);
+        this.katawareShowerDuration = dur;
+        this.katawareShowerRemaining = Math.max(this.katawareShowerRemaining, dur);
+        this.prayerBurst = 1.0;
+        if (game) this._katawareGame = game;
+
+        const g = game || this._katawareGame;
+        if (g && !g.inIsolatedRealm) {
+            g.dayNightCycle?.setEnvironmentMoodOverride?.('kataware');
+            g.postProcessing?.setGradingMood?.('kataware');
+            this._katawareMoodApplied = true;
+        }
+
+        if (g?.spatialAudioZoneManager?.ringShrineBell) {
+            g.spatialAudioZoneManager.ringShrineBell();
+        } else {
+            this.playShrineBellChime();
+        }
+
+        const msg = opts.remote
+            ? lang(
+                '☄ Hoàng hôn Kataware-doki bừng sáng trên hồ Itomori — Mưa Sao Chổi Tiamat đôi đang rơi!',
+                '☄ Kataware-doki glows across Itomori Crater — the Twin Tiamat Comet Shower fills the twilight sky!'
+            )
+            : lang(
+                '☄ Bạn dâng Kuchikamizake & buộc sợi chỉ đỏ Kumihimo — 15 giây Kataware-doki và Mưa Sao Chổi Tiamat đôi bừng sáng!',
+                '☄ You offer Kuchikamizake & tie the crimson Kumihimo — 15 seconds of Kataware-doki and Twin Tiamat Comet Shower ignite!'
+            );
+        const toast = g?.onToast || this.onToast;
+        if (typeof toast === 'function') toast(msg, 'success');
+
+        if (!opts.remote) {
+            this._emitActivity('itomori_kumihimo', { durationSec: dur, stamp: 'itomori_kumihimo' });
+        }
+        return true;
+    }
+
+    offerKumihimo(game = null) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (now < this._nextPrayAt) return false;
+        this._nextPrayAt = now + 3800;
+
+        if (game?.playPlayerEmote) {
+            const played = game.playPlayerEmote('TieKumihimo');
+            if (played === false) {
+                const prayed = game.playPlayerEmote('Pray');
+                if (prayed === false) game.playPlayerEmote('Bow');
+            }
+        }
+        return this.triggerKatawareShower(game, 15, { remote: false });
+    }
+
+    /**
+     * Item 29: Suga Overlook Deck Bench sit prompt facing the emerald caldera lake.
+     */
+    sitAtOverlookBench(game = null) {
+        if (!game?.player) {
+            this._emitActivity('itomori_overlook_bench', { seated: false });
+            return false;
+        }
+        if (this._overlookSeated && game.playerEmote) {
+            this._overlookSeated = false;
+            game.cancelPlayerAction?.();
+            if (this._savedOverlookCam && game.targetCameraRotation) {
+                game.targetCameraRotation.yaw = this._savedOverlookCam.yaw;
+                game.targetCameraRotation.pitch = this._savedOverlookCam.pitch;
+                if (typeof this._savedOverlookCam.dist === 'number') {
+                    game.targetCameraDistance = this._savedOverlookCam.dist;
+                }
+            }
+            this._savedOverlookCam = null;
+            return true;
+        }
+
+        game.teleportPlayer?.(ITOMORI_OVERLOOK_BENCH.x, ITOMORI_OVERLOOK_BENCH.z);
+        game.player.position.y = ITOMORI_OVERLOOK_BENCH.y;
+        const dx = ITOMORI_CRATER.cx - ITOMORI_OVERLOOK_BENCH.x;
+        const dz = ITOMORI_CRATER.cz - ITOMORI_OVERLOOK_BENCH.z;
+        game.player.rotation.y = Math.atan2(dx, dz);
+
+        if (game.targetCameraRotation) {
+            this._savedOverlookCam = {
+                yaw: game.targetCameraRotation.yaw,
+                pitch: game.targetCameraRotation.pitch,
+                dist: game.targetCameraDistance
+            };
+            game.targetCameraRotation.yaw = Math.atan2(-dx, -dz);
+            game.targetCameraRotation.pitch = 0.08;
+            if (typeof game.targetCameraDistance === 'number') {
+                game.targetCameraDistance = 5.4;
+            }
+        }
+
+        game.playPlayerEmote?.('Meditate');
+        this._overlookSeated = true;
+        const toast = game.onToast || this.onToast;
+        toast?.(
+            lang(
+                'Bạn ngồi trên băng ghế Đài Quan Sát Suga — cả hồ miệng núi lửa Itomori và vệt sao chổi trải rộng trước mắt.',
+                'You sit on the Suga Overlook bench — Itomori Crater Lake and the comet sky unfold before you.'
+            ),
+            'info'
+        );
+        this._emitActivity('itomori_overlook_bench', { seated: true });
+        return true;
+    }
+
+    /**
+     * Item 32: Caldera Island fishing spot hook returning a rare Itomori fish hint.
+     */
+    castCalderaLine(game = null) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (now < this._nextFishHintAt) return null;
+        this._nextFishHintAt = now + 2600;
+
+        const fishId = this.pickCalderaRareFish();
+        const fishNames = {
+            itomori_comet_carp: lang('Cá Chép Sao Chổi Itomori', 'Itomori Comet Carp'),
+            itomori_twilight_ayu: lang('Cá Ayu Hoàng Hôn Itomori', 'Itomori Twilight Ayu'),
+            itomori_jade_eel: lang('Lươn Ngọc Bích Miệng Núi Lửa', 'Itomori Jade Eel')
+        };
+        if (game?.zenFishing && typeof game.zenFishing.startFishing === 'function' && game.zenFishing.state === 'IDLE') {
+            game.zenFishing.nextRareFishHint = fishId;
+            try { game.zenFishing.startFishing(); } catch { /* optional */ }
+        }
+        const toast = game?.onToast || this.onToast;
+        toast?.(
+            lang(
+                `🎣 Mặt hồ miệng núi lửa gợn sóng bạc — có bóng ${fishNames[fishId]} bơi dưới làn nước ngọc!`,
+                `🎣 Silver ripples cross the caldera mirror — a rare ${fishNames[fishId]} shimmers beneath the jade surface!`
+            ),
+            'info'
+        );
+        this._emitActivity('itomori_fishing', { fishId });
+        return fishId;
+    }
+
+    _emitActivity(activityId, payload = {}) {
+        if (typeof this.onActivityComplete === 'function') {
+            this.onActivityComplete(activityId, payload);
+            return;
+        }
+        try {
+            if (typeof window !== 'undefined') {
+                const client = window.multiplayerClient;
+                client?.recordPilgrimageActivity?.('itomori', activityId, payload);
+                if (activityId === 'itomori_kumihimo') {
+                    client?.sendLandmarkEvent?.('itomori_kumihimo', { durationMs: (payload.durationSec || 15) * 1000 });
+                }
+                window.goshuinchoModal?.recordActivity?.(activityId, { ...payload, landmarkId: 'itomori' });
+            }
+        } catch { /* ignore */ }
+    }
+
+    /**
+     * Proximity prompts across Itomori Sanctuary (Goshinboku Kumihimo, Suga Overlook Bench,
+     * Rim Torii Omikuji delegation, and Caldera Island rare fishing spot).
+     * Preserves the 42-anchor invariant cleanly!
      */
     getNearbyPrompt(playerPos) {
         if (!playerPos) return null;
-        const dist = Math.hypot(playerPos.x - GOSHINBOKU_SHRINE.x, playerPos.z - GOSHINBOKU_SHRINE.z);
-        if (dist > GOSHINBOKU_SHRINE.promptRadius) return null;
 
-        return {
-            id: 'itomori_goshinboku_pray',
-            key: 'E',
-            label: lang('Cầu nguyện dưới cây Thần Goshinboku', 'Pray beneath Sacred Goshinboku'),
-            pos: { x: GOSHINBOKU_SHRINE.x, y: GOSHINBOKU_SHRINE.y, z: GOSHINBOKU_SHRINE.z },
-            trigger: (game) => this.interact(game)
-        };
+        // 1. Goshinboku Hollow Shrine Alcove (Item 30)
+        const distShrine = Math.hypot(playerPos.x - GOSHINBOKU_SHRINE.x, playerPos.z - GOSHINBOKU_SHRINE.z);
+        if (distShrine <= GOSHINBOKU_SHRINE.promptRadius) {
+            return {
+                id: 'itomori_kumihimo',
+                key: 'E',
+                label: lang('Dâng Kuchikamizake & Buộc Dây Đỏ Kumihimo', 'Offer Kuchikamizake & Tie Red Kumihimo'),
+                pos: { x: GOSHINBOKU_SHRINE.x, y: GOSHINBOKU_SHRINE.y, z: GOSHINBOKU_SHRINE.z },
+                trigger: (game) => this.offerKumihimo(game)
+            };
+        }
+
+        // 2. Suga Overlook Deck Bench (Item 29)
+        const distBench = Math.hypot(playerPos.x - ITOMORI_OVERLOOK_BENCH.x, playerPos.z - ITOMORI_OVERLOOK_BENCH.z);
+        if (distBench <= 2.4) {
+            return {
+                id: 'itomori_overlook_bench',
+                key: 'E',
+                label: this._overlookSeated
+                    ? lang('Đứng dậy khỏi đài quan sát', 'Stand up from overlook bench')
+                    : lang('Ngồi ngắm hồ miệng núi lửa', 'Sit & Watch Caldera Lake'),
+                pos: { x: ITOMORI_OVERLOOK_BENCH.x, y: ITOMORI_OVERLOOK_BENCH.y, z: ITOMORI_OVERLOOK_BENCH.z },
+                trigger: (game) => this.sitAtOverlookBench(game)
+            };
+        }
+
+        // 3. Rim Torii Omikuji Fortune Rack (Item 31)
+        const distOmikuji = Math.hypot(playerPos.x - ITOMORI_OMIKUJI_POS.x, playerPos.z - ITOMORI_OMIKUJI_POS.z);
+        if (distOmikuji <= 2.8) {
+            return {
+                id: 'itomori_omikuji',
+                key: 'E',
+                label: lang('Rút quẻ Omikuji', 'Draw Omikuji Fortune'),
+                pos: { x: ITOMORI_OMIKUJI_POS.x, y: ITOMORI_OMIKUJI_POS.y, z: ITOMORI_OMIKUJI_POS.z },
+                trigger: (game) => {
+                    if (game?.landmarkActivities?.interact) {
+                        return game.landmarkActivities.interact('itomori_omikuji', game);
+                    }
+                    const toast = game?.onToast || this.onToast;
+                    toast?.(lang('🎋 Quẻ Đại Cát (大吉) — Sợi chỉ đỏ musubi đang dẫn lối cho bạn!', '🎋 Great Blessing (大吉) — The crimson thread of musubi guides your path!'), 'success');
+                    this._emitActivity('itomori_omikuji', { fortune: 'dai_kichi', tied: false });
+                    return true;
+                }
+            };
+        }
+
+        // 4. Caldera Island Fishing Spot (Item 32)
+        if (this.isCalderaFishingSpot(playerPos)) {
+            return {
+                id: 'itomori_fishing',
+                key: 'E',
+                label: lang('Câu cá hồ miệng núi lửa', 'Fish Caldera Lake'),
+                pos: { x: playerPos.x, y: ITOMORI_CRATER.islandY, z: playerPos.z },
+                trigger: (game) => this.castCalderaLine(game)
+            };
+        }
+
+        return null;
     }
 
     actionAt(playerPos) {
@@ -1816,33 +2073,7 @@ export class ItomoriSystem {
     }
 
     interact(game = null) {
-        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        if (now < this._nextPrayAt) return false;
-        this._nextPrayAt = now + 3800;
-
-        this.prayerBurst = 1.0;
-
-        if (game?.playPlayerEmote) {
-            const played = game.playPlayerEmote('Pray');
-            if (played === false) {
-                game.playPlayerEmote('Bow');
-            }
-        }
-        if (game?.spatialAudioZoneManager?.ringShrineBell) {
-            game.spatialAudioZoneManager.ringShrineBell();
-        } else {
-            this.playShrineBellChime();
-        }
-
-        const msg = lang(
-            'Gió hoàng hôn khẽ lay dây shimenawa dưới tán cây Thần Goshinboku — sợi chỉ đỏ musubi nối liền hai bờ thời gian.',
-            'Twilight wind stirs the shimenawa beneath Sacred Goshinboku — the crimson thread of musubi binds time across the crater.'
-        );
-        const toast = game?.onToast || this.onToast;
-        if (typeof toast === 'function') {
-            toast(msg, 'info');
-        }
-        return true;
+        return this.offerKumihimo(game);
     }
 
     playShrineBellChime() {

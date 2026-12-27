@@ -197,6 +197,10 @@
             <button id="btn-open-fish-dex" class="cyber-btn-nav" title="Zen Fish Dex Encyclopedia (Alt + F)" aria-label="Fish Dex Encyclopedia (Alt + F)">
                 <span class="tt-icon" data-icon="fish" data-size="15"></span> <span>Fish Dex</span>
             </button>
+            <!-- Goshuincho 7-Landmark Stamp Book Trigger (J) -->
+            <button id="btn-open-goshuincho" class="cyber-btn-nav" type="button" aria-haspopup="dialog" aria-controls="modal-goshuincho" aria-keyshortcuts="J" title="Goshuincho 7-Landmark Stamp Book (J)" aria-label="Goshuincho 7-Landmark Stamp Book (J)" data-i18n-title="nav_goshuincho_title">
+                <span class="tt-icon" data-icon="book-open" data-size="15"></span> <span data-i18n="nav_goshuincho">Goshuincho</span>
+            </button>
             <button id="btn-nav-mode" class="cyber-btn-nav active" title="Toggle Explore / Focus Mode" aria-label="Toggle Explore and Focus Mode">
                 <span id="nav-mode-icon" class="tt-icon" data-icon="compass" data-size="15"></span> <span id="nav-mode-text" data-i18n="nav_mode_explore">Explore</span>
             </button>
@@ -1416,9 +1420,13 @@
                                         <option value="0.8" data-i18n="gfx_res_low">Low (0.8x) — GPU Saver</option>
                                         <option value="1" data-i18n="gfx_res_med">Medium (1.0x) — Standard Sharp</option>
                                         <option value="1.25" data-i18n="gfx_res_high">High (1.25x) — Super Smooth</option>
-                                        <option value="1.5" data-i18n="gfx_res_max">Max (1.5x / Native) — Ultra Crisp</option>
-                                        <option value="2" data-i18n="gfx_res_realism">Realism (2.0x Native) — Photoreal</option>
+                                        <option value="1.5" data-i18n="gfx_res_max">Max (1.5x / Smart DRS) — Ultra Crisp</option>
+                                        <option value="2" data-i18n="gfx_res_realism">4K Native (2.0x) — High-End GPU</option>
                                     </select>
+                                    <label class="gfx-toggle-row" style="margin-top:8px;">
+                                        <span data-i18n="gfx_extreme4k_enable">4K Native (2.0x) — High-End GPU Opt-In</span>
+                                        <input type="checkbox" id="gfx-realism-extreme-4k" class="gfx-checkbox">
+                                    </label>
                                 </div>
 
                                 <!-- Anti-Aliasing -->

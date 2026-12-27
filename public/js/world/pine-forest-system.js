@@ -27,6 +27,35 @@ export class PineForestSystem {
         this.crownTier3Mesh = null;
         this.boulderMesh = null;
         this.count = 75 + cedarRows.length;
+        this._sunDirUniform = { value: new THREE.Vector3(0.35, 0.78, 0.52).normalize() };
+        this._sunColorUniform = { value: new THREE.Color(0xfff0d4) };
+        this._explicitSunSynced = false;
+    }
+
+    /**
+     * Update sun direction (and optional warm sunlight color) for backlit pine needle SSS.
+     */
+    setSunDirection(dir, sunColor = null) {
+        if (dir && typeof dir.x === 'number') {
+            this._sunDirUniform.value.copy(dir).normalize();
+            this._explicitSunSynced = true;
+        }
+        if (sunColor && typeof sunColor.r === 'number') {
+            this._sunColorUniform.value.copy(sunColor);
+        }
+    }
+
+    _syncGlobalSun() {
+        if (this._explicitSunSynced || typeof window === 'undefined') return;
+        const globalDir = window.openWorld3D?.dayNightCycle?.sunDirection
+            || window.ghibliSkyDome?.skyMaterial?.uniforms?.uSunPosition?.value;
+        if (globalDir && (globalDir.x || globalDir.y || globalDir.z)) {
+            this._sunDirUniform.value.copy(globalDir).normalize();
+        }
+        const globalColor = window.ghibliSkyDome?.skyMaterial?.uniforms?.uSunGlowColor?.value;
+        if (globalColor) {
+            this._sunColorUniform.value.copy(globalColor);
+        }
     }
 
     build(path) {
@@ -48,7 +77,9 @@ export class PineForestSystem {
 
         const needleMap = forestResources()?.needles?.map || null;
         const pineWind = { value: 0 };
-        const createPineNeedleMat = (tintHex) => {
+        const sunDirUniform = this._sunDirUniform;
+        const sunColorUniform = this._sunColorUniform;
+        const createPineNeedleMat = (tintHex, sssTintHex, cacheKey) => {
             const mat = new THREE.MeshStandardMaterial({
                 color: tintHex,
                 map: needleMap,
@@ -58,23 +89,65 @@ export class PineForestSystem {
                 roughness: 0.84,
                 metalness: 0.01
             });
+            mat.customProgramCacheKey = () => cacheKey;
             mat.onBeforeCompile = (shader) => {
                 shader.uniforms.uPineWind = pineWind;
-                shader.vertexShader = 'uniform float uPineWind;\n' + shader.vertexShader.replace(
-                    '#include <begin_vertex>',
-                    `#include <begin_vertex>
-                    float pPhase = dot(instanceMatrix[3].xz, vec2(0.11, 0.17)) + position.y * 0.25;
-                    float pSway = sin(pPhase + uPineWind * 1.05) + 0.36 * sin(pPhase * 1.25 - uPineWind * 2.10);
-                    transformed.x += uv.y * pSway * 0.09;
-                    transformed.z += uv.y * cos(pPhase * 0.85 + uPineWind * 0.92) * 0.065;`
-                );
+                shader.uniforms.uSunDir = sunDirUniform;
+                shader.uniforms.uSunColor = sunColorUniform;
+                shader.uniforms.uSssTint = { value: new THREE.Color(sssTintHex) };
+                shader.uniforms.uSssStrength = { value: 0.72 };
+
+                // Spherical canopy normal bending + mountain wind sway
+                shader.vertexShader = 'uniform float uPineWind;\nvarying vec3 vFoliageWorldPos;\nvarying float vFoliageTip;\n'
+                    + shader.vertexShader
+                        .replace(
+                            '#include <beginnormal_vertex>',
+                            `#include <beginnormal_vertex>
+                            vec3 pRadial = position - vec3(0.0, 0.95, 0.0) + vec3(0.0, 0.42, 0.0);
+                            vec3 pSphereNorm = pRadial / max(length(pRadial), 1e-4);
+                            objectNormal = normalize(mix(objectNormal, pSphereNorm, 0.74));`
+                        )
+                        .replace(
+                            '#include <begin_vertex>',
+                            `#include <begin_vertex>
+                            float pPhase = dot(instanceMatrix[3].xz, vec2(0.11, 0.17)) + position.y * 0.25;
+                            float pSway = sin(pPhase + uPineWind * 1.05) + 0.36 * sin(pPhase * 1.25 - uPineWind * 2.10);
+                            transformed.x += uv.y * pSway * 0.09;
+                            transformed.z += uv.y * cos(pPhase * 0.85 + uPineWind * 0.92) * 0.065;
+                            #ifdef USE_INSTANCING
+                                vec4 pWorld = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+                            #else
+                                vec4 pWorld = modelMatrix * vec4(transformed, 1.0);
+                            #endif
+                            vFoliageWorldPos = pWorld.xyz;
+                            vFoliageTip = uv.y;`
+                        );
+
+                // Backlit conifer needle SSS glow + subtle animated dappled forest sun
+                shader.fragmentShader = 'uniform float uPineWind;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nuniform vec3 uSssTint;\nuniform float uSssStrength;\nvarying vec3 vFoliageWorldPos;\nvarying float vFoliageTip;\n'
+                    + shader.fragmentShader.replace(
+                        '#include <opaque_fragment>',
+                        `vec3 fSunDir = normalize(uSunDir);
+                        float fSunElev = smoothstep(-0.05, 0.24, fSunDir.y);
+                        vec3 fViewDir = normalize(cameraPosition - vFoliageWorldPos);
+                        float fBackWrap = pow(clamp(dot(fViewDir, -fSunDir) * 0.55 + 0.45, 0.0, 1.0), 3.0);
+                        float fDirectBack = pow(clamp(dot(fViewDir, -fSunDir), 0.0, 1.0), 5.2);
+                        float fTipMask = mix(0.40, 1.0, clamp(vFoliageTip, 0.0, 1.0));
+                        float fDappleWave = sin(vFoliageWorldPos.x * 1.28 + vFoliageWorldPos.z * 1.08 + uPineWind * 1.15)
+                            * cos(vFoliageWorldPos.y * 1.48 - vFoliageWorldPos.x * 0.78 + uPineWind * 0.84);
+                        float fDapple = 0.89 + 0.11 * fDappleWave;
+                        vec3 fSssGlow = diffuseColor.rgb * uSssTint * uSunColor
+                            * (fBackWrap * 0.34 + fDirectBack * 0.58) * fTipMask * uSssStrength * fSunElev * fDapple;
+                        outgoingLight = outgoingLight * mix(1.0, fDapple, 0.18 * fSunElev) + fSssGlow;
+                        #include <opaque_fragment>`
+                    );
             };
             return mat;
         };
 
-        const needleLowerMat = createPineNeedleMat(0xdbe8dc);
-        const needleMidMat = createPineNeedleMat(0xe2eee2);
-        const needleCapMat = createPineNeedleMat(0xeaf4ec);
+        const needleLowerMat = createPineNeedleMat(0xdbe8dc, 0x92d668, 'pine-lower-sss-v1');
+        const needleMidMat = createPineNeedleMat(0xe2eee2, 0xa8e076, 'pine-mid-sss-v1');
+        const needleCapMat = createPineNeedleMat(0xeaf4ec, 0xc2ec96, 'pine-cap-sss-v1');
 
         const stoneTex = graniteMoss();
         const stonePbr = stoneTex.userData?.pbr;
@@ -209,6 +282,7 @@ export class PineForestSystem {
 
         const updatePineWind = () => {
             pineWind.value = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+            this._syncGlobalSun();
         };
 
         this.crownTier1Mesh = new THREE.InstancedMesh(tier1Geo, needleLowerMat, this.count);

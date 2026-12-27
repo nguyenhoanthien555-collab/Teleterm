@@ -20,6 +20,7 @@ const {
 const { DRINKS } = require('../../../public/js/shop/drinks.js');
 const { detectWaterTarget, rollFishCatch } = require('../../../public/js/minigames/fishing-rules.mjs');
 const security = require('../auth/security');
+const { LANDMARK_FISH, getPilgrimageLandmark } = require('../progression/quest-definitions');
 const logger = require('../logger');
 
 const TICK_RATE_HZ = 12; // 12 updates per second (approx 83.3ms)
@@ -228,6 +229,8 @@ class RealtimeGateway {
                         customColors: profile.customColors,
                         customModelUrl: profile.customModelUrl
                     },
+                    pilgrimage: profileRepo.getPilgrimage(userId),
+                    emaWishes: roomManager.getEmaWishes(),
                     chatHistory: chatService.getHistory(),
                     players: roomManager.getNearbyPlayers(userId),
                     roster: Array.from(roomManager.players.values(), p => ({ id: p.id, username: p.displayName || p.username })),
@@ -940,6 +943,107 @@ class RealtimeGateway {
                     if (peer.worldId !== 'sky_shrine') continue;
                     this.sendToClient(peer.ws, payload);
                 }
+                return currentUserId;
+            }
+
+            case 'landmark_event': {
+                if (!currentUserId) return currentUserId;
+                const player = roomManager.getPlayer(currentUserId);
+                if (!player) return currentUserId;
+                const eventType = typeof packet.eventType === 'string' ? packet.eventType.slice(0, 32) : '';
+                const now = Date.now();
+                if (!roomManager.takeLandmarkCooldown(currentUserId, 'event', now)) {
+                    this.sendToClient(ws, { type: 'landmark_event_rejected', eventType, reason: 'RATE_LIMITED' });
+                    return currentUserId;
+                }
+                const built = roomManager.buildLandmarkEvent(currentUserId, eventType, packet.payload, now);
+                if (!built.ok) {
+                    this.sendToClient(ws, { type: 'landmark_event_rejected', eventType, reason: built.reason });
+                    return currentUserId;
+                }
+                const message = JSON.stringify({
+                    type: 'landmark_event',
+                    userId: currentUserId,
+                    eventType,
+                    worldId: player.worldId,
+                    payload: built.payload,
+                    ts: now
+                });
+                // Same-world players inside the visibility radius (sender included so effects play locally).
+                for (const peer of roomManager.players.values()) {
+                    if (peer.worldId !== player.worldId) continue;
+                    if (peer.id !== currentUserId && (peer.ws?.bufferedAmount > 128 * 1024 || !roomManager.inRange(player, peer))) continue;
+                    this.sendEncoded(peer.ws, message);
+                }
+                return currentUserId;
+            }
+
+            case 'ema_list': {
+                if (!currentUserId) return currentUserId;
+                this.sendToClient(ws, { type: 'ema_list', wishes: roomManager.getEmaWishes() });
+                return currentUserId;
+            }
+
+            case 'pilgrimage_sync': {
+                if (!currentUserId) return currentUserId;
+                this.sendToClient(ws, { type: 'pilgrimage_state', ...profileRepo.getPilgrimage(currentUserId), result: null });
+                return currentUserId;
+            }
+
+            case 'pilgrimage_stamp': {
+                if (!currentUserId) return currentUserId;
+                const player = roomManager.getPlayer(currentUserId);
+                if (!player) return currentUserId;
+                const landmarkId = typeof packet.landmarkId === 'string' ? packet.landmarkId.slice(0, 32) : '';
+                const activityId = typeof packet.activityId === 'string' ? packet.activityId.slice(0, 32) : 'arrive';
+                const reject = reason => this.sendToClient(ws, {
+                    type: 'pilgrimage_state', ...profileRepo.getPilgrimage(currentUserId),
+                    result: { ok: false, landmarkId, activityId, reason }
+                });
+                if (!roomManager.takeLandmarkCooldown(currentUserId, 'stamp')) return reject('RATE_LIMITED');
+                const landmark = getPilgrimageLandmark(landmarkId);
+                if (!landmark || !landmark.activities.includes(activityId)) return reject('INVALID_ACTIVITY');
+                if (!roomManager.isAtLandmark(player, landmarkId)) return reject('NOT_AT_LANDMARK');
+                const body = packet.payload && typeof packet.payload === 'object' && !Array.isArray(packet.payload) ? packet.payload : {};
+                const recipeId = activityId === 'herbal_brew' && typeof body.recipeId === 'string' ? body.recipeId.slice(0, 24) : null;
+                const fishId = typeof body.fishId === 'string' ? body.fishId.slice(0, 48) : null;
+                if (fishId && LANDMARK_FISH[fishId] !== landmarkId) {
+                    return reject('INVALID_FISH');
+                }
+                let result;
+                try {
+                    result = profileRepo.transaction(() => {
+                        const recorded = profileRepo.recordPilgrimage(currentUserId, { landmarkId, activityId, recipeId });
+                        if (!recorded.ok) return recorded;
+                        if (fishId) {
+                            const fish = profileRepo.recordLandmarkFish(currentUserId, fishId);
+                            if (fish.ok) recorded.pilgrimage = fish.pilgrimage;
+                            recorded.newFish = fish.ok && fish.isNew ? fishId : null;
+                        }
+                        recorded.xpResult = recorded.xp > 0
+                            ? xpService.awardDirectXp(currentUserId, recorded.xp, 'Goshuincho Pilgrimage')
+                            : null;
+                        return recorded;
+                    });
+                } catch (error) {
+                    logger.error('[RealtimeGateway] Pilgrimage stamp failed:', error.message);
+                    return reject('STORE_UNAVAILABLE');
+                }
+                if (!result.ok) return reject(String(result.reason || 'INVALID_ACTIVITY').toUpperCase());
+                const { pilgrimage, xpResult, xp, ...summary } = result;
+                this.sendToClient(ws, {
+                    type: 'pilgrimage_state',
+                    ...pilgrimage,
+                    result: {
+                        ...summary,
+                        xpAwarded: xpResult?.awarded || 0,
+                        totalXp: xpResult?.totalXp,
+                        level: xpResult?.level,
+                        currentLevelXp: xpResult?.currentLevelXp,
+                        nextLevelReq: xpResult?.nextLevelReq,
+                        leveledUp: Boolean(xpResult?.leveledUp)
+                    }
+                });
                 return currentUserId;
             }
 

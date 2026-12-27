@@ -42,6 +42,11 @@ import { buildValleyRenewal } from './world/valley-renewal.js';
 import { openVending } from './shop/vending.js';
 import { KumorinPortal } from './world/kumorin-portal.js';
 import { PortalHub } from './world/portal-hub.js';
+import { LandmarkActivitySystem } from './world/landmark-activities.js';
+import { StreamingGrassSystem } from './world/streaming-grass-system.js';
+import { preloadRealismPbrAssets } from './world/pbr-asset-loader.js';
+import { ensureGoshuinchoModal } from './ui/goshuincho-modal.js';
+import { getInteractionIcon, resolveInteractionIconKey } from './hud-widgets.js';
 import { NpcLifeSystem } from './npc/npc-life-system.js?v=40';
 import { DeveloperPresenceSystem } from './presence/developer-presence.js?v=36';
 import { createHandheldItemMesh, attachHandheld } from './inventory/handheld-items.js';
@@ -75,11 +80,13 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 const interactionCandidates = [];
 const interactionCandidatePool = [];
-function addInteractionCandidate(type, data, distance, position, height, icon, actionText) {
+function addInteractionCandidate(type, data, distance, position, height, icon, actionText, actionId = '') {
     const index = interactionCandidates.length;
     const candidate = interactionCandidatePool[index] ??= {};
+    const resolvedId = actionId || data?.id || data?.actionId || data?.uuid || '';
     candidate.type = type;
-    candidate.key = type + ':' + (data?.id ?? data?.uuid ?? '');
+    candidate.key = type + ':' + resolvedId;
+    candidate.actionId = resolvedId;
     candidate.data = data;
     candidate.dist = distance;
     candidate.posX = position.x;
@@ -121,7 +128,7 @@ const movementKeys = {
 const gameplayOverlaySelector = [
     '.cyber-modal-overlay', '.vn-overlay', '.anime-dialogue-overlay',
     '.radial-emote-overlay', '.mobile-tools-drawer-overlay', '#photo-studio-modal',
-    '#modal-fish-dex', '#modal-campfire-cooking', '#modal-zen-pomodoro',
+    '#modal-fish-dex', '#modal-goshuincho', '#modal-campfire-cooking', '#modal-zen-pomodoro',
     '#modal-boombox-controls', '#desk-decor-modal', '#valley-vending[open]', '#xp-shop-modal',
     '#trail-atlas[open]', '#private-host-dialog[open]', '#telescope-view'
 ].map(selector => `${selector}:not(.hidden):not([hidden]):not([style*="display: none"])`).join(',');
@@ -129,7 +136,9 @@ const isTextInput = element => !!(element?.isContentEditable || element?.closest
 const EMOTE_DURATION = {
     Wave: 2.4, Bow: 1.8, Pray: 3.6, VibeDance: 4.8, Dance: 4.8, Celebrate: 3.0,
     DrinkCan: 2.4, Coffee: 2.4, Stretch: 3.6, Chatting: 3.3,
-    Meditate: Infinity, Zen: Infinity, Thinking: Infinity, PhotoPose: Infinity, Reading: Infinity, Vibing: Infinity
+    TieKumihimo: 3.2, PetCat: 2.2, PourBucket: 2.4, RoastMarshmallow: 3.8,
+    ReleaseLantern: 2.6, EatRamen: 3.4,
+    Meditate: Infinity, Zen: Infinity, Thinking: Infinity, PhotoPose: Infinity, Reading: Infinity, Vibing: Infinity, Binoculars: Infinity
 };
 import { PerformanceManager } from './world/performance-manager.js';
 
@@ -340,6 +349,13 @@ export class OpenWorld3D {
         this.worldComposition = new WorldComposition(this.scene);
         this.worldComposition.buildAll();
         buildValleyRenewal(this.scene, this.worldComposition.terrain);
+        this.streamingGrass = new StreamingGrassSystem(this.scene, this.worldComposition.terrain, {
+            pathSystem: this.worldComposition.path,
+            enabled: initialGfx.platform !== 'mobile' && initialGfx.preset !== 'low'
+        });
+        this.streamingGrass.build();
+        this._worldElapsedTime = 0;
+        this._shadowAnimFrame = 0;
         this.cameraObstacles = [
             ...(this.worldComposition.mountains.cragsGroup?.children ?? []),
             ...this.scene.children.filter(object => /^(TreeTrunks|SakuraCanopies|CedarCanopies)$/.test(object.name))
@@ -529,6 +545,14 @@ export class OpenWorld3D {
             });
         }
 
+        this.goshuinchoModal = ensureGoshuinchoModal({ hotkey: false });
+        const btnGoshuincho = document.getElementById('btn-open-goshuincho');
+        if (btnGoshuincho) {
+            btnGoshuincho.addEventListener('click', () => {
+                this.goshuinchoModal?.toggle();
+            });
+        }
+
         this.developerPresence = new DeveloperPresenceSystem({
             onPresenceChange: (state, text) => this.onPlayerPresenceChange(state, text)
         });
@@ -627,6 +651,24 @@ export class OpenWorld3D {
         // 8. Render Loop
         this.kumorin = new KumorinPortal(this);
         this.portalHub = new PortalHub(this);
+        this.landmarkActivities = new LandmarkActivitySystem({
+            scene: this.scene,
+            game: this,
+            getGroundY: (x, z) => this.getTerrainHeight(x, z),
+            onToast: (msg, type) => this.onToast?.(msg, type)
+        }).attach(this);
+        window.landmarkActivities = this.landmarkActivities;
+        const weatherSys = this.worldComposition?.weatherSystem || this.worldComposition?.weather;
+        const ambientAudio = this.worldComposition?.ambientAudio;
+        if (weatherSys?.setUmbrellaRainAudioHook && ambientAudio?.playRaindropTick) {
+            weatherSys.setUmbrellaRainAudioHook((pos, onUmbrella) => ambientAudio.playRaindropTick(pos, onUmbrella));
+        }
+        import('./world/interior-parallax.js').then(({ applyInteriorParallaxWindows }) => {
+            try {
+                if (this.worldComposition?.landmarks?.group) applyInteriorParallaxWindows(this.worldComposition.landmarks.group, 'machiya');
+                if (this.worldComposition?.aburaya?.group) applyInteriorParallaxWindows(this.worldComposition.aburaya.group, 'aburaya');
+            } catch {}
+        }).catch(() => {});
         for (const gate of [this.portalHub.suzumeGate?.group, this.portalHub.weatheringGate?.group]) {
             gate?.traverse(obj => {
                 if (obj.isMesh && obj.userData?.cameraSolid) this.cameraObstacles.push(obj);
@@ -2119,7 +2161,7 @@ export class OpenWorld3D {
 
     initPostProcessing() {
         if (this.postProcessingLoad || this.graphicsSettings.platform === 'mobile') return;
-        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=4')
+        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=6')
             .then(({ CinematicPostProcessing }) => {
                 this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera);
                 if (this.dayNightCycle) this.dayNightCycle.postProcessing = this.postProcessing;
@@ -2193,16 +2235,17 @@ export class OpenWorld3D {
                     sl.castShadow = true;
                     sl.shadow.mapSize.width = size;
                     sl.shadow.mapSize.height = size;
-                    const d = size <= 512 ? 18 : (size >= 4096 ? 20 : 23);
+                    const isRealismShadow = this.graphicsSettings?.preset === 'realism' || this.graphicsSettings?.shaderMode === 'realism';
+                    const d = size <= 512 ? 18 : ((size >= 4096 || (isRealismShadow && size >= 2048)) ? 18 : 23);
                     sl.shadow.camera.near = 1.0;
                     sl.shadow.camera.far = 95;
                     sl.shadow.camera.left = -d;
                     sl.shadow.camera.right = d;
                     sl.shadow.camera.top = d;
                     sl.shadow.camera.bottom = -d;
-                    sl.shadow.bias = size >= 4096 ? -0.00008 : -0.00012;
-                    sl.shadow.normalBias = size >= 4096 ? 0.022 : 0.030;
-                    sl.shadow.radius = size >= 4096 ? 1.6 : (size >= 1024 ? 2 : 1.5);
+                    sl.shadow.bias = (size >= 4096 || isRealismShadow) ? -0.00009 : -0.00012;
+                    sl.shadow.normalBias = (size >= 4096 || isRealismShadow) ? 0.024 : 0.030;
+                    sl.shadow.radius = size >= 4096 ? 1.6 : (isRealismShadow ? 1.8 : (size >= 1024 ? 2 : 1.5));
                     sl.shadow.camera.updateProjectionMatrix();
                     if (sl.shadow.map && (sl.shadow.map.width !== size || sl.shadow.map.height !== size)) {
                         sl.shadow.map.dispose();
@@ -2248,6 +2291,14 @@ export class OpenWorld3D {
         // 5. Shader Mode (Vanilla Stylized vs Enhanced Anime Shader)
         this.setShaderMode(this.graphicsSettings.shaderMode || 'vanilla');
 
+        // 5b. Sync streaming grass & progressive CC0 PBR asset preloading
+        const tier = this.graphicsSettings.preset === 'realism' || this.graphicsSettings.shaderMode === 'realism'
+            ? 'realism' : (this.graphicsSettings.preset || 'high');
+        this.streamingGrass?.setEnabled(this.graphicsSettings.platform !== 'mobile' && tier !== 'low');
+        if (this.graphicsSettings.platform !== 'mobile' && (tier === 'high' || tier === 'max' || tier === 'realism')) {
+            preloadRealismPbrAssets({ tier, renderer: this.renderer });
+        }
+
         // 6. Frame Rate Cap / Tiết kiệm pin
         this.fpsCap = this.graphicsSettings.fpsCap ?? 60;
 
@@ -2288,7 +2339,7 @@ export class OpenWorld3D {
             return;
         }
 
-        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=39')
+        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=41')
             .then(({ PcMaxMaterialEnhancer }) => {
                 this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene, this.renderer);
                 const stillRealism = this.graphicsSettings?.preset === 'realism' || this.graphicsSettings?.shaderMode === 'realism';
@@ -2309,9 +2360,9 @@ export class OpenWorld3D {
             this.sunFlareMesh.visible = isEnhanced;
         }
 
-        // Tone Mapping Exposure & Warmth - Preserve AgX exposure (1.04) in Realism Ultra+ mode
+        // Tone Mapping Exposure & Warmth - Preserve AgX exposure (0.98) in Realism Ultra+ mode
         if (this.renderer) {
-            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isEnhanced ? 1.08 : 1.00);
+            this.renderer.toneMappingExposure = isRealism ? 0.98 : (isEnhanced ? 1.08 : 1.00);
         }
 
         // Camera-mounted soft avatar fill light
@@ -2401,7 +2452,7 @@ export class OpenWorld3D {
         // Calibrate tone mapping exposure & atmospheric lighting
         if (this.renderer) {
             const isRealism = Boolean(this.postProcessing?.isRealismMode?.() || this.graphicsSettings?.shaderMode === 'realism');
-            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isLight ? 1.05 : 1.00);
+            this.renderer.toneMappingExposure = isRealism ? 0.98 : (isLight ? 1.05 : 1.00);
         }
 
         const atmos = this.worldComposition?.atmosphereSystem || this.worldComposition?.atmosphere;
@@ -3149,6 +3200,9 @@ export class OpenWorld3D {
                     case 'modal-fish-dex':
                         close = () => this.fishDexModal?.close();
                         break;
+                    case 'modal-goshuincho':
+                        close = () => this.goshuinchoModal?.close();
+                        break;
                     case 'modal-zen-pomodoro':
                         close = () => this.zenGardenPomodoro?.close();
                         break;
@@ -3230,7 +3284,7 @@ export class OpenWorld3D {
                     this.trailGuide.open();
                     break;
                 case 'KeyJ':
-                    this.noticeBoardModal?.open();
+                    this.goshuinchoModal?.toggle();
                     break;
                 case 'KeyH':
                     this.onToggleUi?.();
@@ -3420,6 +3474,7 @@ export class OpenWorld3D {
 
         // 2. Update Environmental Composition (Weather, Water, Shoreline Foam, Streaming, Audio)
         phaseStart = performance.now();
+        this._worldElapsedTime = (this._worldElapsedTime || 0) + delta;
         this.dayNightCycle?.advance(delta);
         if (this.kumorin?.active) {
             this.kumorin.update(delta);
@@ -3427,10 +3482,19 @@ export class OpenWorld3D {
             this.portalHub.update(delta, this);
         } else {
             if (this.worldComposition) {
+                this.worldComposition.terrain?.setTime?.(this._worldElapsedTime);
                 this.worldComposition.update(delta, this.player?.position, this.camera.position, {
                     atmosphereUniforms: this.dayNightCycle?.globalAtmosphereUniforms ?? null,
                     game: this
                 });
+            }
+            this.streamingGrass?.update(delta, this.player?.position, this.getAmbientWindIntensity(), this._worldElapsedTime);
+            this.landmarkActivities?.update(delta, this.player?.position, 'valley', this);
+            const ambAudio = this.worldComposition?.ambientAudio;
+            if (ambAudio?.setListenerPosition && this.camera) {
+                ambAudio.setListenerPosition(this.camera.position);
+                const wState = this.dynamicWeather?.getCurrentWeather?.() || 'none';
+                ambAudio.setRaining?.(wState === 'rain' || wState === 'storm' || this.worldComposition?.weather?.verificationStatus === 'rain');
             }
             this.updatePortalGateVisibility(this.camera?.position || this.player?.position);
             this.portalHub?.update?.(delta, this);
@@ -3559,16 +3623,29 @@ export class OpenWorld3D {
             );
             const posChanged = p && (
                 this._lastShadowPx === undefined ||
-                Math.abs(p.x - this._lastShadowPx) > 1e-3 ||
-                Math.abs(p.y - this._lastShadowPy) > 1e-3 ||
-                Math.abs(p.z - this._lastShadowPz) > 1e-3
+                Math.abs(p.x - this._lastShadowPx) > 0.12 ||
+                Math.abs(p.y - this._lastShadowPy) > 0.08 ||
+                Math.abs(p.z - this._lastShadowPz) > 0.12
             );
-            if (movingOrAnimating || posChanged) {
+            const sunDir = this.dayNightCycle?.sunDirection;
+            const sunChanged = sunDir && (
+                this._lastShadowSx === undefined ||
+                Math.abs(sunDir.x - this._lastShadowSx) > 0.003 ||
+                Math.abs(sunDir.y - this._lastShadowSy) > 0.003 ||
+                Math.abs(sunDir.z - this._lastShadowSz) > 0.003
+            );
+            const animTick = movingOrAnimating && ((++this._shadowAnimFrame & 1) === 0);
+            if (posChanged || sunChanged || animTick) {
                 this.renderer.shadowMap.needsUpdate = true;
                 if (p) {
                     this._lastShadowPx = p.x;
                     this._lastShadowPy = p.y;
                     this._lastShadowPz = p.z;
+                }
+                if (sunDir) {
+                    this._lastShadowSx = sunDir.x;
+                    this._lastShadowSy = sunDir.y;
+                    this._lastShadowSz = sunDir.z;
                 }
             }
         }
@@ -3588,6 +3665,9 @@ export class OpenWorld3D {
         this.renderer.info.reset();
         if (!inForest && this.postProcessing?.enabled && !cooling) {
             this.postProcessing.setScene?.(this.scene);
+            if (this.dayNightCycle?.sunDirection) {
+                this.postProcessing.setSunDirection?.(this.dayNightCycle.sunDirection);
+            }
             this.postProcessing.render(delta);
         } else {
             this.renderer.render(this.scene, this.camera);
@@ -4021,15 +4101,23 @@ export class OpenWorld3D {
                 const expansionCandidates = [
                     ['aburaya', this.worldComposition?.aburaya, 'sparkles', 1.4],
                     ['itomori', this.worldComposition?.itomori, 'sparkles', 1.4],
-                    ['umihara', umihara, 'compass', 0.0]
+                    ['umihara', umihara, 'compass', 0.0],
+                    ['wisteria', this.worldComposition?.landmarks?.wisteriaPavilion, 'coffee', 1.2],
+                    ['landmark_activity', this.landmarkActivities, 'sparkles', 1.35],
+                    ['pet_cat', this.worldComposition?.wildlife?.getPetPrompt ? { getNearbyPrompt: (p) => this.worldComposition.wildlife.getPetPrompt(p) } : null, 'heart', 0.85],
+                    ['river_lantern', window.fireflySwarmSystem?.getLanternReleasePrompt ? { getNearbyPrompt: (p) => window.fireflySwarmSystem.getLanternReleasePrompt(p) } : null, 'sparkles', 0.9]
                 ];
                 for (const [type, sys, icon, yOffset] of expansionCandidates) {
-                    const prompt = sys?.getNearbyPrompt?.(playerPos);
+                    const prompt = type === 'landmark_activity'
+                        ? sys?.getNearbyPrompt?.(playerPos, 'valley', this)
+                        : sys?.getNearbyPrompt?.(playerPos);
                     if (prompt) {
                         const pos = prompt.pos || playerPos;
                         const distance = Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z);
+                        const actionId = prompt.id || prompt.actionId || '';
+                        const resolvedIcon = resolveInteractionIconKey(type, actionId) || icon;
                         addInteractionCandidate(type, prompt, distance, pos, (pos.y ?? playerPos.y) + yOffset,
-                            icon, prompt.label || (prompt.text || '').replace(/^\[E\]\s*/, ''));
+                            resolvedIcon, prompt.label || (prompt.text || '').replace(/^\[E\]\s*/, ''), actionId);
                     }
                 }
             }
@@ -4162,8 +4250,18 @@ export class OpenWorld3D {
             this.kumorin.interact(data);
         } else if (type === 'portal_hub') {
             this.portalHub.interact(data);
-        } else if (type === 'aburaya' || type === 'itomori' || type === 'umihara') {
-            data?.trigger?.(this);
+        } else if (type === 'aburaya' || type === 'itomori' || type === 'umihara' || type === 'wisteria' || type === 'pet_cat' || type === 'river_lantern') {
+            if (data?.trigger) {
+                data.trigger(this);
+            } else if (type === 'river_lantern') {
+                const res = window.fireflySwarmSystem?.releaseRiverLantern?.('gold', this.player?.position);
+                if (res?.ok !== false) {
+                    this.playPlayerEmote?.('ReleaseLantern');
+                    window.multiplayerClient?.sendLandmarkEvent?.('river_lantern', { color: 'gold' });
+                }
+            }
+        } else if (type === 'landmark_activity') {
+            this.landmarkActivities?.interact?.(data, this);
         } else if (type === 'seat_exit') {
             this.standUp();
         } else if (type === 'torii_warp') {
@@ -4317,14 +4415,16 @@ export class OpenWorld3D {
 
         // Update text and SVG only when the action changes. The position can change every frame.
         const i18n = window.TeleTermI18n;
-        const contentKey = target.icon + '|' + target.actionText + '|' + i18n?.currentLang;
+        const extraCount = Math.max(0, interactionCandidates.length - 1);
+        const contentKey = target.icon + '|' + target.actionText + '|' + i18n?.currentLang + '|' + extraCount;
         const contentChanged = this.promptContentKey !== contentKey;
         if (contentChanged) {
             this.promptContentKey = contentKey;
             prompt.querySelector('.interact-prompt-prefix').textContent = i18n?.t('prompt_press') ?? 'Press';
             prompt.querySelector('.interact-prompt-to').textContent = i18n?.t('prompt_to') ?? 'to';
-            prompt.querySelector('#interact-prompt-text').textContent = target.actionText;
-            prompt.querySelector('#interact-prompt-icon').innerHTML = window.TeleTermIcons?.render(target.icon, { size: 14 }) ?? '';
+            prompt.querySelector('#interact-prompt-text').textContent = extraCount > 0 ? `${target.actionText} (+${extraCount})` : target.actionText;
+            const svgIcon = getInteractionIcon(target.type, target.actionId || target.icon, { size: 14 }) || window.TeleTermIcons?.render(target.icon, { size: 14 }) || '';
+            prompt.querySelector('#interact-prompt-icon').innerHTML = svgIcon;
             prompt.setAttribute('aria-label', target.actionText);
         }
         prompt.classList.toggle('touch-prompt', this.isMobileDevice);

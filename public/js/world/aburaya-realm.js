@@ -8,6 +8,7 @@ import {
     haloGlowTexture
 } from './kumorin-craft.js';
 import { setEnvironmentMood } from './pc-max-materials.js';
+import { ABURAYA_HERBAL_RECIPES, ABURAYA_DEFAULT_BATH } from './landmark-activities.js';
 
 export const ABURAYA_BATH_BOUNDS = Object.freeze({
     minX: -18,
@@ -20,6 +21,7 @@ export const ABURAYA_BATH_BOUNDS = Object.freeze({
 
 export const ABURAYA_BATH_SPAWN = Object.freeze({ x: 0, z: 11.2 });
 export const ABURAYA_BATH_SOAK_POS = Object.freeze({ x: -4.2, y: 0.16, z: -2.5 });
+export const ABURAYA_PRIVATE_BATH_SOAK_POS = Object.freeze({ x: 8.0, y: 0.16, z: -5.4 });
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -258,7 +260,9 @@ function createBathwaterMaterial(spoutLocalUv = new THREE.Vector2(0.5, 0.08)) {
         depthWrite: false,
         uniforms: {
             uTime: { value: 0 },
-            uSpoutUv: { value: spoutLocalUv }
+            uSpoutUv: { value: spoutLocalUv },
+            uDeepColor: { value: new THREE.Color(ABURAYA_DEFAULT_BATH.deep) },
+            uShallowColor: { value: new THREE.Color(ABURAYA_DEFAULT_BATH.shallow) }
         },
         vertexShader: /* glsl */ `
             uniform float uTime;
@@ -276,6 +280,8 @@ function createBathwaterMaterial(spoutLocalUv = new THREE.Vector2(0.5, 0.08)) {
         fragmentShader: /* glsl */ `
             uniform float uTime;
             uniform vec2 uSpoutUv;
+            uniform vec3 uDeepColor;
+            uniform vec3 uShallowColor;
             varying vec2 vUv;
             varying vec3 vWorldPos;
 
@@ -310,9 +316,9 @@ function createBathwaterMaterial(spoutLocalUv = new THREE.Vector2(0.5, 0.08)) {
                 float ringMask = exp(-dSpout * 4.2);
                 float splashFoam = exp(-dSpout * 13.5) * (0.72 + 0.28 * sin(t * 9.0 + n1 * 6.0));
 
-                // Mineral turquoise-emerald herbal bath + warm amber lantern shimmer
-                vec3 deepEmerald = vec3(0.08, 0.31, 0.30);
-                vec3 herbalTurquoise = vec3(0.18, 0.54, 0.49);
+                // Herbal mineral bath tint (live-updated by Kamaji Apothecary recipes)
+                vec3 deepEmerald = uDeepColor;
+                vec3 herbalTurquoise = uShallowColor;
                 vec3 amberCaustic = vec3(0.98, 0.78, 0.42);
                 vec3 lanternBounce = vec3(1.00, 0.68, 0.34);
                 vec3 foamWhite = vec3(0.92, 0.96, 0.92);
@@ -437,10 +443,23 @@ export class AburayaRealm {
         this.hearthEmberMat = null;
         this.haloMeshes = [];
 
+        this.activeHerbalRecipe = null;
+        this._targetDeep = new THREE.Color(ABURAYA_DEFAULT_BATH.deep);
+        this._targetShallow = new THREE.Color(ABURAYA_DEFAULT_BATH.shallow);
+        this._targetSteam = new THREE.Color(ABURAYA_DEFAULT_BATH.steam);
+        this.herbalFloatMesh = null;
+        this._herbalFloatSeeds = [];
+        this._floatDummy = new THREE.Object3D();
+        this._splashRing = null;
+        this._splashAge = 99;
+        this._bellPulse = 0;
+
         this.setupLights();
         this.setupColliders();
         this.buildInterior();
         this.buildWaterAndSpouts();
+        this.buildHerbalFloats();
+        this.buildSplashRing();
         this.buildLightShafts();
         this.buildSteamPlumes();
     }
@@ -1223,6 +1242,121 @@ export class AburayaRealm {
         }
     }
 
+    buildHerbalFloats() {
+        const count = 42;
+        const geo = new THREE.CylinderGeometry(0.085, 0.085, 0.016, 10);
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0xf2c230,
+            roughness: 0.42,
+            metalness: 0.04
+        });
+        const inst = new THREE.InstancedMesh(geo, mat, count);
+        inst.name = 'AburayaHerbalFloats';
+        inst.visible = false;
+        inst.castShadow = false;
+        inst.receiveShadow = true;
+        inst.frustumCulled = false;
+
+        let rng = 7731921;
+        const rand = () => {
+            rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+            return rng / 4294967296;
+        };
+        for (let i = 0; i < count; i++) {
+            const inMain = i < 28;
+            const x = inMain ? (-8.0 + rand() * 7.8) : (6.3 + rand() * 3.4);
+            const z = inMain ? (-5.4 + rand() * 5.8) : (-7.9 + rand() * 5.0);
+            this._herbalFloatSeeds.push({
+                x, z,
+                phase: rand() * Math.PI * 2,
+                radius: 0.12 + rand() * 0.22,
+                speed: 0.45 + rand() * 0.55,
+                scale: 0.72 + rand() * 0.55
+            });
+        }
+        this.herbalFloatMesh = inst;
+        this.scene.add(inst);
+    }
+
+    buildSplashRing() {
+        const geo = new THREE.RingGeometry(0.14, 0.40, 20);
+        geo.rotateX(-Math.PI * 0.5);
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xdff5ff,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            side: THREE.DoubleSide
+        });
+        const ring = new THREE.Mesh(geo, mat);
+        ring.name = 'AburayaWashSplashRing';
+        ring.visible = false;
+        ring.position.set(-11.5, 0.05, -1.0);
+        this._splashRing = ring;
+        this.scene.add(ring);
+    }
+
+    /**
+     * Kamaji Herbal Apothecary live bath tinting (`yuzu` | `hinoki` | `sakura` | `matcha` | null).
+     * Updates BOTH Main Grand Bath and Upper Private Cedar Bath water colors, steam tint,
+     * and floating citrus/chip/petal/leaf discs live.
+     */
+    setHerbalBath(recipeId) {
+        const recipe = recipeId ? (ABURAYA_HERBAL_RECIPES[recipeId] || null) : null;
+        this.activeHerbalRecipe = recipe ? recipe.id : null;
+        const palette = recipe || ABURAYA_DEFAULT_BATH;
+
+        this._targetDeep.setHex(palette.deep);
+        this._targetShallow.setHex(palette.shallow);
+        this._targetSteam.setHex(palette.steam);
+
+        if (this.herbalFloatMesh) {
+            this.herbalFloatMesh.visible = !!recipe;
+            if (recipe) {
+                this.herbalFloatMesh.material.color.setHex(recipe.float);
+                this._updateHerbalFloats(0);
+            }
+        }
+        return recipe;
+    }
+
+    _updateHerbalFloats(t) {
+        if (!this.herbalFloatMesh || !this.herbalFloatMesh.visible) return;
+        const d = this._floatDummy;
+        const isPetal = this.activeHerbalRecipe === 'sakura' || this.activeHerbalRecipe === 'matcha';
+        for (let i = 0; i < this._herbalFloatSeeds.length; i++) {
+            const s = this._herbalFloatSeeds[i];
+            const ang = t * s.speed + s.phase;
+            d.position.set(
+                s.x + Math.cos(ang) * s.radius,
+                0.352 + Math.sin(t * 2.1 + s.phase) * 0.008,
+                s.z + Math.sin(ang * 0.85) * s.radius
+            );
+            d.rotation.set(
+                Math.sin(ang * 1.2) * 0.14,
+                ang * 0.6,
+                Math.cos(ang * 1.1) * 0.14
+            );
+            d.scale.set(s.scale, isPetal ? 0.45 : 1.0, isPetal ? s.scale * 1.35 : s.scale);
+            d.updateMatrix();
+            this.herbalFloatMesh.setMatrixAt(i, d.matrix);
+        }
+        this.herbalFloatMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    splashWater(x = -11.5, z = -1.0) {
+        if (!this._splashRing) return;
+        this._splashRing.position.set(x, 0.06, z);
+        this._splashRing.scale.setScalar(0.5);
+        this._splashRing.visible = true;
+        this._splashRing.material.opacity = 0.72;
+        this._splashAge = 0;
+    }
+
+    ringBathhouseBell() {
+        this._bellPulse = 1.0;
+    }
+
     buildLightShafts() {
         const mat = createLightShaftMaterial();
         this.lightShaftMaterial = mat;
@@ -1477,8 +1611,27 @@ export class AburayaRealm {
         this.time += dt;
         const t = this.time;
 
+        const lerpRate = Math.min(1, dt * 2.4);
         for (const m of this.bathWaterMaterials) {
             m.uniforms.uTime.value = t;
+            if (m.uniforms.uDeepColor) m.uniforms.uDeepColor.value.lerp(this._targetDeep, lerpRate);
+            if (m.uniforms.uShallowColor) m.uniforms.uShallowColor.value.lerp(this._targetShallow, lerpRate);
+        }
+        if (this.steamPoints?.material?.uniforms?.uTint) {
+            this.steamPoints.material.uniforms.uTint.value.lerp(this._targetSteam, lerpRate);
+        }
+        if (this.herbalFloatMesh?.visible) {
+            this._updateHerbalFloats(t);
+        }
+        if (this._splashRing && this._splashAge < 0.85) {
+            this._splashAge += dt;
+            const u = Math.min(1, this._splashAge / 0.85);
+            this._splashRing.scale.setScalar(0.5 + u * 2.8);
+            this._splashRing.material.opacity = (1 - u) * 0.68;
+            if (u >= 1) this._splashRing.visible = false;
+        }
+        if (this._bellPulse > 0) {
+            this._bellPulse = Math.max(0, this._bellPulse - dt * 0.55);
         }
         if (this.spoutStreamMaterial) {
             this.spoutStreamMaterial.uniforms.uTime.value = t;
@@ -1509,7 +1662,7 @@ export class AburayaRealm {
         }
         for (const h of this.haloMeshes) {
             if (h.material) {
-                h.material.opacity = 0.40 + 0.07 * Math.sin(t * 2.1);
+                h.material.opacity = 0.40 + 0.07 * Math.sin(t * 2.1) + this._bellPulse * 0.22;
             }
         }
 

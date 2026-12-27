@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { WaterTextureGenerator } from './water-texture-generator.js?v=37';
-import { createStylizedRiverMaterial, createStylizedPaddyMaterial } from './ocean-shader.js?v=40';
+import {
+    createStylizedRiverMaterial,
+    createStylizedPaddyMaterial,
+    createStylizedPondMaterial
+} from './ocean-shader.js?v=40';
 
 /**
  * WATER SYSTEM
- * Stylized Anime Water with Sky Reflection, Soft Specular Highlights & Surface Shimmer
- * Follows Gemini 4 Argon Architecture: Shared Textures, Lightweight River & Paddy Shaders,
- * High-performance GPU rendering for solid 60+ FPS.
+ * Stylized Anime & Realism Water with Beer-Lambert Depth Absorption, Animated Voronoi Caustics,
+ * HDRI/Sky Fresnel Reflection, Shoreline Foam & PlanarReflectionLite Hook.
  */
 export class WaterSystem {
     constructor(scene) {
@@ -15,6 +18,7 @@ export class WaterSystem {
         this.time = 0;
         this.waterMat = null;
         this.streamMat = null;
+        this.pondMat = null;
         this.bumpTex = null;
         this.normalTex = null;
     }
@@ -24,11 +28,14 @@ export class WaterSystem {
         this.bumpTex = textures.normalMap;
         this.normalTex = textures.normalMap;
 
-        // Rice Paddy Water: Lightweight Argon-approved paddy shader with sky reflection & mud bed translucency
+        // Rice Paddy Water: Shallow Beer-Lambert clarity + Voronoi shimmer + sky mirror Fresnel
         this.waterMat = createStylizedPaddyMaterial(textures.normalMap);
 
-        // Flowing River & Canal Water: Lightweight Argon-approved river shader with dual-layer UV flow & glints
+        // Flowing River & Canal Water: Beer-Lambert depth + Voronoi caustics + dual-layer UV flow & bank foam
         this.streamMat = createStylizedRiverMaterial(textures.normalMap, textures.foamMap);
+
+        // Calm Pond & Lake Water: Radial Beer-Lambert depth + Voronoi caustics + PlanarReflectionLite hook
+        this.pondMat = createStylizedPondMaterial(textures.normalMap, textures.foamMap, textures.causticMap);
     }
 
     createPaddyWater(width, depth, x, y, z) {
@@ -64,14 +71,39 @@ export class WaterSystem {
         return mesh;
     }
 
-    updateLighting(sunDirection, sky) {
+    createPondWater(width, depth, x, y, z, options = {}) {
+        if (!this.pondMat) this.initMaterials();
+
+        const geo = options.circular
+            ? new THREE.CircleGeometry(width * 0.5, options.segments || 32)
+            : new THREE.PlaneGeometry(width, depth);
+        geo.rotateX(-Math.PI / 2);
+
+        const mat = options.material || this.pondMat;
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y, z);
+        mesh.renderOrder = 2;
+        mesh.receiveShadow = true;
+        this.scene.add(mesh);
+        this.waterMeshes.push(mesh);
+        return mesh;
+    }
+
+    setPlanarReflection(planarReflection, strength = 0.65) {
+        if (!planarReflection || typeof planarReflection.attachToMaterial !== 'function') return;
+        if (!this.pondMat) this.initMaterials();
+        planarReflection.attachToMaterial(this.pondMat, strength);
+    }
+
+    updateLighting(sunDirection, sky, sunColor = null) {
         const daylight = THREE.MathUtils.smoothstep(sunDirection.y, -0.1, 0.28);
-        for (const material of [this.waterMat, this.streamMat]) {
-            if (!material) continue;
+        for (const material of [this.waterMat, this.streamMat, this.pondMat]) {
+            if (!material || !material.uniforms) continue;
             const uniforms = material.uniforms;
-            uniforms.uSkyColor.value.copy(sky);
-            uniforms.uDaylight.value = daylight;
+            if (uniforms.uSkyColor) uniforms.uSkyColor.value.copy(sky);
+            if (uniforms.uDaylight) uniforms.uDaylight.value = daylight;
             if (uniforms.uSunPosition) uniforms.uSunPosition.value.copy(sunDirection).multiplyScalar(600);
+            if (sunColor && uniforms.uSunColor) uniforms.uSunColor.value.copy(sunColor);
         }
     }
 
@@ -80,11 +112,10 @@ export class WaterSystem {
         const safeTime = this.time % 3600.0;
 
         // Update GPU Shaders
-        if (this.streamMat && this.streamMat.uniforms && this.streamMat.uniforms.uTime) {
-            this.streamMat.uniforms.uTime.value = safeTime;
-        }
-        if (this.waterMat && this.waterMat.uniforms && this.waterMat.uniforms.uTime) {
-            this.waterMat.uniforms.uTime.value = safeTime;
+        for (const mat of [this.streamMat, this.waterMat, this.pondMat]) {
+            if (mat && mat.uniforms && mat.uniforms.uTime) {
+                mat.uniforms.uTime.value = safeTime;
+            }
         }
 
         // Texture offset for fallback Standard materials

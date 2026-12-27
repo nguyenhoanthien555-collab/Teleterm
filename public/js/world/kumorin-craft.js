@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { pbrAssetLoader } from './pbr-asset-loader.js';
 
 const TEX_SIZE = 512;
 const TEX_SHIFT = 9;
@@ -105,12 +106,134 @@ function buildPbrMaps(heightField, roughnessField, normalStrength, normalScale) 
     };
 }
 
-function finalizeTexture(pixels, pbr = null) {
+function finalizeTexture(pixels, pbr = null, pbrMeta = null) {
     const tex = finalizeDataMap(pixels);
     if (pbr) {
         tex.userData.pbr = pbr;
     }
+    if (pbrMeta) {
+        tex.userData.pbrKey = pbrMeta.pbrKey;
+        tex.userData.mossStrength = pbrMeta.mossStrength ?? 0.0;
+        tex.userData.preserveClearcoat = Boolean(pbrMeta.preserveClearcoat);
+    }
     return tex;
+}
+
+const trackedCraftMaterials = new Set();
+let craftPbrEnabled = true;
+let craftLoaderSubscribed = false;
+
+function blendPbrAlbedoDetailCanvas(baseTex, pbrAlbedo) {
+    if (typeof document === 'undefined' || !pbrAlbedo?.image) return null;
+    try {
+        const img = pbrAlbedo.image;
+        const size = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, size, size);
+        // Luminance-balanced detail overlay keeping neutral bright base for vertex color tinting
+        const data = ctx.getImageData(0, 0, size, size);
+        const px = data.data;
+        let lumSum = 0;
+        const count = size * size;
+        for (let i = 0; i < px.length; i += 4) {
+            lumSum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        }
+        const meanLum = Math.max(32, lumSum / count);
+        const targetMean = 196;
+        const gain = targetMean / meanLum;
+        for (let i = 0; i < px.length; i += 4) {
+            const luma = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+            // Softly desaturate toward neutral bright luminance so architectural vertexColors stay faithful
+            const r = (px[i] * 0.42 + luma * 0.58) * gain;
+            const g = (px[i + 1] * 0.42 + luma * 0.58) * gain;
+            const b = (px[i + 2] * 0.42 + luma * 0.58) * gain;
+            px[i] = Math.max(36, Math.min(246, Math.round(r)));
+            px[i + 1] = Math.max(36, Math.min(246, Math.round(g)));
+            px[i + 2] = Math.max(36, Math.min(246, Math.round(b)));
+        }
+        ctx.putImageData(data, 0, 0);
+        const out = new THREE.CanvasTexture(canvas);
+        out.colorSpace = THREE.SRGBColorSpace;
+        out.wrapS = out.wrapT = THREE.RepeatWrapping;
+        out.generateMipmaps = true;
+        out.minFilter = THREE.LinearMipmapLinearFilter;
+        out.magFilter = THREE.LinearFilter;
+        out.anisotropy = 8;
+        out.needsUpdate = true;
+        return out;
+    } catch {
+        return null;
+    }
+}
+
+const neutralPbrAlbedoCache = new Map();
+
+function applyPbrSetToCraftMaterial(mat, set) {
+    if (!mat || !mat.userData?.proceduralPbr) return;
+    const base = mat.userData.proceduralPbr;
+    if (!craftPbrEnabled || !set?.ready) {
+        mat.map = base.map;
+        mat.normalMap = base.normalMap;
+        mat.roughnessMap = base.roughnessMap;
+        if (base.normalScale) mat.normalScale.copy(base.normalScale);
+        mat.roughness = base.roughness;
+        if (mat.userData.craftUniforms) {
+            mat.userData.craftUniforms.tPbrAlbedo.value = base.map;
+            mat.userData.craftUniforms.uPbrReady.value = 0.0;
+        }
+        mat.needsUpdate = true;
+        return;
+    }
+
+    mat.normalMap = set.normal;
+    if (base.normalScale) {
+        const s = Math.max(0.35, Math.min(1.25, set.normalScale ?? base.normalScale.x));
+        mat.normalScale.set(s, s);
+    }
+    if (base.useTextureRoughness !== false && set.roughness) {
+        mat.roughnessMap = set.roughness;
+        mat.roughness = base.hasExplicitRoughness
+            ? THREE.MathUtils.clamp(base.requestedRoughness, 0.32, 1.0)
+            : THREE.MathUtils.clamp(set.roughnessScale ?? 0.92, 0.35, 1.0);
+    }
+
+    if (mat.userData.craftUniforms) {
+        mat.userData.craftUniforms.tPbrAlbedo.value = set.albedo;
+        mat.userData.craftUniforms.uPbrReady.value = 1.0;
+    } else if (set.albedo) {
+        let blended = neutralPbrAlbedoCache.get(set.key);
+        if (!blended) {
+            blended = blendPbrAlbedoDetailCanvas(base.map, set.albedo);
+            if (blended) neutralPbrAlbedoCache.set(set.key, blended);
+        }
+        if (blended) mat.map = blended;
+    }
+    mat.needsUpdate = true;
+}
+
+function ensureCraftPbrSubscription() {
+    if (craftLoaderSubscribed) return;
+    craftLoaderSubscribed = true;
+    pbrAssetLoader.subscribe((key, set) => {
+        if (!set?.ready) return;
+        for (const mat of trackedCraftMaterials) {
+            if (mat.userData?.pbrKey === key) {
+                applyPbrSetToCraftMaterial(mat, set);
+            }
+        }
+    });
+}
+
+export function upgradeCraftMaterialsWithPbr(enabled = true) {
+    craftPbrEnabled = Boolean(enabled);
+    for (const mat of trackedCraftMaterials) {
+        const key = mat.userData?.pbrKey;
+        const set = key ? pbrAssetLoader.getPbrSetSync(key) : null;
+        applyPbrSetToCraftMaterial(mat, set);
+    }
 }
 
 const cache = {
@@ -235,7 +358,7 @@ export function graniteMoss() {
         roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(stoneRough, 0.96, moss), 0.42, 0.98);
     }
     const pbr = buildPbrMaps(heightField, roughField, 1.55, 0.72);
-    cache.graniteMoss = finalizeTexture(pixels, pbr);
+    cache.graniteMoss = finalizeTexture(pixels, pbr, { pbrKey: 'granite_moss', mossStrength: 0.72 });
     return cache.graniteMoss;
 }
 
@@ -280,7 +403,7 @@ export function agedCedar() {
         roughField[i] = THREE.MathUtils.clamp(woodRough, 0.48, 0.98);
     }
     const pbr = buildPbrMaps(heightField, roughField, 1.45, 0.66);
-    cache.agedCedar = finalizeTexture(pixels, pbr);
+    cache.agedCedar = finalizeTexture(pixels, pbr, { pbrKey: 'aged_cedar', mossStrength: 0.0 });
     return cache.agedCedar;
 }
 
@@ -324,7 +447,7 @@ export function ceramicTile() {
         roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(glazeRough, 0.92, patina), 0.28, 0.96);
     }
     const pbr = buildPbrMaps(heightField, roughField, 1.85, 0.86);
-    cache.ceramicTile = finalizeTexture(pixels, pbr);
+    cache.ceramicTile = finalizeTexture(pixels, pbr, { pbrKey: 'kawara_roof', mossStrength: 0.0, preserveClearcoat: true });
     return cache.ceramicTile;
 }
 
@@ -378,7 +501,7 @@ export function weatheredConcrete() {
         roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(dryRough, 0.40, damp), 0.34, 0.98);
     }
     const pbr = buildPbrMaps(heightField, roughField, 1.45, 0.62);
-    cache.weatheredConcrete = finalizeTexture(pixels, pbr);
+    cache.weatheredConcrete = finalizeTexture(pixels, pbr, { pbrKey: 'weathered_concrete', mossStrength: 0.28 });
     return cache.weatheredConcrete;
 }
 
@@ -438,7 +561,7 @@ export function ancientMossyBark() {
         roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(barkRough, 0.97, moss), 0.74, 0.98);
     }
     const pbr = buildPbrMaps(heightField, roughField, 2.25, 1.15);
-    cache.ancientMossyBark = finalizeTexture(pixels, pbr);
+    cache.ancientMossyBark = finalizeTexture(pixels, pbr, { pbrKey: 'ancient_bark', mossStrength: 0.36 });
     return cache.ancientMossyBark;
 }
 
@@ -515,7 +638,8 @@ export function enamelPaintedMetal() {
         roughField[i] = THREE.MathUtils.clamp(seamRough, 0.30, 0.86);
     }
     const pbr = buildPbrMaps(heightField, roughField, 1.25, 0.42);
-    cache.enamelPaintedMetal = finalizeTexture(pixels, pbr);
+    // Keep smooth riveted satin enamel PBR maps instead of CC0 diamond-tread metal_plate flooring
+    cache.enamelPaintedMetal = finalizeTexture(pixels, pbr, { pbrKey: null, mossStrength: 0.0, preserveClearcoat: true });
     return cache.enamelPaintedMetal;
 }
 
@@ -908,6 +1032,100 @@ export function createCraftBuilder(group, texture, options = {}) {
                     solidMatParams.roughnessMap = pbr.roughnessMap;
                 }
                 const solidMat = new THREE.MeshStandardMaterial(solidMatParams);
+                const pbrKey = mapTex?.userData?.pbrKey || null;
+                const mossStrength = mapTex?.userData?.mossStrength ?? 0.0;
+                const preserveClearcoat = Boolean(mapTex?.userData?.preserveClearcoat);
+
+                if (pbrKey) {
+                    solidMat.userData.pbrKey = pbrKey;
+                    solidMat.userData.proceduralPbr = {
+                        map: solidMat.map,
+                        normalMap: solidMat.normalMap,
+                        normalScale: solidMat.normalScale ? solidMat.normalScale.clone() : new THREE.Vector2(0.7, 0.7),
+                        roughnessMap: solidMat.roughnessMap,
+                        roughness: solidMat.roughness,
+                        requestedRoughness: roughness,
+                        hasExplicitRoughness,
+                        useTextureRoughness
+                    };
+
+                    // Inject photographic PBR albedo detail & top-facing moss (worldNormal.y > 0.65)
+                    // on matte stone/wood/bark craft presets while preserving clearcoat compatibility
+                    // on glossy ceramic roofs and enamel painted steel.
+                    if (!preserveClearcoat) {
+                        const craftUniforms = {
+                            tPbrAlbedo: { value: mapTex },
+                            uPbrReady: { value: 0.0 },
+                            uPbrAlbedoBlend: { value: 0.44 },
+                            uMossStrength: { value: mossStrength }
+                        };
+                        solidMat.userData.craftUniforms = craftUniforms;
+                        solidMat.customProgramCacheKey = () => `teleterm-craft-pbr-${pbrKey}`;
+                        solidMat.onBeforeCompile = (shader) => {
+                            Object.assign(shader.uniforms, craftUniforms);
+                            shader.vertexShader = shader.vertexShader.replace(
+                                '#include <common>',
+                                `#include <common>
+                                 varying vec3 vCraftWorldNormal;
+                                 varying vec3 vCraftWorldPos;`
+                            );
+                            shader.vertexShader = shader.vertexShader.replace(
+                                '#include <defaultnormal_vertex>',
+                                `#include <defaultnormal_vertex>
+                                 vCraftWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+                            );
+                            shader.vertexShader = shader.vertexShader.replace(
+                                '#include <worldpos_vertex>',
+                                `#include <worldpos_vertex>
+                                 vCraftWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+                            );
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <common>',
+                                `#include <common>
+                                 varying vec3 vCraftWorldNormal;
+                                 varying vec3 vCraftWorldPos;
+                                 uniform sampler2D tPbrAlbedo;
+                                 uniform float uPbrReady;
+                                 uniform float uPbrAlbedoBlend;
+                                 uniform float uMossStrength;`
+                            );
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <map_fragment>',
+                                `#include <map_fragment>
+                                 if (uPbrReady > 0.01) {
+                                     vec3 photoCol = texture2D(tPbrAlbedo, vMapUv).rgb;
+                                     float photoLuma = max(0.16, dot(photoCol, vec3(0.299, 0.587, 0.114)));
+                                     vec3 detailTint = mix(vec3(photoLuma), photoCol, 0.52);
+                                     vec3 photoDetail = diffuseColor.rgb * clamp(detailTint * 1.48, vec3(0.45), vec3(1.42));
+                                     diffuseColor.rgb = mix(diffuseColor.rgb, photoDetail, uPbrReady * uPbrAlbedoBlend);
+                                 }
+                                 float craftMossMask = 0.0;
+                                 if (uMossStrength > 0.01) {
+                                     float upFacing = smoothstep(0.65, 0.88, normalize(vCraftWorldNormal).y);
+                                     float mossN = 0.5
+                                         + 0.30 * sin(vCraftWorldPos.x * 1.45 + sin(vCraftWorldPos.z * 1.25) * 1.6)
+                                         + 0.20 * cos(vCraftWorldPos.z * 2.15 - vCraftWorldPos.x * 1.85);
+                                     craftMossMask = upFacing * smoothstep(0.32, 0.74, mossN) * uMossStrength;
+                                     vec3 mossCol = vec3(0.17, 0.29, 0.12) * (0.82 + 0.36 * mossN);
+                                     diffuseColor.rgb = mix(diffuseColor.rgb, mossCol, craftMossMask);
+                                 }`
+                            );
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <roughnessmap_fragment>',
+                                `#include <roughnessmap_fragment>
+                                 roughnessFactor = mix(roughnessFactor, 0.96, craftMossMask);`
+                            );
+                        };
+                    }
+
+                    trackedCraftMaterials.add(solidMat);
+                    ensureCraftPbrSubscription();
+                    const readySet = pbrAssetLoader.getPbrSetSync(pbrKey);
+                    if (readySet?.ready && craftPbrEnabled) {
+                        applyPbrSetToCraftMaterial(solidMat, readySet);
+                    }
+                }
+
                 solidMesh = new THREE.Mesh(mergedSolid, solidMat);
                 if (name) solidMesh.name = `${name}_Solid`;
                 solidMesh.castShadow = true;

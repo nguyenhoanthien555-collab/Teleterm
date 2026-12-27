@@ -1,6 +1,37 @@
 import { poolBank, poolMaterial, updatePool } from './shoreline.js';
 import * as THREE from '/vendor/three/build/three.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ONSEN_BRIDGE, ONSEN_POOL, getOnsenBridgeFloor } from './landmark-layout.js';
+
+function mergeNormalizedGeos(geos) {
+    if (!geos.length) return null;
+    if (geos.length === 1) return geos[0];
+    const hasMixedIndex = geos.some(g => g.index) && geos.some(g => !g.index);
+    const hasAllUv = geos.every(g => g.attributes.uv);
+    const normalized = geos.map(g => {
+        const src = hasMixedIndex && g.index ? g.toNonIndexed() : g.clone();
+        if (!src.attributes.normal) src.computeVertexNormals();
+        if (!hasAllUv && src.attributes.uv) src.deleteAttribute('uv');
+        return src;
+    });
+    const merged = mergeGeometries(normalized);
+    for (const g of normalized) g.dispose();
+    return merged;
+}
+
+function paintVertexColor(geo, color) {
+    const count = geo.attributes.position.count;
+    const arr = new Float32Array(count * 3);
+    const r = color.r, g = color.g, b = color.b;
+    for (let i = 0; i < count; i++) {
+        const o = i * 3;
+        arr[o] = r;
+        arr[o + 1] = g;
+        arr[o + 2] = b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+}
 
 /**
  * ARASHIYAMA ONSEN RETREAT SYSTEM (SUỐI NƯỚC NÓNG RỪNG TRÚC)
@@ -192,6 +223,7 @@ export class BambooOnsenSystem {
             planks.setMatrixAt(i, pose.matrix);
         }
         group.add(planks);
+        const lacquerGeos = [];
         for (const side of [-width / 2 + 0.07, width / 2 - 0.07]) {
             const points = [];
             for (let i = 0; i <= 8; i++) {
@@ -199,19 +231,28 @@ export class BambooOnsenSystem {
                 const y = floor(px);
                 points.push(new THREE.Vector3(px, y + 0.65, side));
                 if (i % 2 === 0) {
-                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.66, 0.075), lacquer);
-                    post.position.set(px, y + 0.32, side);
-                    group.add(post);
+                    const postGeo = new THREE.BoxGeometry(0.075, 0.66, 0.075);
+                    postGeo.translate(px, y + 0.32, side);
+                    lacquerGeos.push(postGeo);
                 }
                 if (i === 0 || i === 4 || i === 8) {
                     const bed = Math.min(y - 0.12, this.terrain.getTerrainHeight(x + px, z + side) - 0.12);
-                    const support = new THREE.Mesh(new THREE.BoxGeometry(0.14, y - bed, 0.14), lacquer);
-                    support.position.set(px, (y + bed) / 2, side);
-                    group.add(support);
+                    const supportGeo = new THREE.BoxGeometry(0.14, y - bed, 0.14);
+                    supportGeo.translate(px, (y + bed) / 2, side);
+                    lacquerGeos.push(supportGeo);
                 }
             }
-            const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, 0.039, 8, false), lacquer);
-            group.add(rail);
+            lacquerGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, 0.039, 8, false));
+        }
+        const mergedLacquerGeo = mergeNormalizedGeos(lacquerGeos);
+        for (const g of lacquerGeos) g.dispose();
+        if (mergedLacquerGeo) {
+            mergedLacquerGeo.computeBoundingSphere();
+            const lacquerMesh = new THREE.Mesh(mergedLacquerGeo, lacquer);
+            lacquerMesh.name = 'OnsenBridgeRailsAndPosts';
+            lacquerMesh.castShadow = false;
+            lacquerMesh.receiveShadow = true;
+            group.add(lacquerMesh);
         }
         this.group.add(group);
     }
@@ -225,38 +266,28 @@ export class BambooOnsenSystem {
         trayGroup.name = 'OnsenFloatingTray';
         trayGroup.position.set(this.center.x - 1.4, this.waterY + 0.02, this.center.z + 1.2);
 
-        // Tray body
-        const trayMat = new THREE.MeshStandardMaterial({
-            color: 0xd97706, // Hinoki Cypress wood
-            roughness: 0.55,
-            metalness: 0.05
-        });
-        const trayMesh = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.04, 0.52), trayMat);
-        trayMesh.castShadow = false;
-        trayMesh.receiveShadow = true;
-        trayGroup.add(trayMesh);
+        // Batch wooden tray + ceramic teapot & cup into 1 vertex-colored matte mesh
+        const trayGeo = paintVertexColor(new THREE.BoxGeometry(0.72, 0.04, 0.52), new THREE.Color(0xd97706));
+        const potGeo = paintVertexColor(new THREE.CylinderGeometry(0.07, 0.08, 0.10, 10), new THREE.Color(0x0d9488));
+        potGeo.translate(-0.16, 0.07, -0.10);
+        const cupGeo = paintVertexColor(new THREE.CylinderGeometry(0.045, 0.035, 0.07, 8), new THREE.Color(0xf5f5f4));
+        cupGeo.translate(-0.16, 0.055, 0.10);
 
-        // Teapot (Ceramic porcelain)
-        const potMat = new THREE.MeshStandardMaterial({
-            color: 0x0d9488, // Celadon jade ceramic
-            roughness: 0.25,
-            metalness: 0.15
-        });
-        const teapot = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.10, 10), potMat);
-        teapot.position.set(-0.16, 0.07, -0.10);
-        trayGroup.add(teapot);
+        const mergedMatteGeo = mergeNormalizedGeos([trayGeo, potGeo, cupGeo]);
+        trayGeo.dispose(); potGeo.dispose(); cupGeo.dispose();
+        if (mergedMatteGeo) {
+            const matteMat = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.42,
+                metalness: 0.08
+            });
+            const matteMesh = new THREE.Mesh(mergedMatteGeo, matteMat);
+            matteMesh.castShadow = false;
+            matteMesh.receiveShadow = true;
+            trayGroup.add(matteMesh);
+        }
 
-        // Matcha cup
-        const cupMat = new THREE.MeshStandardMaterial({
-            color: 0xf5f5f4, // White ceramic
-            roughness: 0.2,
-            metalness: 0.1
-        });
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.07, 8), cupMat);
-        cup.position.set(-0.16, 0.055, 0.10);
-        trayGroup.add(cup);
-
-        // Mini Cyberpunk Laptop
+        // Mini Cyberpunk Laptop base (metallic)
         const laptopBaseMat = new THREE.MeshStandardMaterial({
             color: 0x1e293b,
             roughness: 0.35,
@@ -281,6 +312,7 @@ export class BambooOnsenSystem {
 
     /**
      * 6. Kasuga Toro (Stone Lanterns) with Warm Amber Glow
+     * Batched by material (1 stone mesh + 1 glowing chamber mesh) while keeping dynamic PointLights separate.
      */
     buildStoneLanterns() {
         const stoneMat = new THREE.MeshStandardMaterial({
@@ -298,35 +330,37 @@ export class BambooOnsenSystem {
             { x: -4.8, z: 3.2 }
         ];
 
+        const stoneGeos = [];
+        const glowGeos = [];
+
         lanternOffsets.forEach((offset, idx) => {
+            const lx = this.center.x + offset.x;
+            const ly = this.waterY + 0.1;
+            const lz = this.center.z + offset.z;
+
             const lGroup = new THREE.Group();
             lGroup.name = `KasugaLantern_${idx}`;
-            lGroup.position.set(this.center.x + offset.x, this.waterY + 0.1, this.center.z + offset.z);
+            lGroup.position.set(lx, ly, lz);
 
-            // Base
-            const base = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.22, 6), stoneMat);
-            base.position.y = 0.11;
-            lGroup.add(base);
+            const baseGeo = new THREE.CylinderGeometry(0.38, 0.44, 0.22, 6);
+            baseGeo.translate(lx, ly + 0.11, lz);
+            stoneGeos.push(baseGeo);
 
-            // Pillar
-            const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.85, 6), stoneMat);
-            pillar.position.y = 0.64;
-            lGroup.add(pillar);
+            const pillarGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.85, 6);
+            pillarGeo.translate(lx, ly + 0.64, lz);
+            stoneGeos.push(pillarGeo);
 
-            // Light Chamber (Hibukuro)
-            const chamber = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.35, 6), glowMat);
-            chamber.position.y = 1.20;
-            lGroup.add(chamber);
+            const chamberGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.35, 6);
+            chamberGeo.translate(lx, ly + 1.20, lz);
+            glowGeos.push(chamberGeo);
 
-            // Roof (Kasa)
-            const roof = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.30, 6), stoneMat);
-            roof.position.y = 1.52;
-            lGroup.add(roof);
+            const roofGeo = new THREE.ConeGeometry(0.55, 0.30, 6);
+            roofGeo.translate(lx, ly + 1.52, lz);
+            stoneGeos.push(roofGeo);
 
-            // Jewel Finial (Hoju)
-            const finial = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), stoneMat);
-            finial.position.y = 1.72;
-            lGroup.add(finial);
+            const finialGeo = new THREE.SphereGeometry(0.09, 8, 8);
+            finialGeo.translate(lx, ly + 1.72, lz);
+            stoneGeos.push(finialGeo);
 
             // Ambient gentle warm point light (castShadow = false for budget safety)
             const pLight = new THREE.PointLight(0xf59e0b, 0.95, 7.5, 2.0);
@@ -337,6 +371,28 @@ export class BambooOnsenSystem {
 
             this.group.add(lGroup);
         });
+
+        const mergedStone = mergeNormalizedGeos(stoneGeos);
+        for (const g of stoneGeos) g.dispose();
+        if (mergedStone) {
+            mergedStone.computeBoundingSphere();
+            const stoneMesh = new THREE.Mesh(mergedStone, stoneMat);
+            stoneMesh.name = 'KasugaLanternsStone';
+            stoneMesh.castShadow = false;
+            stoneMesh.receiveShadow = true;
+            this.group.add(stoneMesh);
+        }
+
+        const mergedGlow = mergeNormalizedGeos(glowGeos);
+        for (const g of glowGeos) g.dispose();
+        if (mergedGlow) {
+            mergedGlow.computeBoundingSphere();
+            const glowMesh = new THREE.Mesh(mergedGlow, glowMat);
+            glowMesh.name = 'KasugaLanternsGlow';
+            glowMesh.castShadow = false;
+            glowMesh.receiveShadow = false;
+            this.group.add(glowMesh);
+        }
     }
 
     /**

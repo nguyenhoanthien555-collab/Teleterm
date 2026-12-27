@@ -139,6 +139,35 @@ export class MapleForestSystem {
         this.footbridgeMesh = null;
         this.count = 90;
         this._windUniform = { value: 0 };
+        this._sunDirUniform = { value: new THREE.Vector3(0.35, 0.78, 0.52).normalize() };
+        this._sunColorUniform = { value: new THREE.Color(0xfff0d4) };
+        this._explicitSunSynced = false;
+    }
+
+    /**
+     * Update sun direction (and optional warm sunlight color) for backlit autumn foliage SSS.
+     */
+    setSunDirection(dir, sunColor = null) {
+        if (dir && typeof dir.x === 'number') {
+            this._sunDirUniform.value.copy(dir).normalize();
+            this._explicitSunSynced = true;
+        }
+        if (sunColor && typeof sunColor.r === 'number') {
+            this._sunColorUniform.value.copy(sunColor);
+        }
+    }
+
+    _syncGlobalSun() {
+        if (this._explicitSunSynced || typeof window === 'undefined') return;
+        const globalDir = window.openWorld3D?.dayNightCycle?.sunDirection
+            || window.ghibliSkyDome?.skyMaterial?.uniforms?.uSunPosition?.value;
+        if (globalDir && (globalDir.x || globalDir.y || globalDir.z)) {
+            this._sunDirUniform.value.copy(globalDir).normalize();
+        }
+        const globalColor = window.ghibliSkyDome?.skyMaterial?.uniforms?.uSunGlowColor?.value;
+        if (globalColor) {
+            this._sunColorUniform.value.copy(globalColor);
+        }
     }
 
     isNearTrail(x, z, clearance) {
@@ -166,7 +195,9 @@ export class MapleForestSystem {
 
         const leafTex = getMomijiSprayTexture();
         const windUniform = this._windUniform;
-        const createMomijiMat = (hexColor) => {
+        const sunDirUniform = this._sunDirUniform;
+        const sunColorUniform = this._sunColorUniform;
+        const createMomijiMat = (hexColor, sssTintHex, cacheKey) => {
             const mat = new THREE.MeshStandardMaterial({
                 color: hexColor,
                 map: leafTex,
@@ -176,25 +207,67 @@ export class MapleForestSystem {
                 roughness: 0.76,
                 metalness: 0.01
             });
+            mat.customProgramCacheKey = () => cacheKey;
             mat.onBeforeCompile = (shader) => {
                 shader.uniforms.uMapleWind = windUniform;
-                shader.vertexShader = 'uniform float uMapleWind;\n' + shader.vertexShader.replace(
-                    '#include <begin_vertex>',
-                    `#include <begin_vertex>
-                    float mPhase = dot(instanceMatrix[3].xz, vec2(0.19, 0.27)) + position.x * 0.7 + position.z * 0.6;
-                    float mSway = sin(mPhase + uMapleWind * 1.35) + 0.40 * sin(mPhase * 1.4 - uMapleWind * 2.45);
-                    transformed.x += uv.y * mSway * 0.075;
-                    transformed.z += uv.y * cos(mPhase * 0.85 + uMapleWind * 1.15) * 0.055;`
-                );
+                shader.uniforms.uSunDir = sunDirUniform;
+                shader.uniforms.uSunColor = sunColorUniform;
+                shader.uniforms.uSssTint = { value: new THREE.Color(sssTintHex) };
+                shader.uniforms.uSssStrength = { value: 1.05 };
+
+                // Spherical canopy normal bending around each momiji pad center + wind sway
+                shader.vertexShader = 'uniform float uMapleWind;\nvarying vec3 vFoliageWorldPos;\nvarying float vFoliageTip;\n'
+                    + shader.vertexShader
+                        .replace(
+                            '#include <beginnormal_vertex>',
+                            `#include <beginnormal_vertex>
+                            vec3 mRadial = position + vec3(0.0, 0.32, 0.0);
+                            vec3 mSphereNorm = mRadial / max(length(mRadial), 1e-4);
+                            objectNormal = normalize(mix(objectNormal, mSphereNorm, 0.78));`
+                        )
+                        .replace(
+                            '#include <begin_vertex>',
+                            `#include <begin_vertex>
+                            float mPhase = dot(instanceMatrix[3].xz, vec2(0.19, 0.27)) + position.x * 0.7 + position.z * 0.6;
+                            float mSway = sin(mPhase + uMapleWind * 1.35) + 0.40 * sin(mPhase * 1.4 - uMapleWind * 2.45);
+                            transformed.x += uv.y * mSway * 0.075;
+                            transformed.z += uv.y * cos(mPhase * 0.85 + uMapleWind * 1.15) * 0.055;
+                            #ifdef USE_INSTANCING
+                                vec4 mWorld = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+                            #else
+                                vec4 mWorld = modelMatrix * vec4(transformed, 1.0);
+                            #endif
+                            vFoliageWorldPos = mWorld.xyz;
+                            vFoliageTip = uv.y;`
+                        );
+
+                // Backlit translucent autumn maple SSS glow + animated dappled sun shimmer
+                shader.fragmentShader = 'uniform float uMapleWind;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nuniform vec3 uSssTint;\nuniform float uSssStrength;\nvarying vec3 vFoliageWorldPos;\nvarying float vFoliageTip;\n'
+                    + shader.fragmentShader.replace(
+                        '#include <opaque_fragment>',
+                        `vec3 fSunDir = normalize(uSunDir);
+                        float fSunElev = smoothstep(-0.05, 0.24, fSunDir.y);
+                        vec3 fViewDir = normalize(cameraPosition - vFoliageWorldPos);
+                        float fBackWrap = pow(clamp(dot(fViewDir, -fSunDir) * 0.55 + 0.45, 0.0, 1.0), 2.6);
+                        float fDirectBack = pow(clamp(dot(fViewDir, -fSunDir), 0.0, 1.0), 4.6);
+                        float fTipMask = mix(0.48, 1.0, clamp(vFoliageTip, 0.0, 1.0));
+                        float fDappleWave = sin(vFoliageWorldPos.x * 1.42 + vFoliageWorldPos.z * 1.16 + uMapleWind * 1.32)
+                            * cos(vFoliageWorldPos.y * 1.55 - vFoliageWorldPos.x * 0.82 + uMapleWind * 0.94);
+                        float fDapple = 0.87 + 0.13 * fDappleWave;
+                        vec3 fSssGlow = diffuseColor.rgb * uSssTint * uSunColor
+                            * (fBackWrap * 0.40 + fDirectBack * 0.68) * fTipMask * uSssStrength * fSunElev * fDapple;
+                        outgoingLight = outgoingLight * mix(1.0, fDapple, 0.22 * fSunElev) + fSssGlow;
+                        #include <opaque_fragment>`
+                    );
             };
             return mat;
         };
 
         // Vibrant Kyoto autumn momiji palette (crimson, vermilion/amber, persimmon gold, deep wine)
-        const redMat = createMomijiMat(0xc43428);
-        const amberMat = createMomijiMat(0xdc6b27);
-        const goldMat = createMomijiMat(0xe0962f);
-        const wineMat = createMomijiMat(0x8c222a);
+        const redMat = createMomijiMat(0xc43428, 0xff7042, 'maple-red-sss-v1');
+        const amberMat = createMomijiMat(0xdc6b27, 0xff9b3d, 'maple-amber-sss-v1');
+        const goldMat = createMomijiMat(0xe0962f, 0xffcc52, 'maple-gold-sss-v1');
+        const wineMat = createMomijiMat(0x8c222a, 0xf2564e, 'maple-wine-sss-v1');
 
         // Helper: Self-contained buffer geometry merger preserving position, normal & UV
         const mergeGeos = (geos) => {
@@ -835,6 +908,7 @@ export class MapleForestSystem {
         if (this._windUniform) {
             this._windUniform.value = (this._windUniform.value + Math.min(Math.max(delta || 0, 0), 0.1)) % 36000;
         }
+        this._syncGlobalSun();
         if (!this.particles || !this.particles.userData.vel) return;
         const pos = this.particles.geometry.attributes.position;
         const vel = this.particles.userData.vel;

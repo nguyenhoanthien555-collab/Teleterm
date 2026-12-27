@@ -632,20 +632,25 @@ export class AvatarRetargeter {
 
         // Update Face Rig (blinking, eye-gaze micro-saccades, moods, visemes)
         if (this.faceRig && !lodOptions.skipFaceRig) {
-            if (this.currentAnim === 'Pray' || this.currentAnim === 'Meditate' || this.currentAnim === 'Zen') {
+            if (this.currentAnim === 'Pray' || this.currentAnim === 'Meditate' || this.currentAnim === 'Zen' ||
+                this.currentAnim === 'TieKumihimo' || this.currentAnim === 'ReleaseLantern') {
                 this.faceRig.setMood('Pray', 0.95);
             } else if (this.jumpState === 'AIRBORNE') {
                 this.faceRig.setMood('Airborne', 0.90);
             } else if (this.speedNorm > 0.72) {
                 this.faceRig.setMood('Sprint', 0.82);
-            } else if (this.currentAnim === 'Bow') {
+            } else if (this.currentAnim === 'Bow' || this.currentAnim === 'PourBucket') {
                 this.faceRig.setMood('Relaxed', 0.85);
-            } else if (this.currentAnim === 'DrinkCan' || this.currentAnim === 'Coffee' || this.drinkTargets) {
+            } else if (this.currentAnim === 'DrinkCan' || this.currentAnim === 'Coffee' ||
+                       this.currentAnim === 'PetCat' || this.currentAnim === 'RoastMarshmallow' ||
+                       this.currentAnim === 'SitRoastMarshmallow' || this.drinkTargets) {
                 this.faceRig.setMood('Smile', 0.90);
             } else if (this.isSeated || this.currentAnim === 'Celebrate' || this.currentAnim === 'PhotoPose' ||
-                       this.currentAnim === 'Wave' || this.currentAnim === 'VibeDance' || this.currentAnim === 'Dance') {
+                       this.currentAnim === 'Wave' || this.currentAnim === 'VibeDance' || this.currentAnim === 'Dance' ||
+                       this.currentAnim === 'EatRamen') {
                 this.faceRig.setMood('Joy', 0.88);
             } else if (this.currentAnim === 'Typing' || this.currentAnim === 'SitTyping' ||
+                       this.currentAnim === 'Binoculars' ||
                        rawFishState === 'BITE' || rawFishState === 'REELING') {
                 this.faceRig.setMood('Focus', 0.78);
             } else if (this.currentAnim === 'Thinking' || this.currentAnim === 'SitThinking' ||
@@ -783,6 +788,10 @@ export class AvatarRetargeter {
                 case 'SitLookingAtView':
                     AnimationLibrary.solveSitLookingAtView(this.time, targets, sitHipsY, isHighStool);
                     break;
+                case 'SitRoastMarshmallow':
+                case 'RoastMarshmallow':
+                    AnimationLibrary.solveRoastMarshmallow(this.time, targets, sitHipsY, true, isHighStool);
+                    break;
                 default:
                     AnimationLibrary.solveSitIdle(this.time, targets, sitHipsY, isHighStool);
                     break;
@@ -846,6 +855,27 @@ export class AvatarRetargeter {
                         break;
                     case 'Chatting':
                         AnimationLibrary.solveChatting(this.time, _scratchIdleTargets, this.restHipsY);
+                        break;
+                    case 'TieKumihimo':
+                        AnimationLibrary.solveTieKumihimo(poseTime, _scratchIdleTargets, this.restHipsY);
+                        break;
+                    case 'PetCat':
+                        AnimationLibrary.solvePetCat(poseTime, _scratchIdleTargets, this.restHipsY);
+                        break;
+                    case 'PourBucket':
+                        AnimationLibrary.solvePourBucket(poseTime, _scratchIdleTargets, this.restHipsY);
+                        break;
+                    case 'RoastMarshmallow':
+                        AnimationLibrary.solveRoastMarshmallow(this.time, _scratchIdleTargets, this.restHipsY, false);
+                        break;
+                    case 'Binoculars':
+                        AnimationLibrary.solveBinoculars(poseTime, _scratchIdleTargets, this.restHipsY);
+                        break;
+                    case 'ReleaseLantern':
+                        AnimationLibrary.solveReleaseLantern(poseTime, _scratchIdleTargets, this.restHipsY);
+                        break;
+                    case 'EatRamen':
+                        AnimationLibrary.solveEatRamen(poseTime, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'Idle':
                     default:

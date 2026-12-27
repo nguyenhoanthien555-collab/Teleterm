@@ -34,6 +34,9 @@ import { UmiharaRailwaySystem } from './umihara-railway-system.js';
 import { ExpansionBiomeSystem } from './expansion-biome-system.js';
 
 const DYNAMIC_EXPANSION_NAMES = /^(AburayaNoren|AburayaSteam|AburayaTimber_Halos|AburayaCreek|AburayaWaterfall|ItomoriCalderaLake|GoshinbokuShrine_Halos|GoshinbokuPrayerMotes|GoshinbokuGodRays|GoshinbokuCanopy_Needles|WisteriaBlossomRacemes|WisteriaRainPond|TwilightSeaTrain|TwilightTrain_Glass|Enoden305Train|EnodenTrain_Solid|EnodenTrain_Light|FumikiriBarriers|FumikiriLamps|SixthStation_Halo|SuzumeGatePortal|SuzumeGateWater|SuzumeGateGodRays|WeatheringGateMotes|ExpansionSusuki|ExpansionMist)$/;
+const FAR_UPDATE_CULL_DIST_SQ = 115 * 115;
+const CORE_SHADOW_DIST_SQ = 45 * 45;
+const UMIHARA_FAR_STEP_FRAMES = 8;
 
 /**
  * WORLD COMPOSITION ORCHESTRATOR (MASTER SPEC V3 ENGINE)
@@ -116,6 +119,8 @@ export class WorldComposition {
         this.vegetation = null;
         this._expansionVisLayers = [];
         this._lastExpansionVisPos = new THREE.Vector3(Infinity, 0, Infinity);
+        this._umiharaFarFrames = 0;
+        this._umiharaFarDt = 0;
 
         worldContext.bind(this);
 
@@ -239,6 +244,7 @@ export class WorldComposition {
         let frozenGroups = 0;
         let instancedOptimized = 0;
         let prunedShadowCasters = 0;
+        const tmpWorldSphere = new THREE.Sphere();
 
         const optimize = obj => {
             const isDynamic = obj.userData?.isDynamic || obj.userData?.isAvatar || obj.userData?.isNpc ||
@@ -266,17 +272,21 @@ export class WorldComposition {
                 }
             }
 
-            // 3. Selective Shadow Pruning for tiny static sub-props
+            // 3. Selective Shadow Pruning for tiny static sub-props & distant non-hero meshes
             if (obj.isMesh && obj.castShadow && !obj.isInstancedMesh) {
                 if (obj.geometry) {
                     if (!obj.geometry.boundingSphere) {
                         obj.geometry.computeBoundingSphere();
                     }
                     const bs = obj.geometry.boundingSphere;
-                    // Prune small props < 0.28m radius (pavers, tableware, brackets, dials, spokes, coins)
-                    if (bs && bs.radius < 0.28 && !obj.userData?.mustCastShadow) {
-                        obj.castShadow = false;
-                        prunedShadowCasters++;
+                    if (bs && !obj.userData?.mustCastShadow) {
+                        tmpWorldSphere.copy(bs).applyMatrix4(obj.matrixWorld);
+                        const distSqFromCore = tmpWorldSphere.center.x * tmpWorldSphere.center.x + tmpWorldSphere.center.z * tmpWorldSphere.center.z;
+                        // Prune small props < 0.35m radius and distant non-hero meshes > 45m from core center
+                        if (bs.radius < 0.35 || distSqFromCore > CORE_SHADOW_DIST_SQ) {
+                            obj.castShadow = false;
+                            prunedShadowCasters++;
+                        }
                     }
                 }
             }
@@ -490,6 +500,24 @@ export class WorldComposition {
         this.scene.add(this.petals);
     }
 
+    _isWithinFarCull(origin, x, z) {
+        if (!origin) return true;
+        const dx = origin.x - x;
+        const dz = origin.z - z;
+        return (dx * dx + dz * dz) <= FAR_UPDATE_CULL_DIST_SQ;
+    }
+
+    _advanceUmihara(delta, timeHour, playerPos, game) {
+        if (!this.umihara) return;
+        // UmiharaRailwaySystem.update() clamps each delta to 0.1s; advance overflow cleanly on catch-up ticks
+        if (delta > 0.1 && typeof this.umihara.elapsed === 'number') {
+            this.umihara.elapsed = (this.umihara.elapsed + (delta - 0.1)) % 36000;
+            this.umihara.update(0.1, timeHour, playerPos, game);
+        } else {
+            this.umihara.update(delta, timeHour, playerPos, game);
+        }
+    }
+
     update(delta, playerPos = null, viewPos = playerPos, options = null) {
         let opts = options;
         if (viewPos && typeof viewPos.x !== 'number') {
@@ -535,10 +563,12 @@ export class WorldComposition {
         const atmosphereUniforms = opts?.atmosphereUniforms ?? this.timeOfDay?.clock?.globalAtmosphereUniforms ?? null;
         const game = opts?.game ?? (typeof window !== 'undefined' ? window.openWorld3D : null);
 
+        const cullOrigin = viewPos || playerPos;
+
         if (this.landmarks && this.landmarks.update) {
-            this.landmarks.update(elapsedSec, this.timeOfDay, viewPos);
+            this.landmarks.update(elapsedSec, this.timeOfDay, viewPos, Boolean(this.landmarks.wisteriaPavilion));
         }
-        if (this.landmarks?.wisteriaPavilion) {
+        if (this.landmarks?.wisteriaPavilion && this._isWithinFarCull(cullOrigin, -22, -25)) {
             const rainOpacity = Math.max(
                 this.weather?.rainParticles?.material?.opacity ?? 0,
                 atmosphereUniforms?.uWetnessIntensity?.value ?? 0,
@@ -549,13 +579,37 @@ export class WorldComposition {
 
         // Seamless expansion landmarks (Aburaya Sanctuary, Itomori Crater, Umihara Sea Railway & Train)
         if (this.aburaya) {
-            this.aburaya.update(delta, timeHour, playerPos);
+            const ax = this.aburaya.center ? this.aburaya.center.x : -84;
+            const az = this.aburaya.center ? this.aburaya.center.z : -46;
+            if (this._isWithinFarCull(cullOrigin, ax, az)) {
+                this.aburaya.update(delta, timeHour, playerPos);
+            }
         }
         if (this.itomori) {
-            this.itomori.update(delta, timeHour, atmosphereUniforms, playerPos);
+            const ix = this.itomori.center ? this.itomori.center.x : 125;
+            const iz = this.itomori.center ? this.itomori.center.z : -130;
+            if (this._isWithinFarCull(cullOrigin, ix, iz)) {
+                this.itomori.update(delta, timeHour, atmosphereUniforms, playerPos);
+            }
         }
         if (this.umihara) {
-            this.umihara.update(delta, timeHour, playerPos, game);
+            const nearUmihara = this.umihara.isRidingTrain || this._isWithinFarCull(cullOrigin, 34, 112.5);
+            if (nearUmihara) {
+                const totalDt = delta + this._umiharaFarDt;
+                this._umiharaFarDt = 0;
+                this._umiharaFarFrames = 0;
+                this._advanceUmihara(totalDt, timeHour, playerPos, game);
+            } else {
+                // Keep train clock/position advancing at low cadence (~every 8 frames) so trains never freeze
+                this._umiharaFarDt += delta;
+                this._umiharaFarFrames++;
+                if (this._umiharaFarFrames >= UMIHARA_FAR_STEP_FRAMES) {
+                    const stepDt = this._umiharaFarDt;
+                    this._umiharaFarDt = 0;
+                    this._umiharaFarFrames = 0;
+                    this._advanceUmihara(stepDt, timeHour, playerPos, game);
+                }
+            }
         }
         if (this.expansionBiome) {
             const kataware = atmosphereUniforms?.uKatawareFactor?.value ?? (
@@ -575,7 +629,11 @@ export class WorldComposition {
 
         // Zen Koi Pond & Waterfall simulation
         if (this.zenPond && this.zenPond.update) {
-            this.zenPond.update(delta, this.timeOfDay ? this.timeOfDay.time : null, playerPos);
+            const zx = this.zenPond.center ? this.zenPond.center.x : 40.5;
+            const zz = this.zenPond.center ? this.zenPond.center.z : -25.5;
+            if (this._isWithinFarCull(cullOrigin, zx, zz)) {
+                this.zenPond.update(delta, this.timeOfDay ? this.timeOfDay.time : null, playerPos);
+            }
         }
 
         // Living wildlife simulation (Flocking Boids, Perched birds FSM & Insects)
@@ -590,7 +648,11 @@ export class WorldComposition {
 
         // Arashiyama Onsen Retreat simulation & steam update
         if (this.bambooOnsen && this.bambooOnsen.update) {
-            this.bambooOnsen.update(delta, this.timeOfDay ? this.timeOfDay.time : null, playerPos);
+            const ox = this.bambooOnsen.center ? this.bambooOnsen.center.x : -28;
+            const oz = this.bambooOnsen.center ? this.bambooOnsen.center.z : -30;
+            if (this.bambooOnsen.isPlayerSoaking || this._isWithinFarCull(cullOrigin, ox, oz)) {
+                this.bambooOnsen.update(delta, this.timeOfDay ? this.timeOfDay.time : null, playerPos);
+            }
         }
 
         // Lakeside Campfire Social & Synchronized Lofi Radio simulation & orbit camera

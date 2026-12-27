@@ -1,6 +1,7 @@
 import { dressBank } from './shoreline.js';
 import { batchFurniture } from './hub-furniture.js?v=5';
 import * as THREE from '/vendor/three/build/three.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RICE_BERMS, RICE_BRIDGE, RICE_CANAL, RICE_PADDIES, getRiceBridgeFloor } from './landmark-layout.js';
 
 /**
@@ -59,6 +60,8 @@ export class RiceFieldSystem {
             metalness: 0.08
         });
 
+        // Merge all 9 sunken alluvial mud beds into a single static draw call
+        const mudGeos = [];
         this.paddies.forEach(p => {
             const waterW = p.w;
             const waterD = p.d;
@@ -66,17 +69,25 @@ export class RiceFieldSystem {
             // Sunken alluvial soil bed resting directly under the water sheet
             const mudGeo = new THREE.PlaneGeometry(waterW, waterD);
             mudGeo.rotateX(-Math.PI / 2);
-            const mudMesh = new THREE.Mesh(mudGeo, mudMat);
-            mudMesh.position.set(p.x, p.yWater - 0.035, p.z);
-            mudMesh.receiveShadow = true;
-            this.scene.add(mudMesh);
+            mudGeo.translate(p.x, p.yWater - 0.035, p.z);
+            mudGeos.push(mudGeo);
 
             // Shimmering reflective water plane spanning the terrace, sealed under the berm perimeter
             this.waterSystem.createPaddyWater(waterW, waterD, p.x, p.yWater, p.z);
-
-            // Plant lush, clustered rice bushes with golden ripening heads in agricultural rows
-            this.plantRiceSeedlings(p);
         });
+        const mergedMudGeo = mergeGeometries(mudGeos);
+        for (const g of mudGeos) g.dispose();
+        if (mergedMudGeo) {
+            mergedMudGeo.computeBoundingSphere();
+            const mudMesh = new THREE.Mesh(mergedMudGeo, mudMat);
+            mudMesh.name = 'RicePaddyMudBeds';
+            mudMesh.castShadow = false;
+            mudMesh.receiveShadow = true;
+            this.scene.add(mudMesh);
+        }
+
+        // Plant lush, clustered rice bushes across all paddies in 1 shared InstancedMesh
+        this.plantAllRiceSeedlings();
 
         // 2. Continuous Sloped Earthen Field Bunds (Aze 畦 - Bờ Ruộng Giữ Nước Khép Kín)
         this.buildTrapezoidalBerms();
@@ -322,13 +333,13 @@ export class RiceFieldSystem {
 
         const plankCount = 10;
 
-        // Planks laid across the span in X direction
+        // Planks laid across the span in X direction (uniform shadow flags so batchFurniture merges all bridge timber into 1 draw call)
         for (let i = 0; i < plankCount; i++) {
             const pz = -bridgeW / 2 + (i + 0.5) * (bridgeW / plankCount);
             const plankGeo = new THREE.BoxGeometry(span, 0.05, bridgeW / plankCount - 0.02);
             const plank = new THREE.Mesh(plankGeo, woodMat);
             plank.position.set(0, 0.03, pz);
-            plank.castShadow = true;
+            plank.castShadow = false;
             plank.receiveShadow = true;
             bridgeGroup.add(plank);
         }
@@ -337,10 +348,14 @@ export class RiceFieldSystem {
         const stringerGeo = new THREE.BoxGeometry(span + 0.1, 0.08, 0.08);
         const str1 = new THREE.Mesh(stringerGeo, woodMat);
         str1.position.set(0, -0.03, -bridgeW / 2 + 0.05);
+        str1.castShadow = false;
+        str1.receiveShadow = true;
         bridgeGroup.add(str1);
 
         const str2 = new THREE.Mesh(stringerGeo, woodMat);
         str2.position.set(0, -0.03, bridgeW / 2 - 0.05);
+        str2.castShadow = false;
+        str2.receiveShadow = true;
         bridgeGroup.add(str2);
 
         // Low rustic timber guide rails
@@ -350,14 +365,20 @@ export class RiceFieldSystem {
         [-bridgeW / 2 + 0.05, bridgeW / 2 - 0.05].forEach(sideZ => {
             const pL = new THREE.Mesh(postGeo, woodMat);
             pL.position.set(-span / 2 + 0.1, 0.22, sideZ);
+            pL.castShadow = false;
+            pL.receiveShadow = true;
             bridgeGroup.add(pL);
 
             const pR = new THREE.Mesh(postGeo, woodMat);
             pR.position.set(span / 2 - 0.1, 0.22, sideZ);
+            pR.castShadow = false;
+            pR.receiveShadow = true;
             bridgeGroup.add(pR);
 
             const rail = new THREE.Mesh(railGeo, woodMat);
             rail.position.set(0, 0.42, sideZ);
+            rail.castShadow = false;
+            rail.receiveShadow = true;
             bridgeGroup.add(rail);
         });
 
@@ -366,15 +387,10 @@ export class RiceFieldSystem {
         this.scene.add(bridgeGroup);
     }
 
-    /**
-     * Plant lush, stylized anime rice clumps (Kabu 株) with vibrant chartreuse blades & golden tips
-     */
-    plantRiceSeedlings(paddy) {
-        // Multi-blade radiating rice clump geometry
+    _createRiceClumpGeometry() {
         const clumpGeo = new THREE.BufferGeometry();
         const positions = [];
         const uvs = [];
-        const normals = [];
 
         // 8 arched blades fanning outward from base
         const bladeCount = 8;
@@ -426,28 +442,117 @@ export class RiceFieldSystem {
         clumpGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         clumpGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         clumpGeo.computeVertexNormals();
+        return clumpGeo;
+    }
 
-        // Stylized anime watercolor texture with golden ripening tips
-        if (!this.riceTexture) {
-            const canvas = document.createElement('canvas');
-            canvas.width = 64;
-            canvas.height = 128;
-            const ctx = canvas.getContext('2d');
+    _ensureRiceTexture() {
+        if (this.riceTexture) return this.riceTexture;
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 128;
+        const ctx = canvas.getContext('2d');
 
-            const grad = ctx.createLinearGradient(0, 128, 0, 0);
-            grad.addColorStop(0.0, '#365314'); // Rich deep root stem green
-            grad.addColorStop(0.35, '#8ca84b'); // Spring paddy green
-            grad.addColorStop(0.70, '#bdd16c'); // Vibrant sunlit chartreuse
-            grad.addColorStop(0.92, '#eab308'); // Warm golden grain head
-            grad.addColorStop(1.0, '#fef08a'); // Bright golden sunlit tip
-            ctx.fillStyle = grad;
-            ctx.fillRect(0, 0, 64, 128);
+        const grad = ctx.createLinearGradient(0, 128, 0, 0);
+        grad.addColorStop(0.0, '#365314'); // Rich deep root stem green
+        grad.addColorStop(0.35, '#8ca84b'); // Spring paddy green
+        grad.addColorStop(0.70, '#bdd16c'); // Vibrant sunlit chartreuse
+        grad.addColorStop(0.92, '#eab308'); // Warm golden grain head
+        grad.addColorStop(1.0, '#fef08a'); // Bright golden sunlit tip
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 64, 128);
 
-            this.riceTexture = new THREE.CanvasTexture(canvas);
+        this.riceTexture = new THREE.CanvasTexture(canvas);
+        return this.riceTexture;
+    }
+
+    /**
+     * Plant all paddy rice clumps into a single GPU-instanced draw call using per-instance tier color
+     */
+    plantAllRiceSeedlings() {
+        let stepX = 0.42;
+        let stepZ = 0.45;
+        let castShadow = false;
+        let receiveShadow = true;
+
+        if (this.foliageProfile === 'web') {
+            stepX = 0.50;
+            stepZ = 0.54;
+            receiveShadow = true;
+        } else if (this.foliageProfile === 'mobile') {
+            stepX = 0.64;
+            stepZ = 0.68;
+            receiveShadow = false;
         }
 
+        const plans = [];
+        let totalCount = 0;
+        for (const paddy of this.paddies) {
+            const cols = Math.max(0, Math.floor((paddy.w - 1.2) / stepX));
+            const rows = Math.max(0, Math.floor((paddy.d - 1.2) / stepZ));
+            const count = rows * cols;
+            totalCount += count;
+            plans.push({ paddy, cols, rows });
+        }
+        if (totalCount === 0) return;
+
+        const clumpGeo = this._createRiceClumpGeometry();
         const mat = new THREE.MeshStandardMaterial({
-            map: this.riceTexture,
+            map: this._ensureRiceTexture(),
+            color: 0xffffff,
+            roughness: 0.62,
+            metalness: 0.04,
+            side: THREE.DoubleSide
+        });
+
+        const instMesh = new THREE.InstancedMesh(clumpGeo, mat, totalCount);
+        instMesh.name = 'RiceSeedlingsBatched';
+        instMesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+        instMesh.matrixAutoUpdate = false;
+        const dummy = new THREE.Object3D();
+        const tierColor = new THREE.Color();
+
+        let idx = 0;
+        for (const { paddy, cols, rows } of plans) {
+            tierColor.setHex(paddy.x < -26 ? 0xffcd79 : paddy.x < -18 ? 0xe3dda7 : 0xb9e0ab);
+            const startX = paddy.x - ((cols - 1) * stepX) / 2;
+            const startZ = paddy.z - ((rows - 1) * stepZ) / 2;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const rx = startX + c * stepX + (Math.sin(r * 2.3 + c) * 0.06);
+                    const rz = startZ + r * stepZ + (Math.cos(r + c * 1.8) * 0.06);
+                    const ry = paddy.yWater - 0.015;
+
+                    const scale = 1.13 + 0.18 * Math.sin(r * 3 + c * 5) + 0.16 * Math.cos(rx * 1.3 + rz);
+                    dummy.position.set(rx, ry, rz);
+                    dummy.rotation.y = (r * 1.5 + c * 2.2);
+                    dummy.scale.set(scale, scale, scale);
+                    dummy.updateMatrix();
+
+                    instMesh.setMatrixAt(idx, dummy.matrix);
+                    instMesh.setColorAt(idx, tierColor);
+                    idx++;
+                }
+            }
+        }
+
+        instMesh.instanceMatrix.needsUpdate = true;
+        if (instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
+        instMesh.castShadow = castShadow;
+        instMesh.receiveShadow = receiveShadow;
+        instMesh.computeBoundingSphere();
+
+        this.scene.add(instMesh);
+        this.seedlingInstancedMeshes.push(instMesh);
+    }
+
+    /**
+     * Plant lush, stylized anime rice clumps (Kabu 株) for a single paddy (legacy direct API)
+     */
+    plantRiceSeedlings(paddy) {
+        const clumpGeo = this._createRiceClumpGeometry();
+        const mat = new THREE.MeshStandardMaterial({
+            map: this._ensureRiceTexture(),
             color: paddy.x < -26 ? 0xffcd79 : paddy.x < -18 ? 0xe3dda7 : 0xb9e0ab,
             roughness: 0.62,
             metalness: 0.04,
@@ -456,18 +561,16 @@ export class RiceFieldSystem {
 
         let stepX = 0.42;
         let stepZ = 0.45;
-        let castShadow = false; // Argon Optimization: Rice seedlings receive shadows but do not cast, saving shadow pass rasterization
+        let castShadow = false;
         let receiveShadow = true;
 
         if (this.foliageProfile === 'web') {
             stepX = 0.50;
             stepZ = 0.54;
-            castShadow = false;
             receiveShadow = true;
         } else if (this.foliageProfile === 'mobile') {
             stepX = 0.64;
             stepZ = 0.68;
-            castShadow = false;
             receiveShadow = false;
         }
 
@@ -475,7 +578,7 @@ export class RiceFieldSystem {
         const rows = Math.floor((paddy.d - 1.2) / stepZ);
         const count = rows * cols;
         const instMesh = new THREE.InstancedMesh(clumpGeo, mat, count);
-        instMesh.instanceMatrix.setUsage(THREE.StaticDrawUsage); // GPU VRAM cache
+        instMesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
         instMesh.matrixAutoUpdate = false;
         const dummy = new THREE.Object3D();
 
@@ -485,7 +588,6 @@ export class RiceFieldSystem {
         let idx = 0;
         for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
-                // Subtle organic transplanting jitter
                 const rx = startX + c * stepX + (Math.sin(r * 2.3 + c) * 0.06);
                 const rz = startZ + r * stepZ + (Math.cos(r + c * 1.8) * 0.06);
                 const ry = paddy.yWater - 0.015;
@@ -521,10 +623,11 @@ export class RiceFieldSystem {
         this.seedlingInstancedMeshes.forEach(mesh => {
             this.scene.remove(mesh);
             if (mesh.geometry) mesh.geometry.dispose();
+            if (mesh.material) mesh.material.dispose();
         });
         this.seedlingInstancedMeshes = [];
 
-        this.paddies.forEach(p => this.plantRiceSeedlings(p));
+        this.plantAllRiceSeedlings();
         console.log(`[RiceFieldSystem] Re-seeded paddies for profile: ${profile.toUpperCase()} (${this.seedlingInstancedMeshes.reduce((a, m) => a + m.count, 0)} total clumps)`);
     }
 }

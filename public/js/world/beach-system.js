@@ -6,6 +6,7 @@ const CAST_ANGLES = [0.29, 0.125, -0.29, -0.125, 0];
 import * as THREE from 'three';
 import { WaterTextureGenerator } from './water-texture-generator.js?v=37';
 import { createStylizedOceanMaterial } from './ocean-shader.js?v=40';
+import { pbrAssetLoader } from './pbr-asset-loader.js';
 
 /**
  * BEACH & COASTAL SYSTEM — AZURE OCEAN, SHORELINE & WOODEN PIER
@@ -24,6 +25,10 @@ export class BeachSystem {
         this.waterSystem = waterSystem;
         this.oceanMesh = null;
         this.oceanMat = null;
+        this.tidalSheenMesh = null;
+        this.tidalSheenUniforms = null;
+        this.pierWoodMat = null;
+        this._pbrUnsubscribe = null;
         this.time = 0;
     }
 
@@ -32,6 +37,7 @@ export class BeachSystem {
         beachGroup.name = 'CoastalBeach';
 
         this.buildOceanWater(beachGroup);
+        this.buildTidalSheenBand(beachGroup);
         this.buildWoodenPier(beachGroup, PIER.x, PIER.start, PIER.length);
         this.buildBeachProps(beachGroup);
         this.buildHeadlands(beachGroup);
@@ -45,7 +51,108 @@ export class BeachSystem {
             }
         });
 
+        this._wirePbrAssets();
         this.scene.add(beachGroup);
+    }
+
+    _wirePbrAssets() {
+        const applyCedar = (set) => {
+            if (!set?.ready || !this.pierWoodMat) return;
+            this.pierWoodMat.normalMap = set.normal;
+            this.pierWoodMat.normalScale = new THREE.Vector2(0.55, 0.55);
+            this.pierWoodMat.roughnessMap = set.roughness;
+            this.pierWoodMat.needsUpdate = true;
+        };
+        const existingCedar = pbrAssetLoader.getPbrSetSync('aged_cedar');
+        if (existingCedar?.ready) applyCedar(existingCedar);
+
+        if (this._pbrUnsubscribe) this._pbrUnsubscribe();
+        this._pbrUnsubscribe = pbrAssetLoader.subscribe((key, set) => {
+            if (key === 'aged_cedar' && set?.ready) applyCedar(set);
+        });
+    }
+
+    /**
+     * Subtle oscillating wet-sand shoreline tidal sheen film conforming to the beach terrain.
+     * Adds genuine specular sky reflection (roughness: 0.14) and capillary sand darkening
+     * right along the wave swash zone without interfering with terrain collisions.
+     */
+    buildTidalSheenBand(group) {
+        const width = 152;
+        const depth = 13.5;
+        const segX = 76;
+        const segZ = 14;
+        const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
+        geo.rotateX(-Math.PI / 2);
+
+        const centerX = 10.0;
+        const centerZ = 75.5;
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const wx = pos.getX(i) + centerX;
+            const wz = pos.getZ(i) + centerZ;
+            const wy = this.terrainSystem.getTerrainHeight(wx, wz) + 0.016;
+            pos.setXYZ(i, wx, wy, wz);
+        }
+        geo.computeVertexNormals();
+
+        const uniforms = {
+            uTime: { value: 0.0 }
+        };
+        this.tidalSheenUniforms = uniforms;
+
+        const mat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(0x5a4c3c),
+            roughness: 0.14,
+            metalness: 0.06,
+            transparent: true,
+            opacity: 0.62,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -2
+        });
+        mat.name = 'CoastalWetSandTidalSheen';
+        mat.onBeforeCompile = (shader) => {
+            shader.uniforms.uTime = uniforms.uTime;
+            shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                `#include <common>
+                 varying vec3 vShoreWorldPos;`
+            );
+            shader.vertexShader = shader.vertexShader.replace(
+                '#include <worldpos_vertex>',
+                `#include <worldpos_vertex>
+                 vShoreWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+            );
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <common>',
+                `#include <common>
+                 uniform float uTime;
+                 varying vec3 vShoreWorldPos;`
+            );
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <dithering_fragment>',
+                `float swash = sin(uTime * 0.85 + vShoreWorldPos.x * 0.11) * 1.15
+                             + sin(uTime * 1.42 - vShoreWorldPos.x * 0.27) * 0.45;
+                 float waveFront = 74.2 + swash;
+                 float landFade = smoothstep(waveFront - 4.4, waveFront + 0.8, vShoreWorldPos.z);
+                 float seaFade = 1.0 - smoothstep(79.0, 82.0, vShoreWorldPos.z);
+                 float edgeX = 1.0 - smoothstep(58.0, 74.0, abs(vShoreWorldPos.x - 10.0));
+                 float pulse = 0.72 + 0.28 * sin(uTime * 0.85 + vShoreWorldPos.x * 0.11 - 0.65);
+                 float foam = smoothstep(waveFront - 0.35, waveFront + 0.05, vShoreWorldPos.z)
+                            * (1.0 - smoothstep(waveFront + 0.05, waveFront + 0.55, vShoreWorldPos.z));
+                 gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.96, 0.99), foam * 0.42);
+                 gl_FragColor.a *= landFade * seaFade * edgeX * pulse;
+                 #include <dithering_fragment>`
+            );
+        };
+
+        this.tidalSheenMesh = new THREE.Mesh(geo, mat);
+        this.tidalSheenMesh.name = 'WetSandTidalSheen';
+        this.tidalSheenMesh.renderOrder = 3;
+        this.tidalSheenMesh.receiveShadow = true;
+        group.add(this.tidalSheenMesh);
     }
 
     buildOceanWater(group) {
@@ -170,6 +277,7 @@ export class BeachSystem {
             roughness: 0.88,
             metalness: 0.02
         });
+        this.pierWoodMat = woodMat;
         const pilingMat = new THREE.MeshStandardMaterial({
             color: 0x3b2414,
             roughness: 0.95
@@ -383,6 +491,13 @@ export class BeachSystem {
         // Update GPU Ocean Shader Uniform
         if (this.oceanMat && this.oceanMat.uniforms && this.oceanMat.uniforms.uTime) {
             this.oceanMat.uniforms.uTime.value = safeTime;
+        }
+        // Sync oscillating wet-sand shoreline darkening & tidal sheen
+        if (this.tidalSheenUniforms?.uTime) {
+            this.tidalSheenUniforms.uTime.value = safeTime;
+        }
+        if (typeof this.terrainSystem?.setTime === 'function') {
+            this.terrainSystem.setTime(safeTime);
         }
     }
 

@@ -28,6 +28,18 @@ import {
 
 const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi' ? vi : en);
 
+export const SEA_STATION_RARE_FISH = Object.freeze([
+    'sea_station_lantern_bream',
+    'sea_station_ghost_koi',
+    'sea_station_starlight_squid'
+]);
+
+const SIXTH_STATION_BENCH = Object.freeze({ x: 30.3, y: SIXTH_STATION.y, z: 111.55 });
+const SIXTH_STATION_TIMETABLE = Object.freeze({ x: 37.5, y: SIXTH_STATION.y, z: 111.2 });
+const SIXTH_STATION_BELL = Object.freeze({ x: 36.0, y: SIXTH_STATION.y, z: 113.4 });
+const FUMIKIRI_FILM_SPOT = Object.freeze({ x: 36.4, z: 59.2 });
+const ENODEN_DISEMBARK = Object.freeze({ x: 34.0, z: 59.2 });
+
 /**
  * Procedural diagonal yellow/black hazard stripe texture for the animated Fumikiri barrier arms.
  */
@@ -314,13 +326,19 @@ export class UmiharaRailwaySystem {
 
         this.elapsed = 0;
         this.isRidingTrain = false;
+        this.isRidingEnoden = false;
+        this._rideKind = null; // 'twilight' | 'enoden' | null
         this._ridingGame = null;
         this._hasDepartedSinceBoard = false;
         this._collidersRegistered = false;
         this._lastFlashOn = null;
         this._lastWarningActive = null;
         this._nextBellAt = 0;
+        this._nextRailClackAt = 0;
+        this._nextFishHintAt = 0;
+        this._stationBenchSeated = false;
         this._escHandler = null;
+        this.onActivityComplete = null;
         this._currentState = sampleTrainState(0);
         this._currentEnodenState = sampleEnodenState(0);
 
@@ -2142,8 +2160,29 @@ export class UmiharaRailwaySystem {
         this._applyTrainAndFumikiriState(state, enodenState, nightFactor);
         this._maybePlayKanKanBell(state, enodenState, playerPos || game?.player?.position || null);
 
-        // Scenic Twilight Train Ride synchronization
-        if (this.isRidingTrain) {
+        // Scenic Train Ride synchronization (Enoden 305 coastal ride OR Twilight Sea Train ride)
+        if (this.isRidingEnoden) {
+            const activeGame = game || this._ridingGame;
+            if (!enodenState.visible) {
+                this.exitTrain(activeGame, 'enoden_loop_complete');
+                return;
+            }
+            if (activeGame?.player) {
+                const gy = this._groundY(enodenState.x, enodenState.z);
+                activeGame.player.position.set(
+                    enodenState.x,
+                    gy + 1.08,
+                    enodenState.z - 0.14
+                );
+                activeGame.player.rotation.y = enodenState.yaw;
+                activeGame.isGrounded = true;
+                activeGame.verticalVelocity = 0;
+                if (activeGame.playerContactShadow) {
+                    activeGame.playerContactShadow.visible = false;
+                }
+            }
+            this._maybePlayRailClack(enodenState, activeGame);
+        } else if (this.isRidingTrain) {
             const activeGame = game || this._ridingGame;
             if (state.phase === 'departing') {
                 this._hasDepartedSinceBoard = true;
@@ -2168,12 +2207,257 @@ export class UmiharaRailwaySystem {
         }
     }
 
+    _maybePlayRailClack(enodenState, game) {
+        if (!enodenState?.visible || enodenState.speed < 0.5) return;
+        const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (nowMs < this._nextRailClackAt) return;
+        this._nextRailClackAt = nowMs + 680;
+        if (game?.worldComposition?.ambientAudio?.playRailClack) {
+            game.worldComposition.ambientAudio.playRailClack();
+            return;
+        }
+        if (typeof window === 'undefined' || window.soundSettingsManager?.muted) return;
+        const ctx = window.audioContextManager?.getContext?.()
+            || (typeof window.getSharedAudioContext === 'function' ? window.getSharedAudioContext() : null);
+        if (!ctx || ctx.state !== 'running') return;
+        try {
+            const t0 = ctx.currentTime;
+            for (const offset of [0, 0.14]) {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(118, t0 + offset);
+                osc.frequency.exponentialRampToValueAtTime(52, t0 + offset + 0.05);
+                g.gain.setValueAtTime(0.0001, t0 + offset);
+                g.gain.linearRampToValueAtTime(0.032, t0 + offset + 0.006);
+                g.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + 0.065);
+                osc.connect(g).connect(ctx.destination);
+                osc.start(t0 + offset);
+                osc.stop(t0 + offset + 0.075);
+            }
+        } catch { /* silent fallback */ }
+    }
+
+    _emitActivity(activityId, payload = {}) {
+        if (typeof this.onActivityComplete === 'function') {
+            this.onActivityComplete(activityId, payload);
+            return;
+        }
+        try {
+            if (typeof window !== 'undefined') {
+                const client = window.multiplayerClient;
+                client?.recordPilgrimageActivity?.('umihara', activityId, payload);
+                if (activityId === 'sixth_station_bell') {
+                    client?.sendLandmarkEvent?.('station_bell', { strikes: 1 });
+                }
+                window.goshuinchoModal?.recordActivity?.(activityId, { ...payload, landmarkId: 'umihara' });
+            }
+        } catch { /* ignore */ }
+    }
+
     /**
-     * Proximity interaction prompt for boarding / waiting at 6th Station or stepping off while riding.
-     * Never registers a new InteractionManager anchor (preserves 42-anchor test invariant!).
+     * Item 34: Deep-sea fishing spot check along 6th Station platform edge & sea causeway.
+     */
+    isSeaStationFishingSpot(pos) {
+        if (!pos) return false;
+        const onStationEdge =
+            pos.x >= SIXTH_STATION.minX - 0.6 &&
+            pos.x <= SIXTH_STATION.maxX + 0.6 &&
+            pos.z >= 113.0 &&
+            pos.z <= SIXTH_STATION.maxZ + 0.8;
+        const onCausewayEdge =
+            Math.abs(pos.x - 34.0) <= 1.9 &&
+            pos.z >= 94.0 &&
+            pos.z <= 110.2;
+        return onStationEdge || onCausewayEdge;
+    }
+
+    pickSeaStationRareFish(rand = Math.random) {
+        const idx = Math.floor(Math.max(0, Math.min(0.999999, rand())) * SEA_STATION_RARE_FISH.length);
+        return SEA_STATION_RARE_FISH[idx];
+    }
+
+    /**
+     * Item 33: Board & ride the green vintage Enoden 305 coastal commuter train!
+     */
+    boardEnoden(game = null) {
+        if (this.isRidingEnoden) return this.exitTrain(game);
+        let eState = this._currentEnodenState || sampleEnodenState(this.elapsed);
+        if (!eState.visible) {
+            // Advance cleanly to the start of the scenic eastbound Kamakura coastal pass
+            const cycleSec = KAMAKURA_ENODEN_LINE.cycleSeconds;
+            const cycleBase = Math.floor(this.elapsed / cycleSec) * cycleSec;
+            this.elapsed = cycleBase + 1.2;
+            this._currentEnodenState = sampleEnodenState(this.elapsed);
+            eState = this._currentEnodenState;
+        }
+
+        if (game?.isCycling && typeof game.setCycling === 'function') game.setCycling(false);
+        if (game?.isSitting && typeof game.standUp === 'function') game.standUp();
+        if (typeof game?.clearPlayerInput === 'function') game.clearPlayerInput();
+
+        this.isRidingEnoden = true;
+        this.isRidingTrain = true;
+        this._rideKind = 'enoden';
+        this._ridingGame = game;
+
+        if (game?.player) {
+            const gy = this._groundY(eState.x, eState.z);
+            game.player.position.set(eState.x, gy + 1.08, eState.z - 0.14);
+            game.player.rotation.y = eState.yaw;
+            game.isGrounded = true;
+            game.verticalVelocity = 0;
+        }
+        if (game?.retargeter?.setAnimation) {
+            game.retargeter.setAnimation('SitIdle');
+        }
+        if (game?.targetCameraRotation) {
+            this._savedCameraState = {
+                yaw: game.targetCameraRotation.yaw,
+                pitch: game.targetCameraRotation.pitch,
+                dist: game.targetCameraDistance
+            };
+            // Scenic coastal window camera facing south across the ocean
+            game.targetCameraRotation.yaw = 0.0;
+            game.targetCameraRotation.pitch = 0.08;
+            if (typeof game.targetCameraDistance === 'number') {
+                game.targetCameraDistance = 4.8;
+            }
+        }
+        this._attachEscapeExit();
+        game?.onToast?.(
+            lang(
+                '🚃 Đã lên tàu Enoden 305 ven biển Kamakura — nhấn [E] hoặc [Esc] để xuống tại ngã tư Fumikiri.',
+                '🚃 Boarded vintage green Enoden 305 — press [E] or [Esc] to disembark at Fumikiri crossing.'
+            ),
+            'success'
+        );
+        this._emitActivity('enoden_ride', { train: 'enoden_305' });
+        return true;
+    }
+
+    /**
+     * Item 34: Station bell summoning the Twilight Sea Train early!
+     */
+    summonTwilightTrain(game = null, opts = {}) {
+        const state = this._currentState || sampleTrainState(this.elapsed);
+        if (state.phase !== 'stopped') {
+            const cycleBase = Math.floor(this.elapsed / TRAIN_CYCLE.total) * TRAIN_CYCLE.total;
+            this.elapsed = cycleBase + (TRAIN_CYCLE.arriveEnd - 3.5);
+            this._currentState = sampleTrainState(this.elapsed);
+        }
+        game?.spatialAudioZoneManager?.ringShrineBell?.();
+        game?.onToast?.(
+            opts.remote
+                ? lang('🔔 Chuông Ga Số 6 vang lên — Chuyến Tàu Hoàng Hôn đang lướt sóng tiến vào ga!', '🔔 The 6th Station bell rings — the Twilight Sea Train glides across the sea!')
+                : lang('🔔 Bạn rung chuông ga "沼の底" — Chuyến Tàu Hoàng Hôn đang lướt sóng tiến vào Ga Số 6!', '🔔 You ring the 6th Station bell — the Twilight Sea Train is arriving early across the sea!'),
+            'info'
+        );
+        if (!opts.remote) {
+            this._emitActivity('sixth_station_bell', { summoned: true });
+        }
+        return true;
+    }
+
+    ringStationBell(game = null) {
+        return this.summonTwilightTrain(game, { remote: false });
+    }
+
+    sitOnStationBench(game = null) {
+        if (!game?.player) {
+            this._emitActivity('sixth_station_bench', { seated: false });
+            return false;
+        }
+        if (this._stationBenchSeated && game.playerEmote) {
+            this._stationBenchSeated = false;
+            game.cancelPlayerAction?.();
+            return true;
+        }
+        game.teleportPlayer?.(SIXTH_STATION_BENCH.x, SIXTH_STATION_BENCH.z);
+        game.player.position.y = SIXTH_STATION_BENCH.y;
+        game.player.rotation.y = 0;
+        game.playPlayerEmote?.('Meditate');
+        this._stationBenchSeated = true;
+        game.onToast?.(
+            lang(
+                'Bạn ngồi lặng lẽ trên băng ghế gỗ Ga Số 6 bên cạnh những hành khách bóng mờ — sóng biển khẽ vỗ chân ga.',
+                'You sit quietly on the wooden 6th Station bench beside the shadowed ghost passengers as waves lap the platform.'
+            ),
+            'info'
+        );
+        this._emitActivity('sixth_station_bench', { seated: true });
+        return true;
+    }
+
+    readTimetable(game = null) {
+        const lines = lang(
+            '📋 Giờ Tàu Biển (片道 Một Chiều): 17:15 沼の底→海原 (Local) · 18:00 Hoàng Hôn Đặc Biệt · 18:45 Chuyến Cuối → Nhà Bà Zeniba.',
+            '📋 Sea Railway Timetable (One-Way): 17:15 Umihara Local · 18:00 Twilight Express · 18:45 Last Train → Zeniba\u2019s Cottage.'
+        );
+        if (game?.landmarkActivities?.showModal) {
+            game.landmarkActivities.showModal({
+                id: 'sixth_station_timetable',
+                theme: 'umihara',
+                eyebrow: '沼の底 · 6TH STATION',
+                title: lang('Bảng Giờ Tàu Ga Số 6 (時刻表)', '6th Station Timetable (時刻表)'),
+                body: [
+                    lang('17:15  沼の底 → 海原 (Umihara) — Tàu Thường', '17:15  Numa no Soko → Umihara — Local'),
+                    lang('18:00  黄昏特急 Twilight Express — Vé Một Chiều', '18:00  Twilight Express — One-Way Ticket'),
+                    lang('18:45  沼の底 → 銭婆の庵 (Zeniba) — Chuyến Cuối', '18:45  Numa no Soko → Zeniba\u2019s Cottage — Last Train')
+                ].join('\n')
+            });
+        } else {
+            game?.onToast?.(lines, 'info');
+        }
+        this._emitActivity('sixth_station_timetable', {});
+        return true;
+    }
+
+    castSeaStationLine(game = null) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (now < this._nextFishHintAt) return null;
+        this._nextFishHintAt = now + 2600;
+        const fishId = this.pickSeaStationRareFish();
+        const fishNames = {
+            sea_station_lantern_bream: lang('Cá Tráp Đèn Lồng Biển Sâu', 'Deep-Sea Lantern Bream'),
+            sea_station_ghost_koi: lang('Cá Koi Bóng Mờ Ga Số 6', '6th Station Ghost Koi'),
+            sea_station_starlight_squid: lang('Mực Ánh Sao Umihara', 'Umihara Starlight Squid')
+        };
+        if (game?.zenFishing && typeof game.zenFishing.startFishing === 'function' && game.zenFishing.state === 'IDLE') {
+            game.zenFishing.nextRareFishHint = fishId;
+            try { game.zenFishing.startFishing(); } catch { /* optional */ }
+        }
+        game?.onToast?.(
+            lang(
+                `🎣 Thả cần từ mép sân Ga Số 6 — ánh lân tinh của ${fishNames[fishId]} lấp lánh dưới đường ray ngập nước!`,
+                `🎣 Casting from 6th Station platform — a rare ${fishNames[fishId]} glimmers beside the submerged rails!`
+            ),
+            'info'
+        );
+        this._emitActivity('sixth_station_fishing', { fishId });
+        return fishId;
+    }
+
+    /**
+     * Proximity interaction prompts across Fumikiri crossing, Enoden 305, and 6th Station ("沼の底").
+     * Preserves the 42-anchor test invariant cleanly!
      */
     getNearbyPrompt(playerPos) {
         const state = this._currentState || sampleTrainState(this.elapsed);
+        const eState = this._currentEnodenState || sampleEnodenState(this.elapsed);
+
+        if (this.isRidingEnoden) {
+            const label = lang('Xuống Tàu Enoden tại Fumikiri', 'Step off Enoden at Fumikiri');
+            const gy = this._groundY(eState.x, eState.z);
+            return {
+                id: 'umihara_enoden_exit',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: eState.x, y: gy + 2.2, z: eState.z },
+                trigger: (game) => this.exitTrain(game)
+            };
+        }
 
         if (this.isRidingTrain) {
             const label = lang('Xuống Ga Số 6', 'Step off at 6th Station');
@@ -2192,6 +2476,45 @@ export class UmiharaRailwaySystem {
         }
 
         if (!playerPos) return null;
+
+        // 1. Fumikiri Kamakura cinematic low-angle film spot (Item 34)
+        const distFilm = Math.hypot(playerPos.x - FUMIKIRI_FILM_SPOT.x, playerPos.z - FUMIKIRI_FILM_SPOT.z);
+        if (distFilm <= 2.35) {
+            const label = lang('Góc Phim Kamakura', 'Kamakura Film Spot');
+            return {
+                id: 'fumikiri_film',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: FUMIKIRI_FILM_SPOT.x, y: this._groundY(FUMIKIRI_FILM_SPOT.x, FUMIKIRI_FILM_SPOT.z) + 1.35, z: FUMIKIRI_FILM_SPOT.z },
+                trigger: (game) => {
+                    if (game?.landmarkActivities?.toggleFilmCamera) {
+                        return game.landmarkActivities.toggleFilmCamera(game);
+                    }
+                    game?.onToast?.(lang('🎬 Góc máy thấp kinh điển ngã tư Fumikiri Kamakura!', '🎬 Iconic low-angle Kamakura Fumikiri cinema framing!'), 'info');
+                    return true;
+                }
+            };
+        }
+
+        // 2. Board green vintage Enoden 305 near Fumikiri crossing or beside the passing cars (Item 33)
+        const distCrossing = Math.hypot(playerPos.x - FUMIKIRI_CROSSING.x, playerPos.z - FUMIKIRI_CROSSING.z);
+        const distEnodenCar = eState.visible ? Math.hypot(playerPos.x - eState.x, playerPos.z - eState.z) : Infinity;
+        if (distCrossing <= 4.4 || distEnodenCar <= 6.2) {
+            const label = lang('Lên tàu Enoden 305 ven biển', 'Board Vintage Enoden 305');
+            const px = distEnodenCar <= 6.2 ? eState.x : FUMIKIRI_CROSSING.x;
+            const pz = distEnodenCar <= 6.2 ? eState.z : FUMIKIRI_CROSSING.z;
+            return {
+                id: 'enoden_ride',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: px, y: this._groundY(px, pz) + 1.65, z: pz },
+                trigger: (game) => this.boardEnoden(game)
+            };
+        }
+
+        // 3. 6th Station ("沼の底") platform interactions
         const onPlatform = isOnSixthStation(playerPos.x, playerPos.z) ||
             (playerPos.x >= SIXTH_STATION.minX - 0.6 &&
                 playerPos.x <= SIXTH_STATION.maxX + 0.6 &&
@@ -2208,6 +2531,57 @@ export class UmiharaRailwaySystem {
                 text: `[E] ${label}`,
                 pos: { x: SIXTH_STATION.stopX, y: SIXTH_STATION.y + 1.5, z: SIXTH_STATION.maxZ },
                 trigger: (game) => this.interact(game)
+            };
+        }
+
+        // Specific 6th Station activities (bench, timetable, summon bell, deep-sea fishing)
+        if (Math.hypot(playerPos.x - SIXTH_STATION_BENCH.x, playerPos.z - SIXTH_STATION_BENCH.z) <= 1.85) {
+            const label = this._stationBenchSeated
+                ? lang('Đứng dậy khỏi băng ghế Ga Số 6', 'Stand up from 6th Station bench')
+                : lang('Ngồi cạnh hành khách ma', 'Sit Beside Ghost Passengers');
+            return {
+                id: 'sixth_station_bench',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: SIXTH_STATION_BENCH.x, y: SIXTH_STATION.y + 1.35, z: SIXTH_STATION_BENCH.z },
+                trigger: (game) => this.sitOnStationBench(game)
+            };
+        }
+
+        if (Math.hypot(playerPos.x - SIXTH_STATION_TIMETABLE.x, playerPos.z - SIXTH_STATION_TIMETABLE.z) <= 1.75) {
+            const label = lang('Đọc bảng giờ tàu', 'Read Timetable');
+            return {
+                id: 'sixth_station_timetable',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: SIXTH_STATION_TIMETABLE.x, y: SIXTH_STATION.y + 1.5, z: SIXTH_STATION_TIMETABLE.z },
+                trigger: (game) => this.readTimetable(game)
+            };
+        }
+
+        if (Math.hypot(playerPos.x - SIXTH_STATION_BELL.x, playerPos.z - SIXTH_STATION_BELL.z) <= 1.75) {
+            const label = lang('Rung chuông ga gọi tàu hoàng hôn', 'Ring Station Bell for Twilight Train');
+            return {
+                id: 'sixth_station_bell',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: SIXTH_STATION_BELL.x, y: SIXTH_STATION.y + 1.55, z: SIXTH_STATION_BELL.z },
+                trigger: (game) => this.summonTwilightTrain(game)
+            };
+        }
+
+        if (this.isSeaStationFishingSpot(playerPos) && playerPos.z >= 113.5 && playerPos.x <= 34.4) {
+            const label = lang('Câu cá biển sâu', 'Deep-Sea Fishing');
+            return {
+                id: 'sixth_station_fishing',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: playerPos.x, y: SIXTH_STATION.y + 1.2, z: SIXTH_STATION.maxZ },
+                trigger: (game) => this.castSeaStationLine(game)
             };
         }
 
@@ -2239,25 +2613,13 @@ export class UmiharaRailwaySystem {
     }
 
     interact(game = null) {
-        if (this.isRidingTrain) {
+        if (this.isRidingTrain || this.isRidingEnoden) {
             return this.exitTrain(game);
         }
 
         const state = this._currentState || sampleTrainState(this.elapsed);
         if (state.phase !== 'stopped') {
-            const cycleBase = Math.floor(this.elapsed / TRAIN_CYCLE.total) * TRAIN_CYCLE.total;
-            this.elapsed = cycleBase + (TRAIN_CYCLE.arriveEnd - 3.5);
-            this._currentState = sampleTrainState(this.elapsed);
-            if (typeof game?.onToast === 'function') {
-                game.onToast(
-                    lang(
-                        'Chuyến Tàu Hoàng Hôn đang lướt sóng tiến vào Ga Số 6...',
-                        'The Twilight Sea Train is gliding across the sea into 6th Station...'
-                    ),
-                    'info'
-                );
-            }
-            return true;
+            return this.summonTwilightTrain(game, { remote: false });
         }
 
         if (game?.isCycling && typeof game.setCycling === 'function') {
@@ -2271,6 +2633,8 @@ export class UmiharaRailwaySystem {
         }
 
         this.isRidingTrain = true;
+        this.isRidingEnoden = false;
+        this._rideKind = 'twilight';
         this._ridingGame = game;
         this._hasDepartedSinceBoard = false;
 
@@ -2311,25 +2675,35 @@ export class UmiharaRailwaySystem {
                 'info'
             );
         }
+        this._emitActivity('twilight_train_ride', { train: 'twilight' });
         return true;
     }
 
     exitTrain(game = null, reason = 'manual') {
-        if (!this.isRidingTrain) return false;
+        if (!this.isRidingTrain && !this.isRidingEnoden) return false;
         const g = game || this._ridingGame;
+        const wasEnoden = this.isRidingEnoden || this._rideKind === 'enoden';
 
         this.isRidingTrain = false;
+        this.isRidingEnoden = false;
+        this._rideKind = null;
         this._ridingGame = null;
         this._hasDepartedSinceBoard = false;
         this._detachEscapeExit();
 
         if (g?.player) {
-            g.player.position.set(
-                SIXTH_STATION_DISEMBARK.x,
-                SIXTH_STATION_DISEMBARK.y,
-                SIXTH_STATION_DISEMBARK.z
-            );
-            g.player.rotation.y = Math.PI;
+            if (wasEnoden) {
+                const ey = this._groundY(ENODEN_DISEMBARK.x, ENODEN_DISEMBARK.z);
+                g.player.position.set(ENODEN_DISEMBARK.x, ey, ENODEN_DISEMBARK.z);
+                g.player.rotation.y = Math.PI;
+            } else {
+                g.player.position.set(
+                    SIXTH_STATION_DISEMBARK.x,
+                    SIXTH_STATION_DISEMBARK.y,
+                    SIXTH_STATION_DISEMBARK.z
+                );
+                g.player.rotation.y = Math.PI;
+            }
             g.isGrounded = true;
             g.verticalVelocity = 0;
             g.isSitting = false;
@@ -2354,15 +2728,20 @@ export class UmiharaRailwaySystem {
         this._savedCameraState = null;
 
         if (typeof g?.onToast === 'function') {
-            const msg = reason === 'loop_complete'
+            const msg = wasEnoden
                 ? lang(
-                    'Chuyến tàu hoàng hôn đã đưa bạn trở lại Ga Số 6 (沼の底).',
-                    'The Twilight Sea Train returned you safely to 6th Station (Numa no Soko).'
+                    'Đã xuống tàu Enoden 305 tại ngã tư Fumikiri Kamakura.',
+                    'Disembarked vintage Enoden 305 at Kamakura Fumikiri crossing.'
                 )
-                : lang(
-                    'Đã xuống Ga Số 6 (沼の底).',
-                    'Stepped off at 6th Station (Numa no Soko).'
-                );
+                : reason === 'loop_complete'
+                    ? lang(
+                        'Chuyến tàu hoàng hôn đã đưa bạn trở lại Ga Số 6 (沼の底).',
+                        'The Twilight Sea Train returned you safely to 6th Station (Numa no Soko).'
+                    )
+                    : lang(
+                        'Đã xuống Ga Số 6 (沼の底).',
+                        'Stepped off at 6th Station (Numa no Soko).'
+                    );
             g.onToast(msg, 'info');
         }
         return true;
@@ -2371,7 +2750,7 @@ export class UmiharaRailwaySystem {
     _attachEscapeExit() {
         if (typeof window === 'undefined' || this._escHandler) return;
         this._escHandler = (e) => {
-            if (e.code === 'Escape' && this.isRidingTrain) {
+            if (e.code === 'Escape' && (this.isRidingTrain || this.isRidingEnoden)) {
                 e.preventDefault();
                 this.exitTrain(this._ridingGame, 'manual');
             }

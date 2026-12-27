@@ -153,11 +153,25 @@ function formatActivityWhisper(rawText, lang) {
 }
 
 // Undo the CSS quarter turn before comparing screen-space HUD and world labels.
-function logicalRect(element, rotated, height) {
+// Writes into a reusable target rect to avoid per-frame object allocations.
+function logicalRectInto(element, rotated, height, target) {
     const rect = element.getBoundingClientRect();
-    if (!rotated) return rect;
-    return {left:rect.top, right:rect.bottom, top:height-rect.right, bottom:height-rect.left,
-        width:rect.height, height:rect.width};
+    if (!rotated) {
+        target.left = rect.left;
+        target.right = rect.right;
+        target.top = rect.top;
+        target.bottom = rect.bottom;
+        target.width = rect.width;
+        target.height = rect.height;
+    } else {
+        target.left = rect.top;
+        target.right = rect.bottom;
+        target.top = height - rect.right;
+        target.bottom = height - rect.left;
+        target.width = rect.height;
+        target.height = rect.width;
+    }
+    return target;
 }
 
 export class OverheadUiSystem {
@@ -175,8 +189,26 @@ export class OverheadUiSystem {
         this.panels = [];
         this.signRects = [];
         this.hudRects = [];
-        this.hudElements = ['mobile-rpg-actions','world-interact-prompt','player-inventory-hotbar']
-            .map(id => document.getElementById(id)).filter(Boolean);
+        this.hudElements = typeof document !== 'undefined'
+            ? ['mobile-rpg-actions','world-interact-prompt','player-inventory-hotbar']
+                .map(id => document.getElementById(id)).filter(Boolean)
+            : [];
+
+        // Zero-GC pools & DOM commit throttle (~29 Hz / 34ms interval for steady-state style commits)
+        this._candidates = [];
+        this._candidatePool = [];
+        this._hudRectPool = [];
+        this._chatRectBuf = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+        this._domCommitIntervalMs = 34;
+        this._lastDomCommitMs = -Infinity;
+        this._lastViewportW = 0;
+        this._lastViewportH = 0;
+        this._containerDisplay = null;
+        this._deckTerminalEl = null;
+        this._mmoChatEl = null;
+        this._dialogueOverlayEl = null;
+        this._customizerModalEl = null;
+
         const sign = HUB_ENTRANCE_SIGN;
         this.registerPanel('entrance', {
             matrix: new THREE.Matrix4().makeRotationY(-Math.PI/2)
@@ -187,7 +219,7 @@ export class OverheadUiSystem {
         // Smart Nametag Mode: 'focus', 'always', 'off'
         this.nametagMode = 'focus';
         try {
-            const saved = localStorage.getItem('teleterm_graphics_settings');
+            const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('teleterm_graphics_settings') : null;
             if (saved) {
                 const parsed = JSON.parse(saved);
                 if (parsed.nametags) this.nametagMode = parsed.nametags;
@@ -224,6 +256,7 @@ export class OverheadUiSystem {
     }
 
     initContainer() {
+        if (typeof document === 'undefined') return;
         let el = document.getElementById('world-overhead-badges-container');
         if (!el) {
             el = document.createElement('div');
@@ -378,9 +411,17 @@ export class OverheadUiSystem {
             _showActivity: null,
             _left: null,
             _top: null,
-            _transform: null,
-            _opacity: null,
-            _zIndex: null
+            _scaleKey: null,
+            _opacityKey: null,
+            _zIndex: null,
+            _lastIconSvg: null,
+            _lastRoleDisplay: null,
+            _lastRankColor: null,
+            _lastLevelText: null,
+            _lastNameText: null,
+            _lastActivityText: null,
+            _lastVoiceDisplay: null,
+            _questMarkerType: undefined
         };
 
         if (typeof ResizeObserver !== 'undefined') {
@@ -414,24 +455,48 @@ export class OverheadUiSystem {
         roleDisplay = condenseRoleTitle(roleDisplay);
 
         const iconSvg = getRankMotifSvg(tier.motif, tier.badgeColor, 11);
-        entry.rankIconEl.innerHTML = iconSvg;
-        entry.midIconEl.innerHTML = iconSvg;
-        entry.rankTitleEl.textContent = roleDisplay;
-        entry.rankEl.style.color = tier.badgeColor;
+        if (entry._lastIconSvg !== iconSvg) {
+            entry.rankIconEl.innerHTML = iconSvg;
+            entry.midIconEl.innerHTML = iconSvg;
+            entry._lastIconSvg = iconSvg;
+        }
+        if (entry._lastRoleDisplay !== roleDisplay) {
+            entry.rankTitleEl.textContent = roleDisplay;
+            entry._lastRoleDisplay = roleDisplay;
+        }
+        if (entry._lastRankColor !== tier.badgeColor) {
+            entry.rankEl.style.color = tier.badgeColor;
+            entry._lastRankColor = tier.badgeColor;
+        }
 
         // Inline Level (e.g. Lv.32 / Cấp 32)
         const levelPrefix = lang === 'vi' ? 'Cấp ' : 'Lv.';
-        entry.levelEl.textContent = `${levelPrefix}${entry.level}`;
+        const levelText = `${levelPrefix}${entry.level}`;
+        if (entry._lastLevelText !== levelText) {
+            entry.levelEl.textContent = levelText;
+            entry._lastLevelText = levelText;
+        }
 
         // Line 2: Primary Name
-        entry.voiceIndicatorEl.style.display = entry.isSpeaking ? 'inline-flex' : 'none';
-        entry.nameTextEl.textContent = String(entry.name ?? '');
+        const voiceDisplay = entry.isSpeaking ? 'inline-flex' : 'none';
+        if (entry._lastVoiceDisplay !== voiceDisplay) {
+            entry.voiceIndicatorEl.style.display = voiceDisplay;
+            entry._lastVoiceDisplay = voiceDisplay;
+        }
+        const nameText = String(entry.name ?? '');
+        if (entry._lastNameText !== nameText) {
+            entry.nameTextEl.textContent = nameText;
+            entry._lastNameText = nameText;
+        }
 
         // Optional Close-Up Whisper: Airy Activity Pill (no asterisks, no monospace, no dark purple)
         const formattedActivity = formatActivityWhisper(entry.statusText, lang);
         entry.hasActivity = formattedActivity.length > 0;
-        entry.activityEl.textContent = formattedActivity;
-        if (!entry.hasActivity) {
+        if (entry._lastActivityText !== formattedActivity) {
+            entry.activityEl.textContent = formattedActivity;
+            entry._lastActivityText = formattedActivity;
+        }
+        if (!entry.hasActivity && entry._showActivity !== false) {
             entry.activityEl.style.display = 'none';
             entry._showActivity = false;
         }
@@ -474,15 +539,18 @@ export class OverheadUiSystem {
     setQuestMarker(id, markerType = null) {
         const entry = this.entries.get(id);
         if (!entry || !entry.questMarkerEl || !entry.questMarkerSymbol) return;
+        const normalized = markerType || null;
+        if (entry._questMarkerType === normalized) return;
+        entry._questMarkerType = normalized;
 
-        if (markerType === 'available') {
+        if (normalized === 'available') {
             entry.questMarkerEl.style.display = 'flex';
             entry.questMarkerEl.style.background = 'linear-gradient(135deg, #f59e0b, #d97706)';
             entry.questMarkerEl.style.border = '2px solid #fef08a';
             entry.questMarkerEl.style.boxShadow = '0 0 14px rgba(245, 158, 11, 0.9)';
             entry.questMarkerSymbol.textContent = '!';
             entry.questMarkerSymbol.style.color = '#ffffff';
-        } else if (markerType === 'claimable') {
+        } else if (normalized === 'claimable') {
             entry.questMarkerEl.style.display = 'flex';
             entry.questMarkerEl.style.background = 'linear-gradient(135deg, #10b981, #059669)';
             entry.questMarkerEl.style.border = '2px solid #a7f3d0';
@@ -589,65 +657,137 @@ export class OverheadUiSystem {
         this.signRects.push(rect);
     }
 
+    _hideEntry(entry) {
+        if (entry._display !== 'none') {
+            entry.badgeEl.style.display = 'none';
+            entry._display = 'none';
+        }
+    }
+
+    _acquireCandidate(index, entry, screenX, screenY, scale, opacity, dist) {
+        let slot = this._candidatePool[index];
+        if (!slot) {
+            slot = { entry: null, screenX: 0, screenY: 0, rawScreenY: 0, scale: 1, opacity: 1, dist: 0, hidden: false };
+            this._candidatePool[index] = slot;
+        }
+        slot.entry = entry;
+        slot.screenX = screenX;
+        slot.screenY = screenY;
+        slot.rawScreenY = screenY;
+        slot.scale = scale;
+        slot.opacity = opacity;
+        slot.dist = dist;
+        slot.hidden = false;
+        return slot;
+    }
+
     update() {
         this.signRects.length = 0;
-        this.hudRects.length = 0;
-        if (!this.camera) return;
+        if (!this.camera || typeof document === 'undefined' || typeof window === 'undefined') return;
 
+        const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
         this.camera.getWorldDirection(this.camDir);
+        const bodyClasses = document.body.classList;
         const rotated = window.innerWidth < window.innerHeight && window.innerWidth <= 900 &&
-            document.body.classList.contains('force-landscape');
+            bodyClasses.contains('force-landscape');
         const w = this.viewportWidth = rotated ? window.innerHeight : window.innerWidth;
         const h = this.viewportHeight = rotated ? window.innerWidth : window.innerHeight;
-        this.chatRect = null;
+        const viewportChanged = w !== this._lastViewportW || h !== this._lastViewportH;
+        const shouldCommitDom = viewportChanged || (nowMs - this._lastDomCommitMs >= this._domCommitIntervalMs);
+        if (shouldCommitDom) {
+            this._lastDomCommitMs = nowMs;
+            this._lastViewportW = w;
+            this._lastViewportH = h;
+        }
 
         const minX = 75;
         const maxX = w - 75;
         const minY = 56;
         const maxY = h - 65;
 
-        const isModalActive = document.body.classList.contains('mode-focus') ||
-            !document.body.classList.contains('mode-explore') ||
-            document.body.classList.contains('photo-studio-open') ||
-            (document.getElementById('deck-terminal-screen') && getComputedStyle(document.getElementById('deck-terminal-screen')).visibility === 'visible' && getComputedStyle(document.getElementById('deck-terminal-screen')).opacity !== '0' && !document.body.classList.contains('terminal-hidden')) ||
-            document.querySelector('.anime-dialogue-overlay:not(.hidden)') ||
-            document.querySelector('#modal-customizer:not(.hidden)');
+        if (!this._deckTerminalEl || !this._deckTerminalEl.isConnected) {
+            this._deckTerminalEl = document.getElementById('deck-terminal-screen');
+        }
+        let terminalVisible = false;
+        if (this._deckTerminalEl && !bodyClasses.contains('terminal-hidden')) {
+            const termStyle = getComputedStyle(this._deckTerminalEl);
+            terminalVisible = termStyle.visibility === 'visible' && termStyle.opacity !== '0';
+        }
+        if (!this._dialogueOverlayEl || !this._dialogueOverlayEl.isConnected) {
+            this._dialogueOverlayEl = document.querySelector('.anime-dialogue-overlay');
+        }
+        if (!this._customizerModalEl || !this._customizerModalEl.isConnected) {
+            this._customizerModalEl = document.getElementById('modal-customizer');
+        }
+        const dialogueOpen = !!(this._dialogueOverlayEl && !this._dialogueOverlayEl.classList.contains('hidden'));
+        const customizerOpen = !!(this._customizerModalEl && !this._customizerModalEl.classList.contains('hidden'));
+
+        const isModalActive = bodyClasses.contains('mode-focus') ||
+            !bodyClasses.contains('mode-explore') ||
+            bodyClasses.contains('photo-studio-open') ||
+            terminalVisible ||
+            dialogueOpen ||
+            customizerOpen;
 
         if (isModalActive) {
-            this.container.style.display = 'none';
+            this.hudRects.length = 0;
+            this.chatRect = null;
+            if (this.container && this._containerDisplay !== 'none') {
+                this.container.style.display = 'none';
+                this._containerDisplay = 'none';
+            }
             return;
-        } else {
+        } else if (this.container && this._containerDisplay !== 'block') {
             this.container.style.display = 'block';
+            this._containerDisplay = 'block';
         }
 
         if (this.nametagMode === 'off') {
-            for (const [, entry] of this.entries.entries()) {
-                if (entry.badgeEl && entry._display !== 'none') {
-                    entry.badgeEl.style.display = 'none';
-                    entry._display = 'none';
-                }
+            this.hudRects.length = 0;
+            this.chatRect = null;
+            for (const entry of this.entries.values()) {
+                if (entry.badgeEl) this._hideEntry(entry);
             }
             return;
         }
 
-        const hideEntry = (entry) => {
-            if (entry._display !== 'none') {
-                entry.badgeEl.style.display = 'none';
-                entry._display = 'none';
-            }
-        };
-
-        const mmoChatEl = document.getElementById('mmo-chat-container');
-        const isMmoChatOpen = mmoChatEl && !mmoChatEl.classList.contains('chat-closed') && getComputedStyle(mmoChatEl).display !== 'none';
-        const chatRect = this.chatRect = isMmoChatOpen ? logicalRect(mmoChatEl, rotated, h) : null;
-
-        const candidates = [];
-        // Sample once before writing badge styles. Controls resize with input mode and language.
-        for (const element of this.hudElements) {
-            if (element.classList.contains('hidden')) continue;
-            const bounds = logicalRect(element, rotated, h);
-            if (bounds.width && bounds.height) this.hudRects.push(bounds);
+        if (!this._mmoChatEl || !this._mmoChatEl.isConnected) {
+            this._mmoChatEl = document.getElementById('mmo-chat-container');
         }
+        const mmoChatEl = this._mmoChatEl;
+        const isMmoChatOpen = !!(mmoChatEl && !mmoChatEl.classList.contains('chat-closed') &&
+            (shouldCommitDom ? getComputedStyle(mmoChatEl).display !== 'none' : this.chatRect !== null));
+
+        // Sample DOM bounding rects on commit ticks (~29 Hz) or viewport resize to eliminate 120 FPS layout thrashing
+        if (shouldCommitDom) {
+            this.chatRect = isMmoChatOpen ? logicalRectInto(mmoChatEl, rotated, h, this._chatRectBuf) : null;
+            this.hudRects.length = 0;
+            let poolIdx = 0;
+            for (let i = 0; i < this.hudElements.length; i++) {
+                const element = this.hudElements[i];
+                if (element.classList.contains('hidden')) continue;
+                let rect = this._hudRectPool[poolIdx];
+                if (!rect) {
+                    rect = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+                    this._hudRectPool[poolIdx] = rect;
+                }
+                logicalRectInto(element, rotated, h, rect);
+                if (rect.width && rect.height) {
+                    this.hudRects.push(rect);
+                    poolIdx++;
+                }
+            }
+        } else if (!isMmoChatOpen) {
+            this.chatRect = null;
+        }
+        const chatRect = this.chatRect;
+
+        const candidates = this._candidates;
+        candidates.length = 0;
+        let candCount = 0;
+        const playerEntry = this.entries.get('player');
+        let playerCandidate = null;
+        const collisionSystem = window.openWorld3D?.collisionSystem;
 
         for (const [id, entry] of this.entries.entries()) {
             entry.badgeX = NaN;
@@ -657,7 +797,7 @@ export class OverheadUiSystem {
             if (!entry.headBone) this.tempVec.y += entry.heightOffset - .35;
             // An elevated label can remain on screen after its owner has left the frame.
             if (id !== 'player' && !this.headVisible(this.tempVec, w, h)) {
-                hideEntry(entry);
+                this._hideEntry(entry);
                 continue;
             }
             this.tempVec.y += .35;
@@ -665,7 +805,7 @@ export class OverheadUiSystem {
             const dist = this.camera.position.distanceTo(this.tempVec);
 
             if (dist > entry.maxDist) {
-                hideEntry(entry);
+                this._hideEntry(entry);
                 continue;
             }
 
@@ -674,19 +814,19 @@ export class OverheadUiSystem {
             const dot = this.camDir.dot(this.toDir);
 
             if (dot <= 0.05) {
-                hideEntry(entry);
+                this._hideEntry(entry);
                 continue;
             }
 
             this.projected.copy(this.tempVec).project(this.camera);
 
             if (this.projected.z > 1.0 || this.projected.z < -1.0 || Math.abs(this.projected.x) > 1.05 || Math.abs(this.projected.y) > 1.1) {
-                hideEntry(entry);
+                this._hideEntry(entry);
                 continue;
             }
 
-            if (id !== 'player' && window.openWorld3D?.collisionSystem?.labelOccluded?.(this.camera.position, this.tempVec)) {
-                hideEntry(entry);
+            if (id !== 'player' && collisionSystem?.labelOccluded?.(this.camera.position, this.tempVec)) {
+                this._hideEntry(entry);
                 continue;
             }
             let focusAlpha = 1.0;
@@ -696,7 +836,7 @@ export class OverheadUiSystem {
                 const isFacingTarget = dot > 0.65;
 
                 if (!isFacingTarget && !isCloseProximity && !isPlayerSelf) {
-                    hideEntry(entry);
+                    this._hideEntry(entry);
                     continue;
                 }
 
@@ -706,7 +846,7 @@ export class OverheadUiSystem {
                 if (isPlayerSelf) focusAlpha = Math.max(focusAlpha, 0.92);
 
                 if (focusAlpha <= 0.03) {
-                    hideEntry(entry);
+                    this._hideEntry(entry);
                     continue;
                 }
             }
@@ -718,7 +858,7 @@ export class OverheadUiSystem {
             let screenY = Math.max(minY, Math.min(maxY, rawScreenY));
 
             if (chatRect && screenX >= chatRect.left - 10 && screenX <= chatRect.right + 25 && screenY >= chatRect.top - 10 && screenY <= chatRect.bottom + 25) {
-                hideEntry(entry);
+                this._hideEntry(entry);
                 continue;
             }
 
@@ -732,7 +872,7 @@ export class OverheadUiSystem {
                 opacity *= THREE.MathUtils.clamp(1.0 - (dist - 22.0) / fadeSpan, 0.0, 1.0);
             }
             if (opacity <= 0.02) {
-                hideEntry(entry);
+                this._hideEntry(entry);
                 continue;
             }
 
@@ -761,30 +901,46 @@ export class OverheadUiSystem {
                 const inset = (entry.badgeWidth || 120)*scale/2 + 4;
                 screenX = Math.max(inset, Math.min(w-inset, rawScreenX));
                 if (Math.abs(screenX-rawScreenX)>24 || rawScreenY < 0 || rawScreenY > h) {
-                    hideEntry(entry);
+                    this._hideEntry(entry);
                     continue;
                 }
             }
 
-            candidates.push({ entry, screenX, screenY, rawScreenY: screenY, scale, opacity, dist });
+            const slot = this._acquireCandidate(candCount++, entry, screenX, screenY, scale, opacity, dist);
+            candidates.push(slot);
+            if (entry === playerEntry) playerCandidate = slot;
         }
 
-        const playerEntry = this.entries.get('player');
-        for (const panel of this.panels) this.projectPanel(panel, w, h);
-        candidates.sort((a, b) => {
-            if (this.signRects.length && a.entry !== b.entry) {
-                if (a.entry === playerEntry) return -1;
-                if (b.entry === playerEntry) return 1;
+        for (let i = 0; i < this.panels.length; i++) this.projectPanel(this.panels[i], w, h);
+
+        // Zero-GC insertion sort (fast for small N, zero closure allocations)
+        const hasSigns = this.signRects.length > 0;
+        for (let i = 1; i < candCount; i++) {
+            const cur = candidates[i];
+            let j = i - 1;
+            while (j >= 0) {
+                const prev = candidates[j];
+                let comesBefore = false;
+                if (hasSigns && cur.entry !== prev.entry) {
+                    if (cur.entry === playerEntry) comesBefore = true;
+                    else if (prev.entry === playerEntry) comesBefore = false;
+                    else comesBefore = cur.dist < prev.dist;
+                } else {
+                    comesBefore = cur.dist < prev.dist;
+                }
+                if (!comesBefore) break;
+                candidates[j + 1] = prev;
+                j--;
             }
-            return a.dist - b.dist;
-        });
+            candidates[j + 1] = cur;
+        }
 
         for (let pass = 0; pass < 3; pass++) {
             let changed = false;
-            for (let i = 0; i < candidates.length; i++) {
-                if (candidates[i].hidden) continue;
+            for (let i = 0; i < candCount; i++) {
+                const ci = candidates[i];
+                if (ci.hidden) continue;
                 for (let j = 0; j < i; j++) {
-                    const ci = candidates[i];
                     const cj = candidates[j];
                     if (cj.hidden) continue;
                     const wi = (ci.entry.badgeWidth || (ci.dist > 8.5 ? 96 : 168)) * ci.scale;
@@ -799,20 +955,20 @@ export class OverheadUiSystem {
                         changed = true;
                     }
                 }
-                for (const sign of this.signRects) {
-                    const c = candidates[i];
-                    const half = (c.entry.badgeWidth || 180)*c.scale/2;
-                    const height = c.entry.badgeHeight || 80;
-                    const bottom = c.screenY - height*(1-c.scale)/2;
-                    const drop = sign.bottom+5 - (bottom-height*c.scale);
+                for (let s = 0; s < this.signRects.length; s++) {
+                    const sign = this.signRects[s];
+                    const half = (ci.entry.badgeWidth || 180)*ci.scale/2;
+                    const height = ci.entry.badgeHeight || 80;
+                    const bottom = ci.screenY - height*(1-ci.scale)/2;
+                    const drop = sign.bottom+5 - (bottom-height*ci.scale);
                     const lift = bottom-sign.top+5;
-                    if (c.screenX+half > sign.left-4 && c.screenX-half < sign.right+4 &&
+                    if (ci.screenX+half > sign.left-4 && ci.screenX-half < sign.right+4 &&
                         lift > .5 && drop > .5) {
-                        if (c.entry === playerEntry && drop <= 14 && c.screenY === c.rawScreenY) c.screenY += drop;
-                        else if (c.entry === playerEntry && c.rawScreenY-c.screenY+lift <= 120 &&
-                            sign.top-5-height*c.scale >= minY) c.screenY -= lift;
+                        if (ci.entry === playerEntry && drop <= 14 && ci.screenY === ci.rawScreenY) ci.screenY += drop;
+                        else if (ci.entry === playerEntry && ci.rawScreenY-ci.screenY+lift <= 120 &&
+                            sign.top-5-height*ci.scale >= minY) ci.screenY -= lift;
                         else {
-                            c.hidden = true;
+                            ci.hidden = true;
                             break;
                         }
                         changed = true;
@@ -823,8 +979,6 @@ export class OverheadUiSystem {
         }
 
         // Detect if camera is in close-up portrait proximity to the player avatar (< 3.2m)
-        const playerCandidate = playerEntry ? candidates.find(c => c.entry === playerEntry) : null;
-
         let distToPlayer = Infinity;
         if (playerEntry && playerEntry.rootObj) {
             distToPlayer = this.camera.position.distanceTo(playerEntry.rootObj.position);
@@ -836,63 +990,72 @@ export class OverheadUiSystem {
 
         const isCloseUpPlayer = distToPlayer < 3.2;
 
-        for (const c of candidates) {
+        for (let i = 0; i < candCount; i++) {
+            const c = candidates[i];
+            const entry = c.entry;
             // Close-up occlusion: if camera is in portrait shot of player,
             // occlude distant background NPC badges whose 2D ray falls over the player
-            if (isCloseUpPlayer && c.entry !== playerEntry) {
+            if (isCloseUpPlayer && entry !== playerEntry) {
                 if (c.dist > 4.5) {
                     const refX = playerCandidate ? playerCandidate.screenX : (w * 0.5);
                     const dx = Math.abs(c.screenX - refX);
                     if (dx < 320) {
-                        hideEntry(c.entry);
+                        this._hideEntry(entry);
                         continue;
                     }
                 }
             }
 
-            if (!c.hidden && c.entry !== playerEntry) {
-                const half = (c.entry.badgeWidth || 120)*c.scale/2;
-                const height = c.entry.badgeHeight || 60;
+            if (!c.hidden && entry !== playerEntry) {
+                const half = (entry.badgeWidth || 120)*c.scale/2;
+                const height = entry.badgeHeight || 60;
                 const bottom = c.screenY-height*(1-c.scale)/2;
                 const top = bottom-height*c.scale;
                 c.hidden = top < 48 || this.hudOverlap(c.screenX-half, top, c.screenX+half, bottom);
             }
             if (c.hidden) {
-                hideEntry(c.entry);
+                this._hideEntry(entry);
                 continue;
             }
-            if (c.entry._display !== 'flex') {
-                c.entry.badgeEl.style.display = 'flex';
-                c.entry._display = 'flex';
+            const becameVisible = entry._display !== 'flex';
+            if (becameVisible) {
+                entry.badgeEl.style.display = 'flex';
+                entry._display = 'flex';
             }
-            c.entry.badgeX = c.screenX;
-            c.entry.badgeY = c.screenY;
-            c.entry.badgeScale = c.scale;
+            // Synchronous layout state always stays exact for PeerPlateLayout & overlap assertions
+            entry.badgeX = c.screenX;
+            entry.badgeY = c.screenY;
+            entry.badgeScale = c.scale;
+
+            // Commit DOM style writes on ~29 Hz throttle OR immediately when newly revealed
+            if (!shouldCommitDom && !becameVisible) continue;
+
             const nextLeft = Math.round(c.screenX * 2) / 2;
             const nextTop = Math.round(c.screenY * 2) / 2;
-            const nextTransform = `translate(-50%, -100%) scale(${c.scale.toFixed(3)})`;
-            const nextOpacity = c.opacity.toFixed(2);
-            const nextZIndex = String(Math.max(1, Math.round(1000 - c.dist * 10)));
-            if (c.entry._left !== nextLeft) {
-                c.entry.badgeEl.style.left = `${nextLeft}px`;
-                c.entry._left = nextLeft;
+            const nextScaleKey = Math.round(c.scale * 1000);
+            const nextOpacityKey = Math.round(c.opacity * 100);
+            const nextZIndex = Math.max(1, Math.round(1000 - c.dist * 10));
+
+            if (entry._left !== nextLeft) {
+                entry.badgeEl.style.left = `${nextLeft}px`;
+                entry._left = nextLeft;
             }
-            if (c.entry._top !== nextTop) {
-                c.entry.badgeEl.style.top = `${nextTop}px`;
-                c.entry._top = nextTop;
+            if (entry._top !== nextTop) {
+                entry.badgeEl.style.top = `${nextTop}px`;
+                entry._top = nextTop;
             }
-            if (c.entry._transform !== nextTransform) {
-                c.entry.badgeEl.style.transform = nextTransform;
-                c.entry._transform = nextTransform;
+            if (entry._scaleKey !== nextScaleKey) {
+                entry.badgeEl.style.transform = `translate(-50%, -100%) scale(${(nextScaleKey / 1000).toFixed(3)})`;
+                entry._scaleKey = nextScaleKey;
             }
-            if (c.entry._opacity !== nextOpacity) {
-                c.entry.badgeEl.style.opacity = nextOpacity;
-                c.entry._opacity = nextOpacity;
+            if (entry._opacityKey !== nextOpacityKey) {
+                entry.badgeEl.style.opacity = (nextOpacityKey / 100).toFixed(2);
+                entry._opacityKey = nextOpacityKey;
             }
-            if (c.entry._zIndex !== nextZIndex) {
+            if (entry._zIndex !== nextZIndex) {
                 // Dynamic depth sorting: closer entities strictly render in front
-                c.entry.badgeEl.style.zIndex = nextZIndex;
-                c.entry._zIndex = nextZIndex;
+                entry.badgeEl.style.zIndex = String(nextZIndex);
+                entry._zIndex = nextZIndex;
             }
         }
     }

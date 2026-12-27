@@ -1199,6 +1199,287 @@ export class AnimationLibrary {
         targets.RightLowerArm = { x: -0.15, y: 0.52, z: -0.12 };
         targets.RightHand = { x: 0.04, y: 0, z: 0 };
     }
+
+    /* =========================================================================
+       WORLD ACTIVITY PROCEDURAL ANIMATIONS (Wave 3 Item 57)
+       ========================================================================= */
+
+    /**
+     * TIE KUMIHIMO: Kneeling / gentle two-hand braiding & tying gesture for crimson cord.
+     */
+    static solveTieKumihimo(time, targets, restHipsY = 0.75) {
+        const settle = Math.max(0, Math.min(1, time / 0.35));
+        const ease = settle * settle * (3 - 2 * settle);
+        const braid = Math.sin(time * 4.2) * 0.12 * ease;
+        const pull = Math.sin(time * 2.1) * 0.08 * ease;
+        const breath = Math.sin(time * 1.45) * 0.014;
+
+        // Gentle half-kneel / crouched reverence (boots stay grounded)
+        const kneel = 0.52 * ease;
+        targets.Hips = { x: 0.10 * ease, y: 0, z: 0, posY: restHipsY - 0.18 * ease + breath * 0.004, posX: 0 };
+        targets.Spine = { x: 0.14 * ease + breath * 0.25, y: 0, z: 0 };
+        targets.Chest = { x: 0.10 * ease + breath * 0.6, y: 0, z: 0 };
+        targets.UpperChest = { x: 0.04 * ease + breath, y: 0, z: 0 };
+        targets.Neck = { x: 0.08 * ease, y: 0, z: 0 };
+        targets.Head = { x: 0.18 * ease, y: braid * 0.18, z: 0.03 * ease };
+
+        targets.LeftShoulder = { x: 0.05 * ease, y: -0.06 * ease, z: -0.02 * ease };
+        targets.RightShoulder = { x: 0.05 * ease, y: 0.06 * ease, z: 0.02 * ease };
+
+        targets.LeftUpperLeg = { x: -kneel * 0.92, y: 0.04, z: -0.05 };
+        targets.RightUpperLeg = { x: -kneel * 0.92, y: -0.04, z: 0.05 };
+        targets.LeftLowerLeg = { x: kneel * 1.84, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: kneel * 1.84, y: 0, z: 0 };
+        targets.LeftFoot = { x: -kneel * 0.92, y: 0, z: 0 };
+        targets.RightFoot = { x: -kneel * 0.92, y: 0, z: 0 };
+
+        // Both hands forward delicately tying & tightening the crimson kumihimo cord
+        targets.LeftUpperArm = { x: -0.68 * ease + pull * 0.3, y: -0.18 * ease, z: -1.16 + 0.12 * ease };
+        targets.RightUpperArm = { x: -0.68 * ease - pull * 0.3, y: 0.18 * ease, z: 1.16 - 0.12 * ease };
+        targets.LeftLowerArm = { x: -0.08 * ease + braid * 0.4, y: -1.18 * ease - pull * 0.5, z: -0.28 * ease };
+        targets.RightLowerArm = { x: -0.08 * ease - braid * 0.4, y: 1.18 * ease + pull * 0.5, z: 0.28 * ease };
+        targets.LeftHand = { x: 0.10 + braid * 0.9, y: 0.16, z: -0.14 - pull * 0.6 };
+        targets.RightHand = { x: 0.10 - braid * 0.9, y: -0.16, z: 0.14 + pull * 0.6 };
+    }
+
+    /**
+     * PET CAT: Gentle crouch + reaching right hand petting arc over a shrine cat.
+     */
+    static solvePetCat(time, targets, restHipsY = 0.75) {
+        const settle = Math.max(0, Math.min(1, time / 0.32));
+        const ease = settle * settle * (3 - 2 * settle);
+        const stroke = Math.sin(time * 4.6) * ease;
+        const breath = Math.sin(time * 1.8) * 0.012;
+
+        // Balanced low crouch with boots planted firmly on ground
+        const bend = 0.68 * ease;
+        targets.Hips = { x: 0.14 * ease, y: -0.05 * ease, z: 0.02 * ease, posY: restHipsY - 0.23 * ease + breath * 0.003, posX: 0 };
+        targets.Spine = { x: 0.22 * ease + breath * 0.25, y: 0.04 * ease, z: 0 };
+        targets.Chest = { x: 0.14 * ease + breath * 0.55, y: 0.04 * ease, z: 0 };
+        targets.UpperChest = { x: 0.06 * ease + breath, y: 0, z: 0 };
+        targets.Neck = { x: 0.10 * ease, y: -0.04 * ease, z: 0.04 * ease };
+        targets.Head = { x: 0.24 * ease, y: -0.06 * ease + stroke * 0.03, z: 0.10 * ease };
+
+        targets.LeftShoulder = { x: 0.03 * ease, y: 0, z: -0.02 * ease };
+        targets.RightShoulder = { x: 0.08 * ease, y: 0.06 * ease, z: 0.02 * ease };
+
+        targets.LeftUpperLeg = { x: -bend * 0.95, y: 0.05, z: -0.06 };
+        targets.RightUpperLeg = { x: -bend * 0.95, y: -0.05, z: 0.06 };
+        targets.LeftLowerLeg = { x: bend * 1.90, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: bend * 1.90, y: 0, z: 0 };
+        targets.LeftFoot = { x: -bend * 0.95, y: 0, z: 0 };
+        targets.RightFoot = { x: -bend * 0.95, y: 0, z: 0 };
+
+        // Right arm reaches forward-downward in a soothing petting arc
+        targets.RightUpperArm = { x: -0.96 * ease + stroke * 0.14, y: 0.14 * ease, z: 1.18 - 0.08 * ease };
+        targets.RightLowerArm = { x: -0.18 * ease + stroke * 0.10, y: 0.52 * ease - stroke * 0.16, z: -0.06 * ease };
+        targets.RightHand = { x: 0.26 * ease + stroke * 0.18, y: -0.08 * ease, z: 0.06 * ease };
+
+        // Left hand rests steadily near left knee for balance
+        targets.LeftUpperArm = { x: -0.44 * ease, y: 0.08 * ease, z: -1.24 };
+        targets.LeftLowerArm = { x: -0.10 * ease, y: -0.58 * ease, z: 0.08 * ease };
+        targets.LeftHand = { x: 0.12 * ease, y: 0, z: -0.04 * ease };
+    }
+
+    /**
+     * POUR BUCKET: Lifting & tipping a hinoki wooden bath bucket in a warm onsen rinse cycle.
+     */
+    static solvePourBucket(time, targets, restHipsY = 0.75) {
+        const period = 2.6;
+        const p = (((time % period) + period) % period) / period;
+        let lift = 0;
+        let tip = 0;
+        if (p < 0.35) {
+            const u = p / 0.35;
+            lift = u * u * (3 - 2 * u);
+        } else if (p < 0.72) {
+            lift = 1.0;
+            const u = (p - 0.35) / 0.37;
+            tip = Math.sin(u * Math.PI);
+        } else {
+            const u = (p - 0.72) / 0.28;
+            lift = 1.0 - u * u * (3 - 2 * u);
+        }
+        const breath = Math.sin(time * 1.6) * 0.012;
+
+        targets.Hips = { x: 0.02 + 0.03 * tip, y: 0, z: 0, posY: restHipsY - 0.015 * lift + breath * 0.003, posX: 0 };
+        targets.Spine = { x: -0.05 * lift + 0.08 * tip, y: 0, z: 0 };
+        targets.Chest = { x: -0.04 * lift + 0.06 * tip, y: 0, z: 0 };
+        targets.UpperChest = { x: breath, y: 0, z: 0 };
+        targets.Neck = { x: -0.04 * lift + 0.08 * tip, y: 0, z: 0 };
+        targets.Head = { x: -0.10 * lift + 0.16 * tip, y: 0, z: 0.03 * tip };
+
+        targets.LeftUpperLeg = { x: -0.04, y: 0.02, z: -0.04 };
+        targets.RightUpperLeg = { x: -0.04, y: -0.02, z: 0.04 };
+        targets.LeftLowerLeg = { x: 0.08, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: 0.08, y: 0, z: 0 };
+        targets.LeftFoot = { x: -0.04, y: 0, z: 0 };
+        targets.RightFoot = { x: -0.04, y: 0, z: 0 };
+
+        // Both hands grip sides of hinoki bucket, lift to shoulder level, then tip forward cleanly
+        targets.LeftUpperArm = { x: THREE_LERP(-0.34, -1.12, lift) - 0.12 * tip, y: -0.16, z: THREE_LERP(-1.22, -0.96, lift) };
+        targets.RightUpperArm = { x: THREE_LERP(-0.34, -1.12, lift) - 0.12 * tip, y: 0.16, z: THREE_LERP(1.22, 0.96, lift) };
+        targets.LeftLowerArm = { x: -0.10, y: THREE_LERP(-0.78, -1.28, lift) + 0.22 * tip, z: -0.16 };
+        targets.RightLowerArm = { x: -0.10, y: THREE_LERP(0.78, 1.28, lift) - 0.22 * tip, z: 0.16 };
+        targets.LeftHand = { x: 0.06 + 0.58 * tip, y: 0.10, z: -0.10 };
+        targets.RightHand = { x: 0.06 + 0.58 * tip, y: -0.10, z: 0.10 };
+    }
+
+    /**
+     * ROAST MARSHMALLOW: Seated or standing holding skewer steadily over campfire with slow wrist turn.
+     */
+    static solveRoastMarshmallow(time, targets, restHipsY = 0.75, isSeated = false, isHighStool = false) {
+        if (isSeated) {
+            this.applySeatedLegBase(targets, restHipsY, isHighStool);
+        } else {
+            const breath = Math.sin(time * 1.7) * 0.012;
+            targets.Hips = { x: 0.03, y: -0.04, z: 0, posY: restHipsY - 0.008 + breath * 0.003, posX: 0 };
+            targets.LeftUpperLeg = { x: -0.035, y: 0.02, z: -0.03 };
+            targets.RightUpperLeg = { x: -0.035, y: -0.02, z: 0.03 };
+            targets.LeftLowerLeg = { x: 0.07, y: 0, z: 0 };
+            targets.RightLowerLeg = { x: 0.07, y: 0, z: 0 };
+            targets.LeftFoot = { x: -0.035, y: 0, z: 0 };
+            targets.RightFoot = { x: -0.035, y: 0, z: 0 };
+        }
+
+        const breath = Math.sin(time * 1.75) * 0.012;
+        const slowTurn = Math.sin(time * 1.45) * 0.24;
+        const steadyBob = Math.sin(time * 2.1) * 0.022;
+
+        targets.Spine = { x: 0.10 + breath * 0.25, y: -0.04, z: 0 };
+        targets.Chest = { x: 0.07 + breath * 0.55, y: -0.03, z: 0 };
+        targets.UpperChest = { x: 0.03 + breath, y: 0, z: 0 };
+        targets.Neck = { x: 0.04, y: 0.02, z: 0 };
+        targets.Head = { x: 0.12 + steadyBob * 0.4, y: 0.03, z: 0.05 };
+
+        // Right arm extends skewer carefully over fire with gentle wrist rotation
+        targets.RightUpperArm = { x: -0.66 + steadyBob, y: 0.14, z: 1.18 };
+        targets.RightLowerArm = { x: -0.14, y: 0.84 + steadyBob * 0.5, z: -0.14 };
+        targets.RightHand = { x: 0.08 + slowTurn * 0.25, y: -0.10, z: 0.12 + slowTurn };
+
+        // Left arm rests warmly near knee / campfire glow
+        targets.LeftUpperArm = { x: -0.34, y: 0.10, z: -1.24 };
+        targets.LeftLowerArm = { x: -0.12, y: -0.68, z: 0.14 };
+        targets.LeftHand = { x: 0.08, y: 0.06, z: -0.04 };
+    }
+
+    /**
+     * BINOCULARS: Both hands raised cradling eyepieces in front of eyes with slow horizon scan.
+     */
+    static solveBinoculars(time, targets, restHipsY = 0.75) {
+        const settle = Math.max(0, Math.min(1, time / 0.30));
+        const ease = settle * settle * (3 - 2 * settle);
+        const scanYaw = Math.sin(time * 0.55) * 0.22 * ease;
+        const scanPitch = Math.sin(time * 0.38 + 0.8) * 0.055 * ease;
+        const breath = Math.sin(time * 1.55) * 0.011;
+
+        targets.Hips = { x: 0.01, y: scanYaw * 0.18, z: 0, posY: restHipsY - 0.004 + breath * 0.003, posX: 0 };
+        targets.Spine = { x: 0.02 + breath * 0.25, y: scanYaw * 0.28, z: 0 };
+        targets.Chest = { x: 0.02 + breath * 0.6, y: scanYaw * 0.34, z: 0 };
+        targets.UpperChest = { x: breath, y: scanYaw * 0.14, z: 0 };
+        targets.Neck = { x: scanPitch * 0.35, y: scanYaw * 0.18, z: 0 };
+        targets.Head = { x: -0.04 + scanPitch * 0.65, y: scanYaw * 0.22, z: 0 };
+
+        targets.LeftShoulder = { x: -0.03 * ease, y: -0.06 * ease, z: -0.02 * ease };
+        targets.RightShoulder = { x: -0.03 * ease, y: 0.06 * ease, z: 0.02 * ease };
+
+        targets.LeftUpperLeg = { x: -0.025, y: 0.02, z: -0.025 };
+        targets.RightUpperLeg = { x: -0.025, y: -0.02, z: 0.025 };
+        targets.LeftLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.LeftFoot = { x: -0.025, y: 0, z: 0 };
+        targets.RightFoot = { x: -0.025, y: 0, z: 0 };
+
+        // Both arms lifted cleanly so hands cradle binocular eyepieces right in front of eyes
+        targets.LeftUpperArm = { x: -0.96 * ease + scanPitch * 0.5, y: -0.22 * ease, z: -0.96 + 0.08 * ease };
+        targets.RightUpperArm = { x: -0.96 * ease + scanPitch * 0.5, y: 0.22 * ease, z: 0.96 - 0.08 * ease };
+        targets.LeftLowerArm = { x: 0.14 * ease, y: -1.86 * ease, z: -0.34 * ease };
+        targets.RightLowerArm = { x: 0.14 * ease, y: 1.86 * ease, z: 0.34 * ease };
+        targets.LeftHand = { x: -0.14 * ease, y: 0.18 * ease, z: -0.12 * ease };
+        targets.RightHand = { x: -0.14 * ease, y: -0.18 * ease, z: 0.12 * ease };
+    }
+
+    /**
+     * RELEASE LANTERN: Gentle crouched two-hand push forward onto the river surface (Tōrō Nagashi).
+     */
+    static solveReleaseLantern(time, targets, restHipsY = 0.75) {
+        const period = 3.0;
+        const p = Math.min(1, time / period);
+        let crouch = 0;
+        let push = 0;
+        if (p < 0.32) {
+            const u = p / 0.32;
+            crouch = u * u * (3 - 2 * u);
+        } else if (p < 0.72) {
+            crouch = 1.0;
+            const u = (p - 0.32) / 0.40;
+            push = u * u * (3 - 2 * u);
+        } else {
+            const u = (p - 0.72) / 0.28;
+            const easeOut = 1.0 - u * u * (3 - 2 * u);
+            crouch = 0.35 + 0.65 * easeOut;
+            push = easeOut;
+        }
+        const breath = Math.sin(time * 1.4) * 0.012;
+
+        const bend = 0.64 * crouch;
+        targets.Hips = { x: 0.12 * crouch, y: 0, z: 0, posY: restHipsY - 0.22 * crouch + breath * 0.003, posX: 0 };
+        targets.Spine = { x: 0.20 * crouch + 0.08 * push, y: 0, z: 0 };
+        targets.Chest = { x: 0.12 * crouch + 0.05 * push, y: 0, z: 0 };
+        targets.UpperChest = { x: 0.04 * crouch + breath, y: 0, z: 0 };
+        targets.Neck = { x: 0.06 * crouch, y: 0, z: 0 };
+        targets.Head = { x: 0.20 * crouch - 0.08 * push, y: 0, z: 0 };
+
+        targets.LeftUpperLeg = { x: -bend * 0.94, y: 0.04, z: -0.05 };
+        targets.RightUpperLeg = { x: -bend * 0.94, y: -0.04, z: 0.05 };
+        targets.LeftLowerLeg = { x: bend * 1.88, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: bend * 1.88, y: 0, z: 0 };
+        targets.LeftFoot = { x: -bend * 0.94, y: 0, z: 0 };
+        targets.RightFoot = { x: -bend * 0.94, y: 0, z: 0 };
+
+        // Both palms cradle the lantern low and push smoothly forward onto the river current
+        targets.LeftUpperArm = { x: -0.78 * crouch - 0.26 * push, y: -0.14 * crouch, z: -1.16 + 0.08 * crouch };
+        targets.RightUpperArm = { x: -0.78 * crouch - 0.26 * push, y: 0.14 * crouch, z: 1.16 - 0.08 * crouch };
+        targets.LeftLowerArm = { x: -0.10 * crouch, y: -0.96 * crouch + 0.56 * push, z: -0.14 * crouch };
+        targets.RightLowerArm = { x: -0.10 * crouch, y: 0.96 * crouch - 0.56 * push, z: 0.14 * crouch };
+        targets.LeftHand = { x: 0.14 * crouch - 0.12 * push, y: 0.14 * crouch, z: -0.08 };
+        targets.RightHand = { x: 0.14 * crouch - 0.12 * push, y: -0.14 * crouch, z: 0.08 };
+    }
+
+    /**
+     * EAT RAMEN: Left hand holding warm ramen bowl, right hand lifting chopsticks smoothly to mouth.
+     */
+    static solveEatRamen(time, targets, restHipsY = 0.75) {
+        const cycle = (time * 0.95) % (Math.PI * 2);
+        const liftRaw = 0.5 + 0.5 * Math.sin(cycle - Math.PI * 0.45);
+        const lift = liftRaw * liftRaw * (3 - 2 * liftRaw);
+        const savorNod = Math.sin(cycle * 2.0) * 0.035;
+        const breath = Math.sin(time * 1.7) * 0.012;
+
+        targets.Hips = { x: 0.02, y: 0.02 * lift, z: 0, posY: restHipsY - 0.005 + breath * 0.003, posX: 0 };
+        targets.Spine = { x: 0.06 + 0.03 * (1 - lift) + breath * 0.25, y: 0, z: 0 };
+        targets.Chest = { x: 0.05 + breath * 0.6, y: 0, z: 0 };
+        targets.UpperChest = { x: 0.02 + breath, y: 0, z: 0 };
+        targets.Neck = { x: 0.05 - 0.04 * lift, y: 0, z: 0 };
+        targets.Head = { x: 0.14 - 0.16 * lift + savorNod, y: 0.03 * lift, z: 0.04 * lift };
+
+        targets.LeftUpperLeg = { x: -0.025, y: 0.02, z: -0.02 };
+        targets.RightUpperLeg = { x: -0.025, y: -0.02, z: 0.02 };
+        targets.LeftLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.RightLowerLeg = { x: 0.05, y: 0, z: 0 };
+        targets.LeftFoot = { x: -0.025, y: 0, z: 0 };
+        targets.RightFoot = { x: -0.025, y: 0, z: 0 };
+
+        // Left hand cradles warm ramen bowl comfortably at chest/waist level
+        targets.LeftUpperArm = { x: -0.58, y: -0.22, z: -1.16 };
+        targets.LeftLowerArm = { x: -0.04, y: -1.32, z: -0.22 };
+        targets.LeftHand = { x: 0.16, y: 0.20, z: -0.10 };
+
+        // Right hand dips chopsticks into bowl then lifts noodles cleanly to mouth
+        targets.RightUpperArm = { x: THREE_LERP(-0.56, -0.84, lift), y: THREE_LERP(0.24, 0.44, lift), z: THREE_LERP(1.18, 1.02, lift) };
+        targets.RightLowerArm = { x: THREE_LERP(-0.08, 0.14, lift), y: THREE_LERP(1.18, 1.82, lift), z: THREE_LERP(0.08, 0.34, lift) };
+        targets.RightHand = { x: THREE_LERP(0.14, -0.16, lift), y: -0.24, z: 0.10 };
+    }
 }
 
 function THREE_LERP(a, b, t) {

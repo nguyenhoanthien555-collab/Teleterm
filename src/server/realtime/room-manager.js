@@ -13,8 +13,41 @@ const {
     getSeatCapacity,
     isWithinRadius
 } = require('./world-anchors');
+const { getPilgrimageLandmark } = require('../progression/quest-definitions');
 
 const VISIBILITY_RADIUS = 65; // 65 meters visibility threshold
+
+// --- Goshuincho landmark events (strict server-side allowlists) ---
+const LANDMARK_EVENT_COOLDOWN_MS = 1200;
+const EMA_WISH_MAX_CHARS = 120;
+const EMA_WISH_STORE_CAP = 30;
+const HERBAL_RECIPE_IDS = Object.freeze(['yuzu', 'hinoki', 'sakura', 'matcha']);
+const LANTERN_COLORS = Object.freeze(['vermilion', 'gold', 'white', 'indigo']);
+const KATAWARE_DOKI_MS = 15000;
+const LANDMARK_EVENT_RULES = Object.freeze({
+    aburaya_herbal_brew: Object.freeze({ landmarks: ['aburaya'] }),
+    bath_bell: Object.freeze({ landmarks: ['aburaya'] }),
+    itomori_kumihimo: Object.freeze({ landmarks: ['itomori'] }),
+    ema_wish: Object.freeze({ landmarks: null }),
+    suzume_tojimari: Object.freeze({ landmarks: ['ever_after'] }),
+    shrine_bell: Object.freeze({ landmarks: ['sky_shrine', 'kumorin'] }),
+    station_bell: Object.freeze({ landmarks: ['umihara'] }),
+    river_lantern: Object.freeze({ landmarks: ['itomori', 'ever_after', 'wisteria', 'kumorin', 'aburaya'] }),
+    koi_feed: Object.freeze({ landmarks: ['wisteria'] })
+});
+const LANDMARK_EVENT_TYPES = Object.freeze(Object.keys(LANDMARK_EVENT_RULES));
+
+function sanitizeWishText(value) {
+    if (typeof value !== 'string') return '';
+    return value
+        .normalize('NFKC')
+        .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ')
+        .replace(/[<>&"'`\\]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, EMA_WISH_MAX_CHARS)
+        .trim();
+}
 
 function applyPosition(target, pos, worldId) {
     const clamped = clampToWorldBounds(pos, worldId, target);
@@ -28,6 +61,9 @@ class RoomManager {
     constructor() {
         this.players = new Map(); // Map<userId, PlayerState>
         this.seatLocks = new Map(); // Map<anchorId:slot, userId> atomic occupancy lock
+        this.landmarkCooldowns = new Map(); // userId -> { event, stamp } last accepted timestamps
+        this.emaWishes = []; // rolling store, newest last, capped at EMA_WISH_STORE_CAP
+        this.emaWishSeq = 0;
     }
 
     addPlayer(userId, ws, profile, initialPosition = null) {
@@ -118,6 +154,7 @@ class RoomManager {
 
     removePlayer(userId) {
         this.releasePlayerSeat(userId);
+        this.landmarkCooldowns.delete(userId);
         const p = this.players.get(userId);
         this.players.delete(userId);
         return p;
@@ -265,6 +302,106 @@ class RoomManager {
         }
     }
 
+    /** True when the player is physically inside a landmark's authoritative zone (world + radius). */
+    isAtLandmark(player, landmarkId) {
+        const landmark = getPilgrimageLandmark(landmarkId);
+        if (!player || !landmark) return false;
+        if (landmark.world !== 'valley' && player.worldId === landmark.world) return true;
+        if (landmark.world !== 'valley' && !landmark.alsoValley) return false;
+        if (player.worldId !== 'valley' || !landmark.radius) return false;
+        return Math.hypot(player.position.x - landmark.valleyPos.x, player.position.z - landmark.valleyPos.z) <= landmark.radius;
+    }
+
+    /**
+     * Per-player cooldown gate (>= 1200ms). \`channel\` separates landmark events from stamp packets
+     * so a bell + a stamp fired together by one action are not mutually blocking.
+     */
+    takeLandmarkCooldown(userId, channel = 'event', now = Date.now()) {
+        const entry = this.landmarkCooldowns.get(userId) || {};
+        if (now - (entry[channel] || 0) < LANDMARK_EVENT_COOLDOWN_MS) return false;
+        entry[channel] = now;
+        this.landmarkCooldowns.set(userId, entry);
+        return true;
+    }
+
+    addEmaWish(userId, text, now = Date.now()) {
+        const clean = sanitizeWishText(text);
+        const player = this.players.get(userId);
+        if (!clean || !player) return null;
+        const wish = {
+            id: ++this.emaWishSeq,
+            text: clean,
+            author: String(player.displayName || player.username || 'Traveler').replace(/[<>&"'\`]/g, '').slice(0, 24),
+            ts: now
+        };
+        this.emaWishes.push(wish);
+        while (this.emaWishes.length > EMA_WISH_STORE_CAP) this.emaWishes.shift();
+        return wish;
+    }
+
+    getEmaWishes() {
+        return this.emaWishes.map(wish => ({ ...wish }));
+    }
+
+    /**
+     * Validate + sanitize one landmark_event. Returns { ok, payload } with a server-built payload
+     * (never echoes raw client objects) or { ok:false, reason }.
+     */
+    buildLandmarkEvent(userId, eventType, rawPayload, now = Date.now()) {
+        const player = this.players.get(userId);
+        if (!player) return { ok: false, reason: 'UNKNOWN_PLAYER' };
+        if (typeof eventType !== 'string' || !Object.hasOwn(LANDMARK_EVENT_RULES, eventType)) {
+            return { ok: false, reason: 'INVALID_EVENT' };
+        }
+        const rule = LANDMARK_EVENT_RULES[eventType];
+        if (rule.landmarks && !rule.landmarks.some(id => this.isAtLandmark(player, id))) {
+            return { ok: false, reason: 'NOT_AT_LANDMARK' };
+        }
+        const input = rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload) ? rawPayload : {};
+        const origin = { x: Math.round(player.position.x * 100) / 100, z: Math.round(player.position.z * 100) / 100 };
+        let payload;
+        switch (eventType) {
+            case 'aburaya_herbal_brew': {
+                if (typeof input.recipeId !== 'string' || !HERBAL_RECIPE_IDS.includes(input.recipeId)) {
+                    return { ok: false, reason: 'INVALID_RECIPE' };
+                }
+                payload = { recipeId: input.recipeId };
+                break;
+            }
+            case 'itomori_kumihimo':
+                payload = { durationMs: KATAWARE_DOKI_MS, startedAt: now, origin };
+                break;
+            case 'ema_wish': {
+                const wish = this.addEmaWish(userId, input.text, now);
+                if (!wish) return { ok: false, reason: 'INVALID_WISH' };
+                payload = { wish };
+                break;
+            }
+            case 'suzume_tojimari':
+                payload = { shockwave: 'golden', origin };
+                break;
+            case 'shrine_bell':
+            case 'station_bell':
+            case 'bath_bell': {
+                const strikes = Number.isInteger(input.strikes) ? Math.max(1, Math.min(3, input.strikes)) : 1;
+                payload = { strikes, origin };
+                break;
+            }
+            case 'river_lantern': {
+                const color = LANTERN_COLORS.includes(input.color) ? input.color : 'vermilion';
+                payload = { color, origin };
+                break;
+            }
+            case 'koi_feed':
+                payload = { origin };
+                break;
+            default:
+                return { ok: false, reason: 'INVALID_EVENT' };
+        }
+        return { ok: true, payload, player };
+    }
+
+
     inRange(center, target) {
         if (center.worldId !== target.worldId) return false;
         const dx = center.position.x - target.position.x;
@@ -319,3 +456,11 @@ class RoomManager {
 }
 
 module.exports = new RoomManager();
+module.exports.RoomManager = RoomManager;
+module.exports.LANDMARK_EVENT_RULES = LANDMARK_EVENT_RULES;
+module.exports.LANDMARK_EVENT_TYPES = LANDMARK_EVENT_TYPES;
+module.exports.LANDMARK_EVENT_COOLDOWN_MS = LANDMARK_EVENT_COOLDOWN_MS;
+module.exports.EMA_WISH_MAX_CHARS = EMA_WISH_MAX_CHARS;
+module.exports.EMA_WISH_STORE_CAP = EMA_WISH_STORE_CAP;
+module.exports.HERBAL_RECIPE_IDS = HERBAL_RECIPE_IDS;
+module.exports.sanitizeWishText = sanitizeWishText;

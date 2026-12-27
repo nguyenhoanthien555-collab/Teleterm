@@ -192,6 +192,15 @@ class MultiplayerClient {
         this.pendingInventoryActions = new Map();
         this.inventoryOperationSequence = 0;
 
+        // Goshuincho / landmark living-world hooks
+        this.onLandmarkEvent = null;   // (detail) => void
+        this.onPilgrimageState = null; // (state) => void
+        this.onEmaList = null;         // (wishes) => void
+        this.pilgrimage = null;
+        this.emaWishes = [];
+        this._lastLandmarkSendAt = 0;
+        this._lastPilgrimageSendAt = 0;
+
         // Map<userId, RemotePlayerState>
         this.remotePlayers = new Map();
         this.roster = new Map();
@@ -403,6 +412,91 @@ class MultiplayerClient {
         if (this.ws?.readyState !== WebSocket.OPEN) return false;
         this.ws.send(JSON.stringify(packet));
         return true;
+    }
+
+    // ---- Goshuincho (御朱印帳) / landmark living-world network helpers ----
+    dispatchTeleTermEvent(name, detail) {
+        try {
+            if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent(name, { detail }));
+            }
+        } catch (error) { /* never let a listener break the network loop */ }
+    }
+
+    /** Fire a landmark effect (herbal brew, kumihimo comet shower, ema wish, bells, lantern...). Client-throttled at 1200ms. */
+    sendLandmarkEvent(eventType, payload = {}) {
+        if (typeof eventType !== 'string' || !eventType) return false;
+        const now = Date.now();
+        if (now - this._lastLandmarkSendAt < 1200) return false;
+        const sent = this.send({ type: 'landmark_event', eventType, payload: payload && typeof payload === 'object' ? payload : {} });
+        if (sent) this._lastLandmarkSendAt = now;
+        return sent;
+    }
+
+    /** Ask the server to record a stamp / activity (server verifies location, awards XP once). */
+    recordPilgrimageActivity(landmarkId, activityId = 'arrive', payload = {}) {
+        if (typeof landmarkId !== 'string' || !landmarkId) return false;
+        const now = Date.now();
+        if (now - this._lastPilgrimageSendAt < 1200) return false;
+        const sent = this.send({
+            type: 'pilgrimage_stamp', landmarkId, activityId,
+            payload: payload && typeof payload === 'object' ? payload : {}
+        });
+        if (sent) this._lastPilgrimageSendAt = now;
+        return sent;
+    }
+
+    requestEmaWishes() {
+        return this.send({ type: 'ema_list' });
+    }
+
+    requestPilgrimageState() {
+        return this.send({ type: 'pilgrimage_sync' });
+    }
+
+    handleLandmarkEvent(packet) {
+        if (!packet || typeof packet.eventType !== 'string') return;
+        const detail = {
+            userId: packet.userId, eventType: packet.eventType, worldId: packet.worldId,
+            payload: packet.payload || {}, ts: packet.ts,
+            isSelf: Boolean(packet.userId && packet.userId === this.myUserId)
+        };
+        if (detail.eventType === 'ema_wish' && detail.payload.wish) {
+            this.emaWishes = [...this.emaWishes, detail.payload.wish].slice(-30);
+            window.goshuinchoModal?.setEmaWishes?.(this.emaWishes);
+        }
+        try { this.onLandmarkEvent?.(detail); } catch (error) { console.warn('[landmark] onLandmarkEvent failed', error); }
+        window.openWorld3D?.landmarkActivities?.handleRemoteEvent?.(detail);
+        this.dispatchTeleTermEvent('teleterm:landmark-event', detail);
+    }
+
+    handleLandmarkRejected(packet) {
+        this.dispatchTeleTermEvent('teleterm:landmark-rejected', { eventType: packet.eventType, reason: packet.reason });
+    }
+
+    handleEmaList(wishes) {
+        this.emaWishes = Array.isArray(wishes) ? wishes.slice(-30) : [];
+        window.goshuinchoModal?.setEmaWishes?.(this.emaWishes);
+        try { this.onEmaList?.(this.emaWishes); } catch (error) { console.warn('[landmark] onEmaList failed', error); }
+        this.dispatchTeleTermEvent('teleterm:ema-list', { wishes: this.emaWishes });
+    }
+
+    handlePilgrimageState(state) {
+        if (!state) return;
+        const { result = null, type, ...snapshot } = state;
+        this.pilgrimage = snapshot;
+        window.goshuinchoModal?.setState?.(snapshot, result);
+        if (result?.xpAwarded > 0 && this.myProfile) {
+            Object.assign(this.myProfile, {
+                totalXp: result.totalXp ?? this.myProfile.totalXp,
+                level: result.level ?? this.myProfile.level,
+                currentLevelXp: result.currentLevelXp ?? this.myProfile.currentLevelXp,
+                nextLevelReq: result.nextLevelReq ?? this.myProfile.nextLevelReq
+            });
+            window.xpHud?.updateProgression?.(this.myProfile);
+        }
+        try { this.onPilgrimageState?.(snapshot, result); } catch (error) { console.warn('[landmark] onPilgrimageState failed', error); }
+        this.dispatchTeleTermEvent('teleterm:pilgrimage-state', { state: snapshot, result });
     }
 
     createInventoryOperationId() {
@@ -789,6 +883,8 @@ class MultiplayerClient {
                 }
 
                 this.receiveWorldTime(packet.timeSync);
+                if (packet.pilgrimage) this.handlePilgrimageState(packet.pilgrimage);
+                if (Array.isArray(packet.emaWishes)) this.handleEmaList(packet.emaWishes);
 
                 if (packet.pomodoroSession && window.zenGardenPomodoro) {
                     window.zenGardenPomodoro.syncState(packet.pomodoroSession);
@@ -1119,6 +1215,26 @@ class MultiplayerClient {
 
             case 'sky_shrine_sunshine': {
                 window.openWorld3D?.portalHub?.onRemoteSunshine?.(packet);
+                break;
+            }
+
+            case 'landmark_event': {
+                this.handleLandmarkEvent(packet);
+                break;
+            }
+
+            case 'landmark_event_rejected': {
+                this.handleLandmarkRejected(packet);
+                break;
+            }
+
+            case 'ema_list': {
+                this.handleEmaList(packet.wishes);
+                break;
+            }
+
+            case 'pilgrimage_state': {
+                this.handlePilgrimageState(packet);
                 break;
             }
 

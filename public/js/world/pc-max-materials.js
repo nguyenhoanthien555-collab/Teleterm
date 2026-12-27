@@ -1,11 +1,13 @@
 import * as THREE from 'three';
+import { loadHdriEnv, preloadRealismPbrAssets, resolveHdriKeyForMood } from './pbr-asset-loader.js';
+import { upgradeCraftMaterialsWithPbr } from './kumorin-craft.js';
 
 const ENV_CANVAS_W = 128;
 const ENV_CANVAS_H = 64;
 const REALISM_ENV_CANVAS_W = 256;
 const REALISM_ENV_CANVAS_H = 128;
-const REALISM_ENV_INTENSITY_BOOST = 0.14;
-const REALISM_ENV_INTENSITY_MAX = 0.96;
+const REALISM_ENV_INTENSITY_BOOST = 0.02;
+const REALISM_ENV_INTENSITY_MAX = 0.74;
 
 /**
  * Strict positive allowlist for selective physical clearcoat in Realism mode.
@@ -19,7 +21,58 @@ const REALISM_CLEARCOAT_ALLOWLIST_RE = /EnodenTrain|TwilightTrain|Glass|Water|Pu
 const REALISM_MATTE_BLOCKLIST_RE = /grass|bark|stone|soil|sand|fabric|skin|wood|concrete|moss|leaf|leaves|foliage|needle|plaster/i;
 
 const REALISM_HIGH_GLOSS_RE = /EnodenTrain|TwilightTrain|Glass|Water|Puddle|Bike/i;
+const REALISM_PHOTOMETRIC_SKIP_RE = /Sky|Sun|Moon|Star|Cloud|Halo|Glow|Beam|Emissive|LanternPaper|Water|Ocean|River|Pond|Glass|Window|Neon|Portal/i;
 const ANISOTROPY_TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap'];
+
+export const PHOTOMETRIC_ALBEDO_MIN = 0.04;
+export const PHOTOMETRIC_ALBEDO_MAX = 0.80;
+
+/**
+ * Photometric Albedo Calibration for Realism mode:
+ * Clamps over-saturated synthetic neon greens/oranges and out-of-range linear reflectance
+ * into natural dielectric physical linear bounds [0.04, 0.80].
+ *
+ * @param {THREE.Color} color - Input linear RGB color
+ * @param {THREE.Color} [target] - Optional output color (mutates input if omitted)
+ * @returns {THREE.Color}
+ */
+export function calibratePhotometricAlbedo(color, target = color) {
+    if (!color) return target;
+    let r = color.r;
+    let g = color.g;
+    let b = color.b;
+
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC > 1e-5 ? (maxC - minC) / maxC : 0;
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+    // Gently rein in hyper-saturated neon greens & oranges into photographic foliage/mineral tones
+    const isNeonGreen = g > Math.max(r, b) * 1.38 && sat > 0.56;
+    const isNeonOrange = r > g * 1.24 && r > b * 2.15 && sat > 0.60;
+    let desat = 0;
+    if (isNeonGreen) {
+        desat = THREE.MathUtils.clamp((sat - 0.50) * 0.58, 0.14, 0.34);
+    } else if (isNeonOrange) {
+        desat = THREE.MathUtils.clamp((sat - 0.54) * 0.55, 0.12, 0.32);
+    } else if (sat > 0.74) {
+        desat = THREE.MathUtils.clamp((sat - 0.72) * 0.50, 0.05, 0.22);
+    }
+
+    if (desat > 0) {
+        r = THREE.MathUtils.lerp(r, luma, desat);
+        g = THREE.MathUtils.lerp(g, luma, desat);
+        b = THREE.MathUtils.lerp(b, luma, desat);
+    }
+
+    // Clamp linear RGB channels into realistic PBR dielectric range [0.04, 0.80]
+    r = THREE.MathUtils.clamp(r, PHOTOMETRIC_ALBEDO_MIN, PHOTOMETRIC_ALBEDO_MAX);
+    g = THREE.MathUtils.clamp(g, PHOTOMETRIC_ALBEDO_MIN, PHOTOMETRIC_ALBEDO_MAX);
+    b = THREE.MathUtils.clamp(b, PHOTOMETRIC_ALBEDO_MIN, PHOTOMETRIC_ALBEDO_MAX);
+
+    target.setRGB(r, g, b);
+    return target;
+}
 
 /**
  * 7 atmospheric sky/realm IBL presets pre-baked at startup into lightweight PMREM cubemaps.
@@ -434,6 +487,11 @@ export function createDynamicEnvironment(renderer = null) {
     const realismTextures = Object.create(null);
     const realismRenderTargets = [];
     const realismTextureSet = new Set();
+    const hdriTextures = Object.create(null);
+    const hdriTextureSet = new Set();
+    const hdriPending = new Set();
+    let lastScene = null;
+    let lastMoodKey = 'midday';
     let realismBaked = false;
 
     const ensureRealismTextures = () => {
@@ -466,24 +524,62 @@ export function createDynamicEnvironment(renderer = null) {
         }
     };
 
+    const requestHdriForMood = (moodKey, targetScene = null) => {
+        if (!canPmrem) return null;
+        const hdriKey = resolveHdriKeyForMood(moodKey);
+        if (hdriTextures[hdriKey] || hdriPending.has(hdriKey)) {
+            return hdriTextures[hdriKey] || null;
+        }
+        hdriPending.add(hdriKey);
+        loadHdriEnv(hdriKey, renderer).then((hdriTex) => {
+            hdriPending.delete(hdriKey);
+            if (!hdriTex) return;
+            hdriTextures[hdriKey] = hdriTex;
+            hdriTextureSet.add(hdriTex);
+            const activeScene = targetScene || lastScene;
+            if (activeScene && manager.realismMode && resolveHdriKeyForMood(lastMoodKey) === hdriKey) {
+                if (activeScene.environment !== hdriTex) {
+                    activeScene.environment = hdriTex;
+                }
+                if (activeScene.userData) {
+                    activeScene.userData.environmentHdri = hdriKey;
+                }
+            }
+        }).catch(() => {
+            hdriPending.delete(hdriKey);
+        });
+        return null;
+    };
+
     const manager = {
         isPmrem: Boolean(pmrem),
         textures,
         realismTextures,
+        hdriTextures,
         moods: Object.keys(textures),
         realismMode: Boolean(registry?.realismMode),
         setRealismMode(enabled) {
             const next = Boolean(enabled);
             this.realismMode = next;
             if (registry) registry.realismMode = next;
-            if (next) ensureRealismTextures();
+            if (next) {
+                ensureRealismTextures();
+                requestHdriForMood(lastMoodKey, lastScene);
+            }
         },
         getTexture(moodKey, useRealism = this.realismMode) {
             if (useRealism) {
+                const hdriKey = resolveHdriKeyForMood(moodKey);
+                if (hdriTextures[hdriKey]) {
+                    return hdriTextures[hdriKey];
+                }
                 ensureRealismTextures();
                 return realismTextures[moodKey] || realismTextures.midday;
             }
             return textures[moodKey] || textures.midday;
+        },
+        loadHdriForMood(moodKey, scene = null) {
+            return requestHdriForMood(moodKey, scene);
         },
         getDefaultIntensity(moodKey, useRealism = this.realismMode) {
             const base = (ENVIRONMENT_MOOD_PRESETS[moodKey] || ENVIRONMENT_MOOD_PRESETS.midday).intensity;
@@ -492,7 +588,7 @@ export function createDynamicEnvironment(renderer = null) {
                 : base;
         },
         ownsTexture(tex) {
-            return textureSet.has(tex) || realismTextureSet.has(tex);
+            return textureSet.has(tex) || realismTextureSet.has(tex) || hdriTextureSet.has(tex);
         },
         apply(scene, moodKey = 'midday', intensityOverride, options = null) {
             if (!scene) return null;
@@ -500,6 +596,13 @@ export function createDynamicEnvironment(renderer = null) {
             const useRealism = options && typeof options.realism === 'boolean'
                 ? options.realism
                 : this.realismMode;
+            lastScene = scene;
+            lastMoodKey = resolvedKey;
+
+            if (useRealism) {
+                requestHdriForMood(resolvedKey, scene);
+            }
+
             const tex = this.getTexture(resolvedKey, useRealism);
             const targetIntensity = Number.isFinite(intensityOverride)
                 ? THREE.MathUtils.clamp(intensityOverride, 0.0, 2.0)
@@ -514,6 +617,9 @@ export function createDynamicEnvironment(renderer = null) {
             if (scene.userData) {
                 scene.userData.environmentMood = resolvedKey;
                 scene.userData.environmentRealism = useRealism;
+                scene.userData.environmentHdri = useRealism && hdriTextures[resolveHdriKeyForMood(resolvedKey)]
+                    ? resolveHdriKeyForMood(resolvedKey)
+                    : null;
             }
             return tex;
         },
@@ -528,6 +634,10 @@ export function createDynamicEnvironment(renderer = null) {
             }
             textureSet.clear();
             realismTextureSet.clear();
+            hdriTextureSet.clear();
+            hdriPending.clear();
+            for (const k of Object.keys(hdriTextures)) delete hdriTextures[k];
+            lastScene = null;
             realismBaked = false;
             if (registry) {
                 if (renderer) registry.byRenderer.delete(renderer);
@@ -640,6 +750,7 @@ export class PcMaxMaterialEnhancer {
         this.realismOriginalMaterials = new Map();
         this.realismPhysicalMaterials = new Map();
         this.realismMutatedPhysical = new Map();
+        this.realismCalibratedColors = new Map();
         this.originalAnisotropy = new Map();
         this.enabled = false;
         this.enhanceSurfaces = false;
@@ -718,6 +829,13 @@ export class PcMaxMaterialEnhancer {
         });
 
         if (restoreRealism) this._applyRealismSurfaces();
+
+        // Progressively lazy-load CC0 PBR textures on High/Max presets (skip HDRI until Realism)
+        preloadRealismPbrAssets({
+            tier: this.realismMode ? 'realism' : 'high',
+            renderer: this.renderer,
+            loadHdri: this.realismMode
+        }).catch(() => {});
     }
 
     /**
@@ -753,6 +871,12 @@ export class PcMaxMaterialEnhancer {
             this.environmentMap = this.envManager.apply(this.scene, mood, undefined, { realism: true });
             this._applyRealismSurfaces();
             this._upgradeAnisotropy();
+            // Progressively lazy-load CC0 PBR sets & HDRI skies for Realism mode (Node/offline safe)
+            upgradeCraftMaterialsWithPbr(true);
+            preloadRealismPbrAssets({
+                tier: 'realism',
+                renderer: this.renderer
+            }).catch(() => {});
         }
     }
 
@@ -839,6 +963,48 @@ export class PcMaxMaterialEnhancer {
         return phys;
     }
 
+    _isEmissiveOrSpecialMaterial(object, material) {
+        if (!material || !material.color) return true;
+        if (material.isMeshBasicMaterial || material.isPointsMaterial || material.isShaderMaterial ||
+            material.isLineBasicMaterial || material.isSpriteMaterial || material.toneMapped === false) {
+            return true;
+        }
+        if (material.emissiveMap) return true;
+        if (material.emissive && (material.emissiveIntensity ?? 1) > 0.05) {
+            const eSum = material.emissive.r + material.emissive.g + material.emissive.b;
+            if (eSum > 0.05) return true;
+        }
+        const meshName = object?.name || '';
+        const matName = material?.name || '';
+        if (REALISM_PHOTOMETRIC_SKIP_RE.test(meshName) || REALISM_PHOTOMETRIC_SKIP_RE.test(matName)) {
+            return true;
+        }
+        return false;
+    }
+
+    _applyPhotometricCalibration(object, material) {
+        if (this._isEmissiveOrSpecialMaterial(object, material)) return;
+        if (this.realismCalibratedColors.has(material)) return;
+
+        const c = material.color;
+        const maxC = Math.max(c.r, c.g, c.b);
+        const minC = Math.min(c.r, c.g, c.b);
+        const sat = maxC > 1e-5 ? (maxC - minC) / maxC : 0;
+
+        // For textured/vertex-colored materials, preserve neutral white (1,1,1) multipliers
+        // and only calibrate over-saturated colored tints; for untextured materials, calibrate directly.
+        if (material.map || material.vertexColors) {
+            if (sat <= 0.56) return;
+        }
+
+        const calibrated = calibratePhotometricAlbedo(c, new THREE.Color());
+        const delta = Math.abs(calibrated.r - c.r) + Math.abs(calibrated.g - c.g) + Math.abs(calibrated.b - c.b);
+        if (delta < 1e-4) return;
+
+        this.realismCalibratedColors.set(material, c.clone());
+        c.copy(calibrated);
+    }
+
     _applyRealismSurfaces() {
         if (!this.scene) return;
         this.scene.traverse((object) => {
@@ -847,9 +1013,9 @@ export class PcMaxMaterialEnhancer {
             let replaced = false;
             const upgraded = materials.map((material) => {
                 const matchTag = this._matchesClearcoatAllowlist(object, material);
-                if (!matchTag) return material;
-                const nextMat = this._toRealismPhysicalMaterial(material, matchTag);
+                const nextMat = matchTag ? this._toRealismPhysicalMaterial(material, matchTag) : material;
                 if (nextMat !== material) replaced = true;
+                this._applyPhotometricCalibration(object, nextMat);
                 return nextMat;
             });
             if (replaced) {
@@ -862,6 +1028,13 @@ export class PcMaxMaterialEnhancer {
     }
 
     _restoreRealismSurfaces() {
+        for (const [material, origColor] of this.realismCalibratedColors) {
+            if (material?.color) {
+                material.color.copy(origColor);
+            }
+        }
+        this.realismCalibratedColors.clear();
+
         for (const [object, originalMaterial] of this.realismOriginalMaterials) {
             object.material = originalMaterial;
         }

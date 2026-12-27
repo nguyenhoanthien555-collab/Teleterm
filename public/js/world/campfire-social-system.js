@@ -1,5 +1,38 @@
 import { CAMPFIRE } from './landmark-layout.js';
 import * as THREE from '/vendor/three/build/three.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+function mergeCampfireGeos(geos) {
+    if (!geos.length) return null;
+    if (geos.length === 1) return geos[0];
+    const hasMixedIndex = geos.some(g => g.index) && geos.some(g => !g.index);
+    const hasAllUv = geos.every(g => g.attributes.uv);
+    const hasAllColor = geos.every(g => g.attributes.color);
+    const normalized = geos.map(g => {
+        const src = hasMixedIndex && g.index ? g.toNonIndexed() : g.clone();
+        if (!src.attributes.normal) src.computeVertexNormals();
+        if (!hasAllUv && src.attributes.uv) src.deleteAttribute('uv');
+        if (!hasAllColor && src.attributes.color) src.deleteAttribute('color');
+        return src;
+    });
+    const merged = mergeGeometries(normalized);
+    for (const g of normalized) g.dispose();
+    return merged;
+}
+
+function tintCampfireGeo(geo, hex) {
+    const c = new THREE.Color(hex);
+    const count = geo.attributes.position.count;
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+        const o = i * 3;
+        arr[o] = c.r;
+        arr[o + 1] = c.g;
+        arr[o + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+}
 
 /**
  * CAMPFIRE SOCIAL & SYNCHRONIZED LOFI RADIO SYSTEM
@@ -95,19 +128,23 @@ export class CampfireSocialSystem {
         // 1. Build Base Contact Shadow Decal
         this.buildContactShadow();
 
+        // Shared static matte batch accumulator (stones, charred logs, benches, spit posts/fish, boombox stump)
+        this._staticMatteGeos = [];
+        this._staticMetalGeos = [];
+
         // 2. Build River Stone Ring (Merged Geometry)
         this.buildStoneRing();
 
         // 3. Build Charred Firewood Logs (Merged Geometry)
         this.buildFirewoodLogs();
 
-        // 4. Build Glowing Charcoal Bed
+        // 4. Build Glowing Charcoal Bed (Dynamic thermal pulse)
         this.buildCharcoalBed();
 
-        // 5. Build Anime-Stylized Flame Core
+        // 5. Build Anime-Stylized Flame Core (Dynamic waving flames)
         this.buildFlameCore();
 
-        // 6. Build Zero-GC Spark Embers Particle Pool
+        // 6. Build Zero-GC Spark Embers Particle Pool (Dynamic embers)
         this.buildSparkEmbers();
 
         // 7. Build Warm Flickering Point Light (castShadow = false)
@@ -119,8 +156,11 @@ export class CampfireSocialSystem {
         // 8b. Build Rustic Fish Roasting Spit Hearth
         this.buildCookingSpit();
 
-        // 9. Build Retro Cassette Boombox on Cedar Tree Stump
+        // 9. Build Retro Cassette Boombox on Cedar Tree Stump (Dynamic beat pulse & speakers)
         this.buildRetroBoombox();
+
+        // Flush batched static campfire props (29 static parts -> 2 draw calls)
+        this._flushStaticBatches();
 
         // 10. Build Cozy HUD Indicator
         this.buildHudBadge();
@@ -128,39 +168,70 @@ export class CampfireSocialSystem {
         this.scene.add(this.group);
     }
 
-    buildCookingSpit() {
-        const THREE = window.THREE || this.scene?.constructor?.prototype ? window.THREE : null;
-        if (!THREE) return;
-        const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c2b09, roughness: 0.85 });
-        const ironMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.8 });
-        const fishMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 });
+    _flushStaticBatches() {
+        if (this._staticMatteGeos && this._staticMatteGeos.length) {
+            const merged = mergeCampfireGeos(this._staticMatteGeos);
+            for (const g of this._staticMatteGeos) g.dispose();
+            this._staticMatteGeos = null;
+            if (merged) {
+                merged.computeBoundingSphere();
+                const mat = new THREE.MeshStandardMaterial({
+                    vertexColors: true,
+                    roughness: 0.89,
+                    metalness: 0.05
+                });
+                const mesh = new THREE.Mesh(merged, mat);
+                mesh.name = 'CampfireStaticPropsMatte';
+                mesh.castShadow = false;
+                mesh.receiveShadow = true;
+                this.group.add(mesh);
+                this.stoneRingMesh = mesh;
+                this.logsMesh = mesh;
+            }
+        }
+        if (this._staticMetalGeos && this._staticMetalGeos.length) {
+            const merged = mergeCampfireGeos(this._staticMetalGeos);
+            for (const g of this._staticMetalGeos) g.dispose();
+            this._staticMetalGeos = null;
+            if (merged) {
+                merged.computeBoundingSphere();
+                const mat = new THREE.MeshStandardMaterial({
+                    vertexColors: true,
+                    roughness: 0.4,
+                    metalness: 0.8
+                });
+                const mesh = new THREE.Mesh(merged, mat);
+                mesh.name = 'CampfireStaticPropsMetal';
+                mesh.castShadow = false;
+                mesh.receiveShadow = true;
+                this.group.add(mesh);
+                this.cookingSpitGroup = mesh;
+            }
+        }
+    }
 
-        const spitGroup = new THREE.Group();
-        spitGroup.position.set(this.center.x, this.groundY, this.center.z);
+    buildCookingSpit() {
+        const cx = this.center.x, cy = this.groundY, cz = this.center.z;
 
         // 2 rustic wooden posts
         [-0.55, 0.55].forEach(ox => {
-            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.65, 8), woodMat);
-            post.position.set(ox, 0.32, 0);
-            post.receiveShadow = true;
-            spitGroup.add(post);
+            const postGeo = tintCampfireGeo(new THREE.CylinderGeometry(0.018, 0.024, 0.65, 8), 0x5c2b09);
+            postGeo.translate(cx + ox, cy + 0.32, cz);
+            this._staticMatteGeos.push(postGeo);
         });
 
-        // Horizontal spit rod
-        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1.25, 8), ironMat);
-        rod.rotation.z = Math.PI / 2;
-        rod.position.set(0, 0.52, 0);
-        spitGroup.add(rod);
+        // Horizontal iron spit rod
+        const rodGeo = tintCampfireGeo(new THREE.CylinderGeometry(0.006, 0.006, 1.25, 8), 0x334155);
+        rodGeo.rotateZ(Math.PI / 2);
+        rodGeo.translate(cx, cy + 0.52, cz);
+        this._staticMetalGeos.push(rodGeo);
 
         // Decorative roasting fish on spit
-        const roastFish = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.16, 8), fishMat);
-        roastFish.rotation.z = Math.PI / 2;
-        roastFish.position.set(-0.15, 0.52, 0);
-        roastFish.scale.set(1.4, 1.0, 0.7);
-        spitGroup.add(roastFish);
-
-        this.group.add(spitGroup);
-        this.cookingSpitGroup = spitGroup;
+        const fishGeo = tintCampfireGeo(new THREE.CylinderGeometry(0.016, 0.022, 0.16, 8), 0xb45309);
+        fishGeo.rotateZ(Math.PI / 2);
+        fishGeo.scale(1.4, 1.0, 0.7);
+        fishGeo.translate(cx - 0.15, cy + 0.52, cz);
+        this._staticMatteGeos.push(fishGeo);
     }
 
     /**
@@ -207,62 +278,44 @@ export class CampfireSocialSystem {
     buildStoneRing() {
         const stoneCount = 10;
         const radius = 0.76;
-        const stoneMat = new THREE.MeshStandardMaterial({
-            color: 0x475569, // Weathered slate basalt
-            roughness: 0.94,
-            metalness: 0.06
-        });
+        const dummy = new THREE.Object3D();
 
-        const stoneGroup = new THREE.Group();
         for (let i = 0; i < stoneCount; i++) {
             const angle = (i / stoneCount) * Math.PI * 2;
             const sx = Math.cos(angle) * radius;
             const sz = Math.sin(angle) * radius;
-            const stoneGeo = new THREE.DodecahedronGeometry(0.18 + (i % 3) * 0.03, 0);
-            const stone = new THREE.Mesh(stoneGeo, stoneMat);
-            stone.position.set(this.center.x + sx, this.groundY + 0.09, this.center.z + sz);
-            stone.scale.set(1.25, 0.85, 1.1);
-            stone.rotation.set((i * 0.4) % 1, angle, (i * 0.7) % 1);
-            stone.castShadow = false;
-            stone.receiveShadow = true;
-            stoneGroup.add(stone);
+            const stoneGeo = tintCampfireGeo(new THREE.DodecahedronGeometry(0.18 + (i % 3) * 0.03, 0), 0x475569);
+            dummy.position.set(this.center.x + sx, this.groundY + 0.09, this.center.z + sz);
+            dummy.scale.set(1.25, 0.85, 1.1);
+            dummy.rotation.set((i * 0.4) % 1, angle, (i * 0.7) % 1);
+            dummy.updateMatrix();
+            stoneGeo.applyMatrix4(dummy.matrix);
+            this._staticMatteGeos.push(stoneGeo);
         }
-
-        this.group.add(stoneGroup);
-        this.stoneRingMesh = stoneGroup;
     }
 
     /**
      * 3. Charred Firewood Logs in criss-crossing tipi structure
      */
     buildFirewoodLogs() {
-        const logMat = new THREE.MeshStandardMaterial({
-            color: 0x1f1610, // Charred carbonized bark
-            roughness: 0.96,
-            metalness: 0.04
-        });
-
-        const logsGroup = new THREE.Group();
         const logCount = 6;
+        const dummy = new THREE.Object3D();
+
         for (let i = 0; i < logCount; i++) {
             const angle = (i / logCount) * Math.PI * 2 + 0.25;
-            const logGeo = new THREE.CylinderGeometry(0.052, 0.065, 0.82, 6);
-            const log = new THREE.Mesh(logGeo, logMat);
+            const logGeo = tintCampfireGeo(new THREE.CylinderGeometry(0.052, 0.065, 0.82, 6), 0x1f1610);
             const dist = 0.22;
-            log.position.set(
+            dummy.position.set(
                 this.center.x + Math.cos(angle) * dist,
                 this.groundY + 0.24,
                 this.center.z + Math.sin(angle) * dist
             );
-            log.rotation.x = Math.cos(angle) * 0.52;
-            log.rotation.z = Math.sin(angle) * 0.52;
-            log.castShadow = false;
-            log.receiveShadow = true;
-            logsGroup.add(log);
+            dummy.scale.set(1, 1, 1);
+            dummy.rotation.set(Math.cos(angle) * 0.52, 0, Math.sin(angle) * 0.52);
+            dummy.updateMatrix();
+            logGeo.applyMatrix4(dummy.matrix);
+            this._staticMatteGeos.push(logGeo);
         }
-
-        this.group.add(logsGroup);
-        this.logsMesh = logsGroup;
     }
 
     /**
@@ -300,11 +353,18 @@ export class CampfireSocialSystem {
         flameGroup.add(innerCone);
         this.flameMaterials.push(innerMat);
 
-        // 3 Intersecting Outer Planes for anime volumetric fire look
+        // 3 Intersecting Outer Planes merged into 1 geometry inside dynamic flameGroup
+        const outerPlanes = [];
         for (let i = 0; i < 3; i++) {
             const rotY = (i / 3) * Math.PI;
             const planeGeo = new THREE.PlaneGeometry(0.55, 0.72);
             planeGeo.translate(0, 0.36, 0);
+            planeGeo.rotateY(rotY);
+            outerPlanes.push(planeGeo);
+        }
+        const mergedOuterFlame = mergeCampfireGeos(outerPlanes);
+        for (const g of outerPlanes) g.dispose();
+        if (mergedOuterFlame) {
             const outerMat = new THREE.MeshBasicMaterial({
                 color: 0xf59e0b, // Amber flame
                 transparent: true,
@@ -312,9 +372,8 @@ export class CampfireSocialSystem {
                 side: THREE.DoubleSide,
                 depthWrite: false
             });
-            const plane = new THREE.Mesh(planeGeo, outerMat);
-            plane.rotation.y = rotY;
-            flameGroup.add(plane);
+            const outerMesh = new THREE.Mesh(mergedOuterFlame, outerMat);
+            flameGroup.add(outerMesh);
             this.flameMaterials.push(outerMat);
         }
 
@@ -430,49 +489,33 @@ export class CampfireSocialSystem {
             }
         ];
 
-        const logWoodMat = new THREE.MeshStandardMaterial({
-            color: 0x78350f, // Warm cedar timber
-            roughness: 0.82,
-            metalness: 0.05
-        });
-
-        const stumpWoodMat = new THREE.MeshStandardMaterial({
-            color: 0x451a03,
-            roughness: 0.90,
-            metalness: 0.05
-        });
-
         this.benchesData = benchesData;
+        const benchTransform = new THREE.Object3D();
 
         benchesData.forEach((bData) => {
-            const benchGroup = new THREE.Group();
             const by = this.terrain && typeof this.terrain.getTerrainHeight === 'function'
                 ? this.terrain.getTerrainHeight(bData.x, bData.z)
                 : this.groundY;
 
-            benchGroup.position.set(bData.x, by, bData.z);
-            benchGroup.rotation.y = bData.rotY;
+            benchTransform.position.set(bData.x, by, bData.z);
+            benchTransform.rotation.set(0, bData.rotY, 0);
+            benchTransform.scale.set(1, 1, 1);
+            benchTransform.updateMatrix();
 
             // Log surface (half-cylinder smoothed seating deck)
-            const logGeo = new THREE.CylinderGeometry(0.20, 0.20, 1.65, 8);
+            const logGeo = tintCampfireGeo(new THREE.CylinderGeometry(0.20, 0.20, 1.65, 8), 0x78350f);
             logGeo.rotateZ(Math.PI / 2);
-            const logMesh = new THREE.Mesh(logGeo, logWoodMat);
-            logMesh.position.y = 0.24;
-            logMesh.castShadow = false;
-            logMesh.receiveShadow = true;
-            benchGroup.add(logMesh);
+            logGeo.translate(0, 0.24, 0);
+            logGeo.applyMatrix4(benchTransform.matrix);
+            this._staticMatteGeos.push(logGeo);
 
             // 2 rustic stump supports under ends
             [-0.58, 0.58].forEach(offsetX => {
-                const stumpGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.2, 6);
-                const stump = new THREE.Mesh(stumpGeo, stumpWoodMat);
-                stump.position.set(offsetX, 0.09, 0);
-                stump.castShadow = false;
-                stump.receiveShadow = true;
-                benchGroup.add(stump);
+                const stumpGeo = tintCampfireGeo(new THREE.CylinderGeometry(0.12, 0.15, 0.2, 6), 0x451a03);
+                stumpGeo.translate(offsetX, 0.09, 0);
+                stumpGeo.applyMatrix4(benchTransform.matrix);
+                this._staticMatteGeos.push(stumpGeo);
             });
-
-            this.group.add(benchGroup);
         });
 
         if (this.interactionManager) {
@@ -562,14 +605,10 @@ export class CampfireSocialSystem {
 
         stumpGroup.position.set(sx, sy, sz);
 
-        // Cedar tree stump
-        const stumpGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.44, 8);
-        const stumpMat = new THREE.MeshStandardMaterial({ color: 0x5c2b09, roughness: 0.92 });
-        const stump = new THREE.Mesh(stumpGeo, stumpMat);
-        stump.position.y = 0.22;
-        stump.castShadow = false;
-        stump.receiveShadow = true;
-        stumpGroup.add(stump);
+        // Cedar tree stump (merged into static campfire matte batch)
+        const stumpGeo = tintCampfireGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.44, 8), 0x5c2b09);
+        stumpGeo.translate(sx, sy + 0.22, sz);
+        this._staticMatteGeos.push(stumpGeo);
 
         // Vintage Cassette Boombox body
         const boombox = new THREE.Group();

@@ -3,6 +3,14 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { isDeepStrictEqual } = require('util');
 const logger = require('../logger');
+const {
+    PILGRIMAGE_XP,
+    PILGRIMAGE_LANDMARKS,
+    PILGRIMAGE_MILESTONES,
+    HERBAL_RECIPES,
+    LANDMARK_FISH,
+    getPilgrimageLandmark
+} = require('../progression/quest-definitions');
 
 const dataDir = process.env.TELETERM_USER_DATA_PATH || path.join(__dirname, '../../../');
 const DB_PATH = path.join(dataDir, '.dev_metaverse_profiles.json');
@@ -41,6 +49,76 @@ function readProfiles(contents) {
         throw new Error('Invalid profile store format');
     }
     return new Map(Object.entries(data));
+}
+
+const PILGRIMAGE_VERSION = 1;
+const PILGRIMAGE_MILESTONE_COUNTS = Object.freeze(Object.keys(PILGRIMAGE_MILESTONES).map(Number).sort((a, b) => a - b));
+const PILGRIMAGE_ACTIVITY_KEYS = new Set(
+    PILGRIMAGE_LANDMARKS.flatMap(landmark => landmark.activities.map(activity => `${landmark.id}:${activity}`))
+);
+
+function uniqueAllowed(value, allowed) {
+    const list = Array.isArray(value) ? value : [];
+    return [...new Set(list.filter(item => typeof item === 'string' && allowed.has(item)))];
+}
+
+function createEmptyPilgrimage() {
+    return {
+        version: PILGRIMAGE_VERSION,
+        stamps: {},
+        activities: [],
+        herbalRecipes: [],
+        landmarkFish: [],
+        milestoneRewards: { claimed: [], items: [], filters: [], title: null, titleVi: null, aura: false }
+    };
+}
+
+/** Backward-compatible loader: tolerates missing / legacy / corrupted shapes and never throws. */
+function normalizePilgrimage(raw) {
+    const result = createEmptyPilgrimage();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result;
+    const landmarkIds = new Set(PILGRIMAGE_LANDMARKS.map(landmark => landmark.id));
+    if (Array.isArray(raw.stamps)) {
+        for (const id of uniqueAllowed(raw.stamps, landmarkIds)) result.stamps[id] = { at: null };
+    } else if (raw.stamps && typeof raw.stamps === 'object') {
+        for (const id of Object.keys(raw.stamps)) {
+            if (!landmarkIds.has(id) || !raw.stamps[id]) continue;
+            const at = raw.stamps[id].at;
+            result.stamps[id] = { at: typeof at === 'string' ? at.slice(0, 40) : null };
+        }
+    }
+    result.activities = uniqueAllowed(raw.activities, PILGRIMAGE_ACTIVITY_KEYS);
+    result.herbalRecipes = uniqueAllowed(raw.herbalRecipes, new Set(HERBAL_RECIPES));
+    result.landmarkFish = uniqueAllowed(raw.landmarkFish, new Set(Object.keys(LANDMARK_FISH)));
+    const rewards = raw.milestoneRewards && typeof raw.milestoneRewards === 'object' ? raw.milestoneRewards : {};
+    const allItems = new Set(PILGRIMAGE_MILESTONE_COUNTS.flatMap(count => PILGRIMAGE_MILESTONES[count].items));
+    const allFilters = new Set(PILGRIMAGE_MILESTONE_COUNTS.flatMap(count => PILGRIMAGE_MILESTONES[count].filters));
+    result.milestoneRewards = {
+        claimed: [...new Set((Array.isArray(rewards.claimed) ? rewards.claimed : [])
+            .filter(count => PILGRIMAGE_MILESTONE_COUNTS.includes(count)))].sort((a, b) => a - b),
+        items: uniqueAllowed(rewards.items, allItems),
+        filters: uniqueAllowed(rewards.filters, allFilters),
+        title: typeof rewards.title === 'string' ? rewards.title.slice(0, 48) : null,
+        titleVi: typeof rewards.titleVi === 'string' ? rewards.titleVi.slice(0, 48) : null,
+        aura: rewards.aura === true
+    };
+    return result;
+}
+
+/** Client-facing view (stamps become an id array for the 0/7 -> 7/7 hanko). */
+function pilgrimageSnapshot(raw) {
+    const state = normalizePilgrimage(raw);
+    const stamps = Object.keys(state.stamps);
+    return {
+        stamps,
+        stampCount: stamps.length,
+        total: PILGRIMAGE_LANDMARKS.length,
+        stampDates: Object.fromEntries(stamps.map(id => [id, state.stamps[id].at])),
+        activities: state.activities,
+        herbalRecipes: state.herbalRecipes,
+        landmarkFish: state.landmarkFish,
+        milestoneRewards: state.milestoneRewards
+    };
 }
 
 class ProfileRepository {
@@ -180,6 +258,7 @@ class ProfileRepository {
                     aiChats: 0,
                     focusMinutes: 0
                 },
+                pilgrimage: createEmptyPilgrimage(),
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString()
             };
@@ -194,6 +273,8 @@ class ProfileRepository {
         if (profile.title === 'Script Novice') {
             profile.title = 'Novice';
         }
+        // Older profiles predate the Goshuincho: default the sub-object safely on load.
+        profile.pilgrimage = normalizePilgrimage(profile.pilgrimage);
         return profile;
     }
 
@@ -236,7 +317,7 @@ class ProfileRepository {
         const transferableFields = [
             'username', 'displayName', 'avatarUrl', 'presetId', 'customColors', 'customModelUrl',
             'level', 'totalXp', 'currentLevelXp', 'title', 'inventory', 'equippedItem',
-            'achievements', 'stats', 'unlockedRewards'
+            'achievements', 'stats', 'unlockedRewards', 'pilgrimage'
         ];
         const claimed = { ...account };
         for (const field of transferableFields) if (legacy[field] !== undefined) claimed[field] = legacy[field];
@@ -265,6 +346,93 @@ class ProfileRepository {
             return { success: false, error: 'profile_store_unavailable' };
         }
         return { success: true, profile: claimed };
+    }
+
+    getPilgrimage(userId) {
+        const profile = this.get(userId);
+        return pilgrimageSnapshot(profile?.pilgrimage);
+    }
+
+    /**
+     * Record a landmark stamp / activity. Idempotent: XP is reported only for NEW progress.
+     * The caller (gateway) validates physical presence and awards `xp` inside the same transaction.
+     */
+    recordPilgrimage(userId, { landmarkId, activityId = 'arrive', recipeId = null } = {}) {
+        const landmark = getPilgrimageLandmark(landmarkId);
+        if (!userId || !landmark || !landmark.activities.includes(activityId)) {
+            return { ok: false, reason: 'invalid_activity' };
+        }
+        if (activityId === 'herbal_brew' && recipeId !== null && !HERBAL_RECIPES.includes(recipeId)) {
+            return { ok: false, reason: 'invalid_recipe' };
+        }
+        return this.transaction(() => {
+            const profile = this.getOrCreate(userId);
+            if (!profile) return { ok: false, reason: 'profile_not_found' };
+            const state = profile.pilgrimage;
+            const result = {
+                ok: true, landmarkId, activityId, newStamp: false, newActivity: false,
+                newRecipe: null, milestonesUnlocked: [], xp: 0
+            };
+            if (!state.stamps[landmark.id]) {
+                state.stamps[landmark.id] = { at: new Date().toISOString() };
+                result.newStamp = true;
+                result.xp += PILGRIMAGE_XP.stamp;
+            }
+            const key = `${landmark.id}:${activityId}`;
+            if (!state.activities.includes(key)) {
+                state.activities.push(key);
+                result.newActivity = true;
+                if (activityId !== 'arrive') result.xp += PILGRIMAGE_XP.activity;
+            }
+            if (activityId === 'herbal_brew' && recipeId && !state.herbalRecipes.includes(recipeId)) {
+                state.herbalRecipes.push(recipeId);
+                result.newRecipe = recipeId;
+            }
+            const count = Object.keys(state.stamps).length;
+            const rewards = state.milestoneRewards;
+            for (const threshold of PILGRIMAGE_MILESTONE_COUNTS) {
+                if (count < threshold || rewards.claimed.includes(threshold)) continue;
+                const milestone = PILGRIMAGE_MILESTONES[threshold];
+                rewards.claimed.push(threshold);
+                for (const item of milestone.items) if (!rewards.items.includes(item)) rewards.items.push(item);
+                for (const filter of milestone.filters) if (!rewards.filters.includes(filter)) rewards.filters.push(filter);
+                if (milestone.items.includes('golden_pilgrim_aura')) rewards.aura = true;
+                if (milestone.title) {
+                    rewards.title = milestone.title;
+                    rewards.titleVi = milestone.titleVi || null;
+                    const questState = profile.questState && typeof profile.questState === 'object'
+                        ? profile.questState
+                        : (profile.questState = { activeQuestId: 'Q101', quests: {} });
+                    if (!Array.isArray(questState.unlockedTitles)) questState.unlockedTitles = [];
+                    if (!questState.unlockedTitles.includes(milestone.title)) questState.unlockedTitles.push(milestone.title);
+                }
+                result.milestonesUnlocked.push(threshold);
+                result.xp += PILGRIMAGE_XP.milestone[threshold] || 0;
+            }
+            rewards.claimed.sort((a, b) => a - b);
+            if (result.newStamp || result.newActivity || result.newRecipe || result.milestonesUnlocked.length) {
+                this.save(profile);
+            }
+            result.pilgrimage = pilgrimageSnapshot(profile.pilgrimage);
+            return result;
+        });
+    }
+
+    /** Persist discovery of one of the 6 landmark-exclusive fish species. */
+    recordLandmarkFish(userId, fishId) {
+        if (!userId || typeof fishId !== 'string' || !Object.hasOwn(LANDMARK_FISH, fishId)) {
+            return { ok: false, reason: 'invalid_fish' };
+        }
+        return this.transaction(() => {
+            const profile = this.getOrCreate(userId);
+            if (!profile) return { ok: false, reason: 'profile_not_found' };
+            const isNew = !profile.pilgrimage.landmarkFish.includes(fishId);
+            if (isNew) {
+                profile.pilgrimage.landmarkFish.push(fishId);
+                this.save(profile);
+            }
+            return { ok: true, fishId, isNew, pilgrimage: pilgrimageSnapshot(profile.pilgrimage) };
+        });
     }
 
     getAllTopPlayers(limit = 10) {

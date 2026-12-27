@@ -1,10 +1,47 @@
 import * as THREE from '/vendor/three/build/three.module.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HUB_DECK, HUB_DESKS, HUB_STOOLS, CHERRY_GROVE_BENCH } from './hub-layout.js';
 import { ALPINE_OVERLOOK, MAPLE_PONDSIDE, TEA_PAVILION, TEA_STEPS, TEA_PAVERS, VILLAGE_BOARD, VILLAGE_COURT, getOverlookFloor } from './landmark-layout.js';
 import { batchFurniture, buildDeveloperHubFurniture, buildParkBench, createFurnitureMaterials } from './hub-furniture.js?v=5';
 import { buildVillage, carpentry } from './village-carpentry.js';
 import { enhanceTeaPavilionWithWisteria } from './wisteria-pavilion.js';
+
+function mergeLandmarkGeometries(geos, preserveUv = true) {
+    if (!geos.length) return null;
+    if (geos.length === 1) return geos[0];
+    const hasMixedIndex = geos.some(g => g.index) && geos.some(g => !g.index);
+    const hasAllUv = preserveUv && geos.every(g => g.attributes.uv);
+    const hasAllColor = geos.every(g => g.attributes.color);
+    const normalized = geos.map(g => {
+        const src = hasMixedIndex && g.index ? g.toNonIndexed() : g.clone();
+        if (!src.attributes.normal) src.computeVertexNormals();
+        for (const attrName of Object.keys(src.attributes)) {
+            if (attrName === 'position' || attrName === 'normal') continue;
+            if (attrName === 'uv' && hasAllUv) continue;
+            if (attrName === 'color' && hasAllColor) continue;
+            src.deleteAttribute(attrName);
+        }
+        return src;
+    });
+    const merged = mergeGeometries(normalized);
+    for (const g of normalized) g.dispose();
+    return merged;
+}
+
+function bakeColorAttribute(geo, color) {
+    const count = geo.attributes.position.count;
+    const arr = new Float32Array(count * 3);
+    const r = color.r, g = color.g, b = color.b;
+    for (let i = 0; i < count; i++) {
+        const o = i * 3;
+        arr[o] = r;
+        arr[o + 1] = g;
+        arr[o + 2] = b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+}
 
 /**
  * LANDMARKS & ENVIRONMENTAL STORYTELLING SYSTEM
@@ -185,6 +222,10 @@ export class LandmarksSystem {
         this.lanternMaterials = [];
         this.wisteriaPavilion = null;
         this._lastUpdateTime = null;
+        this._pendingSignposts = null;
+        this._stoneLanternStoneMat = null;
+        this._stoneLanternGlowMat = null;
+        this._utilityPoleMat = null;
         this.furnitureMaterials = createFurnitureMaterials();
 
         if (typeof window !== 'undefined') {
@@ -194,6 +235,7 @@ export class LandmarksSystem {
 
     build() {
         const startIdx = this.scene ? this.scene.children.length : 0;
+        this._pendingSignposts = [];
 
         // 1. DEVELOPER HUB & CO-WORKING DECK (Main Social & Coding Space)
         this.buildDeveloperHubDeck();
@@ -244,6 +286,10 @@ export class LandmarksSystem {
         // 10. MAPLE STREAM REST STOP (Autumn Maple Valley at Northeast)
         this.buildMapleStreamRestStop(42.0, -32.0);
 
+        // Flush all collected trail signposts into 1 shared atlas + 1 cameraSolid board batch
+        this._flushSignposts();
+
+        // Normalize non-hero landmark shadow casting BEFORE cross-landmark static batching
         for (const landmark of this.scene.children.slice(startIdx)) {
             if (landmark.name === 'DeveloperHub' || landmark.name === 'HillsideCottage') continue;
             landmark.traverse(child => {
@@ -253,6 +299,171 @@ export class LandmarksSystem {
                     if (!majorCaster) child.castShadow = false;
                 }
             });
+        }
+
+        // Batch all static landmark meshes by material / PBR vertex-color bucket
+        this._batchStaticLandmarks(startIdx);
+    }
+
+    _batchLocalGroupByVertexColor(group, namePrefix) {
+        group.updateMatrixWorld(true);
+        const inverse = new THREE.Matrix4().copy(group.matrixWorld).invert();
+        const relMatrix = new THREE.Matrix4();
+        const buckets = new Map();
+        const sources = [];
+
+        group.traverse(obj => {
+            if (!obj.isMesh || obj.isInstancedMesh || obj.isSkinnedMesh || !obj.geometry || !obj.material) return;
+            if (obj.userData?.isDynamic || obj.material.transparent) return;
+            const mat = obj.material;
+            let key;
+            let useVertexColor = false;
+            if (mat.isMeshStandardMaterial && !mat.map && !mat.normalMap && !mat.roughnessMap && !(mat.emissive && mat.emissive.getHex() !== 0)) {
+                const isMetal = (mat.metalness ?? 0) >= 0.35 ? 1 : 0;
+                key = `vc:${isMetal}:${mat.side}:${obj.castShadow ? 1 : 0}`;
+                useVertexColor = true;
+            } else {
+                key = `mat:${mat.id}:${obj.castShadow ? 1 : 0}`;
+            }
+            if (!buckets.has(key)) buckets.set(key, { useVertexColor, meshes: [] });
+            buckets.get(key).meshes.push(obj);
+            sources.push(obj);
+        });
+
+        for (const [key, entry] of buckets.entries()) {
+            const { useVertexColor, meshes } = entry;
+            if (!useVertexColor && meshes.length < 2) continue;
+            const geos = [];
+            let roughSum = 0;
+            let metalSum = 0;
+            for (const mesh of meshes) {
+                relMatrix.multiplyMatrices(inverse, mesh.matrixWorld);
+                const geo = mesh.geometry.clone().applyMatrix4(relMatrix);
+                if (useVertexColor) {
+                    bakeColorAttribute(geo, mesh.material.color);
+                    roughSum += (mesh.material.roughness ?? 0.8);
+                    metalSum += (mesh.material.metalness ?? 0);
+                }
+                geos.push(geo);
+            }
+            const merged = mergeLandmarkGeometries(geos, !useVertexColor);
+            for (const g of geos) g.dispose();
+            if (!merged) continue;
+            merged.computeBoundingSphere();
+
+            const first = meshes[0];
+            const material = useVertexColor
+                ? new THREE.MeshStandardMaterial({
+                    vertexColors: true,
+                    roughness: roughSum / meshes.length,
+                    metalness: metalSum / meshes.length,
+                    side: first.material.side
+                })
+                : first.material;
+
+            const batched = new THREE.Mesh(merged, material);
+            batched.name = `${namePrefix}_${key}`;
+            batched.castShadow = first.castShadow;
+            batched.receiveShadow = true;
+            group.add(batched);
+
+            for (const mesh of meshes) {
+                mesh.removeFromParent();
+                mesh.geometry.dispose();
+            }
+        }
+    }
+
+    _batchStaticLandmarks(startIdx) {
+        if (!this.scene) return;
+        this.scene.updateMatrixWorld(true);
+        const lanternMatSet = new Set(this.lanternMaterials);
+        const buckets = new Map();
+        const skipRoots = new Set([this.parkedBike].filter(Boolean));
+        if (this.wisteriaPavilion?.group) skipRoots.add(this.wisteriaPavilion.group);
+
+        const collect = (obj) => {
+            if (!obj || skipRoots.has(obj) || obj.userData?.isDynamic || obj.userData?.skipBatch) return;
+            if (obj.name === 'DeveloperHub' || obj.name === 'HillsideCottage' || obj.name === 'HanamiLanternWalk' || obj.name === 'WisteriaRainPavilion') return;
+            if (obj.isMesh && !obj.isInstancedMesh && !obj.isSkinnedMesh && !obj.name && obj.geometry && obj.material) {
+                const mat = obj.material;
+                if (!mat.transparent && !(mat.isMeshBasicMaterial && mat.map)) {
+                    const camSolid = obj.userData?.cameraSolid ? 1 : 0;
+                    const cast = obj.castShadow ? 1 : 0;
+                    const isLanternMat = lanternMatSet.has(mat);
+                    const hasEmissive = !!(mat.emissive && mat.emissive.getHex() !== 0);
+                    let key;
+                    let useVertexColor = false;
+
+                    if (isLanternMat || hasEmissive || mat.map || mat.normalMap || mat.roughnessMap || !mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
+                        key = `mat:${mat.id}:${cast}:${mat.side}:${camSolid}`;
+                    } else {
+                        const isMetal = (mat.metalness ?? 0) >= 0.35 ? 1 : 0;
+                        key = `vc:${isMetal}:${cast}:${mat.side}:${camSolid}`;
+                        useVertexColor = true;
+                    }
+                    if (!buckets.has(key)) {
+                        buckets.set(key, { useVertexColor, camSolid: !!camSolid, meshes: [] });
+                    }
+                    buckets.get(key).meshes.push(obj);
+                }
+            }
+            for (const child of obj.children) collect(child);
+        };
+
+        for (const root of this.scene.children.slice(startIdx)) {
+            collect(root);
+        }
+
+        const batchGroup = new THREE.Group();
+        batchGroup.name = 'LandmarksStaticBatches';
+        let batchIndex = 0;
+
+        for (const entry of buckets.values()) {
+            const { useVertexColor, camSolid, meshes } = entry;
+            if (meshes.length < 2) continue;
+            const geos = [];
+            let roughSum = 0;
+            let metalSum = 0;
+            for (const mesh of meshes) {
+                const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+                if (useVertexColor) {
+                    bakeColorAttribute(geo, mesh.material.color);
+                    roughSum += (mesh.material.roughness ?? 0.8);
+                    metalSum += (mesh.material.metalness ?? 0);
+                }
+                geos.push(geo);
+            }
+            const merged = mergeLandmarkGeometries(geos, !useVertexColor);
+            for (const g of geos) g.dispose();
+            if (!merged) continue;
+            merged.computeBoundingSphere();
+
+            const first = meshes[0];
+            const material = useVertexColor
+                ? new THREE.MeshStandardMaterial({
+                    vertexColors: true,
+                    roughness: roughSum / meshes.length,
+                    metalness: metalSum / meshes.length,
+                    side: first.material.side
+                })
+                : first.material;
+
+            const mesh = new THREE.Mesh(merged, material);
+            mesh.name = `LandmarksBatch_${batchIndex++}`;
+            mesh.castShadow = first.castShadow;
+            mesh.receiveShadow = !first.material.isMeshBasicMaterial && !lanternMatSet.has(first.material);
+            if (camSolid) mesh.userData.cameraSolid = true;
+            batchGroup.add(mesh);
+
+            for (const src of meshes) {
+                src.removeFromParent();
+                src.geometry.dispose();
+            }
+        }
+
+        if (batchGroup.children.length > 0) {
+            this.scene.add(batchGroup);
         }
     }
 
@@ -956,7 +1167,14 @@ export class LandmarksSystem {
         // Only the moving rig needs separate spokes, cranks and pedals.
         this.bikeTemplate = bikeBody.clone();
         this.parkedBike = bikeBody;
-        batchFurniture(bikeBody);
+        // Clear stand mesh names on parked copy only so parkedBike batches cleanly down to ~3 draw calls
+        bikeBody.traverse(o => {
+            if (o.isMesh) {
+                o.name = '';
+                o.castShadow = false;
+            }
+        });
+        this._batchLocalGroupByVertexColor(bikeBody, 'ParkedBike');
 
         // RUSTIC TIMBER PARKING RACK STAND (Behind rear wheel)
         const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3f2b, roughness: 0.9 });
@@ -1075,14 +1293,20 @@ export class LandmarksSystem {
         const ty = this.terrainSystem.getTerrainHeight(x, z);
         lantern.position.set(x, ty, z);
 
-        const stoneMat = new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.95 });
-        const lightMat = new THREE.MeshStandardMaterial({
-            color: 0xffedd5,
-            emissive: 0xfbbf24,
-            emissiveIntensity: 0.85,
-            roughness: 0.35
-        });
-        this.lanternMaterials.push(lightMat);
+        if (!this._stoneLanternStoneMat) {
+            this._stoneLanternStoneMat = new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.95 });
+        }
+        if (!this._stoneLanternGlowMat) {
+            this._stoneLanternGlowMat = new THREE.MeshStandardMaterial({
+                color: 0xffedd5,
+                emissive: 0xfbbf24,
+                emissiveIntensity: 0.85,
+                roughness: 0.35
+            });
+            this.lanternMaterials.push(this._stoneLanternGlowMat);
+        }
+        const stoneMat = this._stoneLanternStoneMat;
+        const lightMat = this._stoneLanternGlowMat;
 
         const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.18, 6), stoneMat);
         base.position.y = 0.09;
@@ -1096,11 +1320,11 @@ export class LandmarksSystem {
         chamber.position.y = 0.68;
         lantern.add(chamber);
 
-        const pillars = new THREE.InstancedMesh(new THREE.BoxGeometry(.047, .24, .047), stoneMat, 4);
         for (let i = 0; i < 4; i++) {
-            pillars.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i & 1 ? .14 : -.14, .68, i & 2 ? .14 : -.14));
+            const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.047, 0.24, 0.047), stoneMat);
+            pillar.position.set(i & 1 ? 0.14 : -0.14, 0.68, i & 2 ? 0.14 : -0.14);
+            lantern.add(pillar);
         }
-        lantern.add(pillars);
 
         // Warm glowing point light for dusk/night
         const pointLight = new THREE.PointLight(0xf59e0b, 1.8, 11.0, 1.8);
@@ -1121,9 +1345,17 @@ export class LandmarksSystem {
         const ty = this.terrainSystem.getTerrainHeight(x, z);
         sign.position.set(x, ty, z);
         sign.rotation.y = rotY;
+        sign.name = 'TrailSign';
+        sign.userData.label = text;
+        this.scene.add(sign);
+
+        // During build(), defer mesh creation to _flushSignposts() so all 7 signs share 1 atlas + 1 board batch
+        if (this._pendingSignposts) {
+            this._pendingSignposts.push({ x, y: ty, z, rotY, text, group: sign });
+            return;
+        }
 
         const woodMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.9 });
-
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.03, 6), woodMat);
         post.position.y = 0.515;
         sign.add(post);
@@ -1155,9 +1387,103 @@ export class LandmarksSystem {
             label.rotation.y = side > 0 ? 0 : Math.PI;
             sign.add(label);
         }
-        sign.name = 'TrailSign';
-        sign.userData.label = text;
-        this.scene.add(sign);
+    }
+
+    _flushSignposts() {
+        const list = this._pendingSignposts;
+        this._pendingSignposts = null;
+        if (!list || !list.length) return;
+
+        const tileW = 384;
+        const tileH = 108;
+        const count = list.length;
+        const atlas = document.createElement('canvas');
+        atlas.width = tileW;
+        atlas.height = tileH * count;
+        const paint = atlas.getContext('2d');
+
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.9 });
+        const postGroup = new THREE.Group();
+        const boardGeos = [];
+        const labelGeos = [];
+        const dummy = new THREE.Object3D();
+
+        for (let i = 0; i < count; i++) {
+            const item = list[i];
+            const yOff = i * tileH;
+            paint.fillStyle = '#704521';
+            paint.fillRect(0, yOff, tileW, tileH);
+            paint.strokeStyle = '#c49864';
+            paint.strokeRect(9, yOff + 9, 366, 90);
+            paint.font = 'bold 28px sans-serif';
+            paint.textAlign = 'center';
+            paint.textBaseline = 'middle';
+            paint.fillStyle = '#fff0d1';
+            paint.fillText(item.text, 192, yOff + 55, 342);
+
+            dummy.position.set(item.x, item.y, item.z);
+            dummy.rotation.set(0, item.rotY, 0);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+
+            // Post (merged into global static matte batch)
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.03, 6), woodMat);
+            post.position.set(0, 0.515, 0);
+            post.applyMatrix4(dummy.matrix);
+            post.castShadow = false;
+            post.receiveShadow = true;
+            postGroup.add(post);
+
+            // Board (merged into 1 cameraSolid mesh)
+            const boardGeo = new THREE.BoxGeometry(1.24, 0.35, 0.07);
+            boardGeo.translate(0, 1.2, 0);
+            boardGeo.applyMatrix4(dummy.matrix);
+            boardGeos.push(boardGeo);
+
+            // Front & back label planes mapped to row i in vertical atlas (WebGL flipY = true)
+            const vTop = 1 - (i / count);
+            const vBottom = 1 - ((i + 1) / count);
+            for (const side of [-1, 1]) {
+                const planeGeo = new THREE.PlaneGeometry(1.22, 0.34);
+                const uvAttr = planeGeo.attributes.uv;
+                for (let k = 0; k < uvAttr.count; k++) {
+                    const v = uvAttr.getY(k);
+                    uvAttr.setY(k, v > 0.5 ? vTop : vBottom);
+                }
+                if (side < 0) planeGeo.rotateY(Math.PI);
+                planeGeo.translate(0, 1.2, side * 0.036);
+                planeGeo.applyMatrix4(dummy.matrix);
+                labelGeos.push(planeGeo);
+            }
+        }
+
+        this.scene.add(postGroup);
+
+        const mergedBoards = mergeLandmarkGeometries(boardGeos, false);
+        for (const g of boardGeos) g.dispose();
+        if (mergedBoards) {
+            mergedBoards.computeBoundingSphere();
+            const boardsMesh = new THREE.Mesh(mergedBoards, woodMat);
+            boardsMesh.name = 'TrailSignBoards';
+            boardsMesh.castShadow = false;
+            boardsMesh.receiveShadow = true;
+            boardsMesh.userData.cameraSolid = true;
+            this.scene.add(boardsMesh);
+        }
+
+        const atlasTex = new THREE.CanvasTexture(atlas);
+        atlasTex.colorSpace = THREE.SRGBColorSpace;
+        const signMat = new THREE.MeshStandardMaterial({ map: atlasTex, roughness: 0.88 });
+        const mergedLabels = mergeLandmarkGeometries(labelGeos, true);
+        for (const g of labelGeos) g.dispose();
+        if (mergedLabels) {
+            mergedLabels.computeBoundingSphere();
+            const labelsMesh = new THREE.Mesh(mergedLabels, signMat);
+            labelsMesh.name = 'TrailSignLabels';
+            labelsMesh.castShadow = false;
+            labelsMesh.receiveShadow = true;
+            this.scene.add(labelsMesh);
+        }
     }
 
     /**
@@ -1590,8 +1916,7 @@ export class LandmarksSystem {
         basinWater.position.set(0.42, 0.30, 0);
         fountainGroup.add(basinWater);
 
-        // Keep the rocking bamboo tube independent from the static draw batches.
-        batchFurniture(pavilion);
+        // Add fountainGroup to pavilion; global _batchStaticLandmarks merges static posts/spout/basin while preserving dynamic rockerPipe
         pavilion.add(fountainGroup);
 
         // 7. Stone Lantern framing Entrance Approach (shifted clear of entrance steps)
@@ -1672,7 +1997,7 @@ export class LandmarksSystem {
         return restGroup;
     }
 
-    update(time, timeOfDaySystem = null, viewPos = null) {
+    update(time, timeOfDaySystem = null, viewPos = null, skipWisteria = false) {
         if (!viewPos || Math.hypot(viewPos.x - HUB_DECK.x, viewPos.z - HUB_DECK.z) < 32) {
             this.terminalCanvasStreamer.update(time);
         }
@@ -1699,15 +2024,18 @@ export class LandmarksSystem {
             }
         }
 
-        if (this.wisteriaPavilion) {
-            const dt = this._lastUpdateTime == null ? 0.016 : Math.min(Math.max(time - this._lastUpdateTime, 0), 0.05);
-            const liveRain = typeof window !== 'undefined'
-                ? (window.openWorld3D?.world?.weather?.rainParticles?.material?.opacity
-                    ?? window.weatherSystem?.rainParticles?.material?.opacity
-                    ?? timeOfDaySystem?.clock?.globalAtmosphereUniforms?.uWetnessIntensity?.value
-                    ?? 0)
-                : 0;
-            this.wisteriaPavilion.update(dt, liveRain, time);
+        if (this.wisteriaPavilion && !skipWisteria) {
+            const withinWisteriaRange = !viewPos || ((viewPos.x - TEA_PAVILION.x) ** 2 + (viewPos.z - TEA_PAVILION.z) ** 2 <= 115 * 115);
+            if (withinWisteriaRange) {
+                const dt = this._lastUpdateTime == null ? 0.016 : Math.min(Math.max(time - this._lastUpdateTime, 0), 0.05);
+                const liveRain = typeof window !== 'undefined'
+                    ? (window.openWorld3D?.world?.weather?.rainParticles?.material?.opacity
+                        ?? window.weatherSystem?.rainParticles?.material?.opacity
+                        ?? timeOfDaySystem?.clock?.globalAtmosphereUniforms?.uWetnessIntensity?.value
+                        ?? 0)
+                    : 0;
+                this.wisteriaPavilion.update(dt, liveRain, time);
+            }
         }
         this._lastUpdateTime = time;
 

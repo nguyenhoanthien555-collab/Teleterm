@@ -599,16 +599,78 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
     }
 
     let localTime = 0;
+    let rainOverride = false;
+    let rainBlend = 0;
+    let poemIndex = 0;
+    const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi' ? vi : en);
+    const fallbackPoems = [
+        ['鳴る神の 少し響みて さし曇り 雨も降らぬか 君を留めむ', 'Sấm ngân khẽ, trời phủ mây — phải chi mưa rơi xuống để em giữ anh ở lại.', 'A faint rumble of thunder, the sky clouding — if only rain would fall to keep you here.'],
+        ['鳴る神の 少し響みて 降らずとも 我は留まらむ 妹し留めば', 'Dẫu sấm khẽ vang mà mưa chẳng rơi, anh vẫn ở lại — nếu em giữ anh.', 'Though thunder rumbles faint and no rain falls, I will stay — if you ask me to.']
+    ];
 
-    return {
+    const controller = {
         group: root,
         wisteriaMesh,
         pondMesh,
+        center: { x: cx, y: (groundY ?? 0) + 0.24, z: cz },
+        onActivityComplete: null,
+        get isRaining() {
+            return rainOverride;
+        },
+        /**
+         * Item 40: Toggle gentle Garden of Words drizzle ambience at the Wisteria Pavilion.
+         */
+        togglePavilionRain(force) {
+            rainOverride = typeof force === 'boolean' ? force : !rainOverride;
+            return rainOverride;
+        },
+        sitAtPavilion(game = null) {
+            if (!game?.player) return false;
+            game.teleportPlayer?.(cx, cz - 0.35);
+            game.player.position.y = (groundY ?? 0) + 0.24;
+            game.player.rotation.y = 0;
+            game.playPlayerEmote?.('Coffee');
+            return true;
+        },
+        enjoyTeaAndTanka(game = null) {
+            if (game?.landmarkActivities?.interact) {
+                return game.landmarkActivities.interact('wisteria_tea', game);
+            }
+            this.sitAtPavilion(game);
+            const [jp, vi, en] = fallbackPoems[poemIndex++ % fallbackPoems.length];
+            game?.onToast?.(`🍵 ${jp} — ${lang(vi, en)}`, 'success');
+            if (typeof this.onActivityComplete === 'function') {
+                this.onActivityComplete('wisteria_tea', { stamp: 'wisteria_tea', rain: rainOverride });
+            } else if (typeof window !== 'undefined') {
+                window.multiplayerClient?.recordPilgrimageActivity?.('wisteria', 'wisteria_tea', {});
+                window.goshuinchoModal?.recordActivity?.('wisteria_tea', { landmarkId: 'wisteria', stamp: 'wisteria_tea' });
+            }
+            return true;
+        },
+        getNearbyPrompt(playerPos) {
+            if (!playerPos) return null;
+            const dist = Math.hypot(playerPos.x - cx, playerPos.z - cz);
+            if (dist > 3.2) return null;
+            const label = lang('Thưởng Trà & Đọc Thơ Tanka', 'Sip Tea & Read Tanka');
+            return {
+                id: 'wisteria_tea',
+                key: 'E',
+                label,
+                text: `[E] ${label}`,
+                pos: { x: cx, y: (groundY ?? 0) + 1.4, z: cz },
+                trigger: (game) => this.enjoyTeaAndTanka(game)
+            };
+        },
+        actionAt(playerPos) {
+            return this.getNearbyPrompt(playerPos);
+        },
         update(delta, rainOpacity = 0, time = null) {
             const dt = Math.min(Math.max(delta || 0, 0), 0.05);
             localTime = typeof time === 'number' ? time : (localTime + dt);
 
-            const rain = Math.max(0, Math.min(1, rainOpacity || 0));
+            const targetRain = rainOverride ? 0.78 : 0;
+            rainBlend += (targetRain - rainBlend) * Math.min(1, dt * 2.5);
+            const rain = Math.max(rainBlend, Math.max(0, Math.min(1, rainOpacity || 0)));
             swayUniforms.uTime.value = localTime;
             swayUniforms.uWindStrength.value = 0.85 + rain * 0.65;
 
@@ -616,4 +678,6 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
             pondUniforms.uRainOpacity.value = rain;
         }
     };
+
+    return controller;
 }

@@ -120,14 +120,15 @@ export const GRAPHICS_PRESETS = {
             id: 'realism',
             platform: 'web',
             name: 'Web Realism (Ultra+)',
-            badge: 'Photorealistic AgX HDR, 2048 shadows, Contact AO & horizon reflections',
+            badge: 'Photorealistic AgX HDR, 4x MSAA, Half-Res GTAO, 2048 shadows & 1.5x Smart DRS',
             dpr: 1.5,
             antiAliasing: true,
             shadowQuality: '2048',
             modelSmoothing: 'high',
             shaderMode: 'realism',
             fpsCap: 60,
-            nametags: 'focus'
+            nametags: 'focus',
+            extreme4k: false
         }
     },
 
@@ -189,14 +190,15 @@ export const GRAPHICS_PRESETS = {
             id: 'realism',
             platform: 'pc',
             name: 'PC Realism (Ultra+)',
-            badge: 'Racing-game photorealism: AgX HDR, 4096 shadows, Contact AO, Live Sky PMREM & 2x Native DPR',
-            dpr: 2.0,
+            badge: 'Photorealistic AgX HDR, 4x MSAA, Half-Res GTAO, 2048 shadows & 1.5x Smart DRS (opt-in 4K Native 2.0x)',
+            dpr: 1.5,
             antiAliasing: true,
-            shadowQuality: '4096',
+            shadowQuality: '2048',
             modelSmoothing: 'high',
             shaderMode: 'realism',
             fpsCap: 0,
-            nametags: 'focus'
+            nametags: 'focus',
+            extreme4k: false
         }
     }
 };
@@ -368,6 +370,11 @@ export class GraphicsSettingsManager {
             fpsCap: pDef.fpsCap,
             nametags: pDef.nametags
         };
+        if ('extreme4k' in pDef) {
+            this.settings.extreme4k = Boolean(pDef.extreme4k);
+        } else {
+            delete this.settings.extreme4k;
+        }
 
         this.saveSettings();
         this.dispatchSettingsChange();
@@ -393,10 +400,29 @@ export class GraphicsSettingsManager {
 
     setCustomSetting(key, value) {
         this.settings[key] = value;
+        if (key === 'dpr') {
+            this.settings.extreme4k = Number(value) >= 2.0;
+        }
         this.settings.preset = 'custom';
         this.saveSettings();
         this.dispatchSettingsChange();
         this.renderUIState();
+    }
+
+    setExtreme4k(enabled) {
+        const flag = Boolean(enabled);
+        const platform = this.settings.platform || (this.isMobileDevice ? 'mobile' : 'pc');
+        const baseDpr = GRAPHICS_PRESETS[platform]?.[this.settings.preset]?.dpr || 1.5;
+        this.settings.extreme4k = flag;
+        this.settings.dpr = flag ? 2.0 : Math.min(baseDpr, 1.5);
+        this.saveSettings();
+        this.dispatchSettingsChange();
+        this.renderUIState();
+        const i18n = typeof window !== 'undefined' ? window.TeleTermI18n : null;
+        const msg = i18n
+            ? i18n.t(flag ? 'toast_extreme4k_enabled' : 'toast_extreme4k_disabled')
+            : (flag ? '4K Native (2.0x DPR) enabled' : '4K Native (2.0x DPR) disabled — restored Smart DRS (1.5x)');
+        this.onToast(msg, 'info');
     }
 
     setTimeOfDayMode(mode) {
@@ -527,6 +553,13 @@ export class GraphicsSettingsManager {
         if (selDpr) {
             selDpr.addEventListener('change', (e) => {
                 this.setCustomSetting('dpr', parseFloat(e.target.value));
+            });
+        }
+
+        const chkExtreme4k = document.getElementById('gfx-realism-extreme-4k');
+        if (chkExtreme4k) {
+            chkExtreme4k.addEventListener('change', (e) => {
+                this.setExtreme4k(!!e.target.checked);
             });
         }
 
@@ -746,6 +779,9 @@ export class GraphicsSettingsManager {
         // Form controls
         const selDpr = document.getElementById('gfx-select-dpr');
         if (selDpr) selDpr.value = String(s.dpr);
+
+        const chkExtreme4k = document.getElementById('gfx-realism-extreme-4k');
+        if (chkExtreme4k) chkExtreme4k.checked = Boolean(s.extreme4k || Number(s.dpr) >= 2.0);
 
         const chkAa = document.getElementById('gfx-chk-aa');
         if (chkAa) chkAa.checked = !!s.antiAliasing;

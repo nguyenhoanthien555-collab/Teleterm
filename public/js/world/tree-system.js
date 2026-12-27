@@ -119,21 +119,96 @@ export class TreeSystem {
         this.scene = scene;
         this.terrainSystem = terrainSystem;
         this.trees = [];
+        this._sunDirUniform = { value: new THREE.Vector3(0.35, 0.78, 0.52).normalize() };
+        this._sunColorUniform = { value: new THREE.Color(0xfff0d4) };
+        this._explicitSunSynced = false;
+    }
+
+    /**
+     * Update sun direction (and optional warm sunlight color) for backlit foliage SSS.
+     * @param {THREE.Vector3} dir
+     * @param {THREE.Color} [sunColor]
+     */
+    setSunDirection(dir, sunColor = null) {
+        if (dir && typeof dir.x === 'number') {
+            this._sunDirUniform.value.copy(dir).normalize();
+            this._explicitSunSynced = true;
+        }
+        if (sunColor && typeof sunColor.r === 'number') {
+            this._sunColorUniform.value.copy(sunColor);
+        }
+    }
+
+    _syncGlobalSun() {
+        if (this._explicitSunSynced || typeof window === 'undefined') return;
+        const globalDir = window.openWorld3D?.dayNightCycle?.sunDirection
+            || window.ghibliSkyDome?.skyMaterial?.uniforms?.uSunPosition?.value;
+        if (globalDir && (globalDir.x || globalDir.y || globalDir.z)) {
+            this._sunDirUniform.value.copy(globalDir).normalize();
+        }
+        const globalColor = window.ghibliSkyDome?.skyMaterial?.uniforms?.uSunGlowColor?.value;
+        if (globalColor) {
+            this._sunColorUniform.value.copy(globalColor);
+        }
     }
 
     build(path) {
         const windUniform = { value: 0 };
-        const attachTreeWind = (mat, amp) => {
+        const sunDirUniform = this._sunDirUniform;
+        const sunColorUniform = this._sunColorUniform;
+        const attachFoliageShaders = (mat, { amp, canopyCenter, normalBlend, sssTint, sssStrength, cacheKey }) => {
+            mat.customProgramCacheKey = () => cacheKey;
             mat.onBeforeCompile = (shader) => {
                 shader.uniforms.uTreeWind = windUniform;
-                shader.vertexShader = 'uniform float uTreeWind;\n' + shader.vertexShader.replace(
-                    '#include <begin_vertex>',
-                    `#include <begin_vertex>
-                    float tPhase = dot(instanceMatrix[3].xz, vec2(0.14, 0.21)) + position.y * 0.22;
-                    float tSway = sin(tPhase + uTreeWind * 1.12) + 0.38 * sin(tPhase * 1.3 - uTreeWind * 2.18);
-                    transformed.x += uv.y * tSway * ${amp.toFixed(3)};
-                    transformed.z += uv.y * cos(tPhase * 0.8 + uTreeWind * 0.96) * ${(amp * 0.72).toFixed(3)};`
-                );
+                shader.uniforms.uSunDir = sunDirUniform;
+                shader.uniforms.uSunColor = sunColorUniform;
+                shader.uniforms.uSssTint = { value: new THREE.Color(sssTint) };
+                shader.uniforms.uSssStrength = { value: sssStrength };
+
+                // 1. Spherical Canopy Normal Bending + Wind Sway + World Position Varying
+                shader.vertexShader = 'uniform float uTreeWind;\nvarying vec3 vFoliageWorldPos;\nvarying float vFoliageTip;\n'
+                    + shader.vertexShader
+                        .replace(
+                            '#include <beginnormal_vertex>',
+                            `#include <beginnormal_vertex>
+                            vec3 fRadial = position - vec3(${canopyCenter[0].toFixed(2)}, ${canopyCenter[1].toFixed(2)}, ${canopyCenter[2].toFixed(2)}) + vec3(0.0, 0.35, 0.0);
+                            vec3 fSphereNorm = fRadial / max(length(fRadial), 1e-4);
+                            objectNormal = normalize(mix(objectNormal, fSphereNorm, ${normalBlend.toFixed(2)}));`
+                        )
+                        .replace(
+                            '#include <begin_vertex>',
+                            `#include <begin_vertex>
+                            float tPhase = dot(instanceMatrix[3].xz, vec2(0.14, 0.21)) + position.y * 0.22;
+                            float tSway = sin(tPhase + uTreeWind * 1.12) + 0.38 * sin(tPhase * 1.3 - uTreeWind * 2.18);
+                            transformed.x += uv.y * tSway * ${amp.toFixed(3)};
+                            transformed.z += uv.y * cos(tPhase * 0.8 + uTreeWind * 0.96) * ${(amp * 0.72).toFixed(3)};
+                            #ifdef USE_INSTANCING
+                                vec4 fWorld = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+                            #else
+                                vec4 fWorld = modelMatrix * vec4(transformed, 1.0);
+                            #endif
+                            vFoliageWorldPos = fWorld.xyz;
+                            vFoliageTip = uv.y;`
+                        );
+
+                // 2. Backlit Foliage Subsurface Scattering (SSS) + Animated Dappled Sun Shimmer
+                shader.fragmentShader = 'uniform float uTreeWind;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nuniform vec3 uSssTint;\nuniform float uSssStrength;\nvarying vec3 vFoliageWorldPos;\nvarying float vFoliageTip;\n'
+                    + shader.fragmentShader.replace(
+                        '#include <opaque_fragment>',
+                        `vec3 fSunDir = normalize(uSunDir);
+                        float fSunElev = smoothstep(-0.05, 0.24, fSunDir.y);
+                        vec3 fViewDir = normalize(cameraPosition - vFoliageWorldPos);
+                        float fBackWrap = pow(clamp(dot(fViewDir, -fSunDir) * 0.55 + 0.45, 0.0, 1.0), 2.8);
+                        float fDirectBack = pow(clamp(dot(fViewDir, -fSunDir), 0.0, 1.0), 5.0);
+                        float fTipMask = mix(0.45, 1.0, clamp(vFoliageTip, 0.0, 1.0));
+                        float fDappleWave = sin(vFoliageWorldPos.x * 1.38 + vFoliageWorldPos.z * 1.12 + uTreeWind * 1.25)
+                            * cos(vFoliageWorldPos.y * 1.62 - vFoliageWorldPos.x * 0.85 + uTreeWind * 0.88);
+                        float fDapple = 0.88 + 0.12 * fDappleWave;
+                        vec3 fSssGlow = diffuseColor.rgb * uSssTint * uSunColor
+                            * (fBackWrap * 0.36 + fDirectBack * 0.64) * fTipMask * (uSssStrength * 0.34) * fSunElev * fDapple;
+                        outgoingLight = outgoingLight * mix(1.0, fDapple, 0.18 * fSunElev) + fSssGlow;
+                        #include <opaque_fragment>`
+                    );
             };
         };
 
@@ -143,13 +218,20 @@ export class TreeSystem {
             map: blossomTex,
             alphaTest: 0.30,
             side: THREE.DoubleSide,
-            emissive: 0xfbcfe8,
-            emissiveIntensity: 0.045,
+            emissive: 0x000000,
+            emissiveIntensity: 0.0,
             vertexColors: true,
-            roughness: 0.80,
-            metalness: 0.01
+            roughness: 0.86,
+            metalness: 0.0
         });
-        attachTreeWind(blossomMat, 0.095);
+        attachFoliageShaders(blossomMat, {
+            amp: 0.095,
+            canopyCenter: [0.22, 5.45, 0.0],
+            normalBlend: 0.78,
+            sssTint: 0xffd2e2,
+            sssStrength: 0.92,
+            cacheKey: 'tree-sakura-sss-v1'
+        });
 
         // 2. PBR Aged Cedar / Cherry Bark Material (with auto-bound normalMap + roughnessMap)
         const barkTex = agedCedar();
@@ -175,7 +257,14 @@ export class TreeSystem {
             metalness: 0.01,
             vertexColors: true
         });
-        attachTreeWind(cedarMat, 0.085);
+        attachFoliageShaders(cedarMat, {
+            amp: 0.085,
+            canopyCenter: [0.18, 4.95, 0.0],
+            normalBlend: 0.72,
+            sssTint: 0xb6e878,
+            sssStrength: 0.74,
+            cacheKey: 'tree-cedar-sss-v1'
+        });
 
         // 2. Comprehensive Multi-Biome Tree Population (50+ Trees)
         // Layered across Eastern Hillside Grove, Alpine Foothills, River Valley, and Village Outskirts
@@ -296,6 +385,7 @@ export class TreeSystem {
             if (material === blossomMat || material === cedarMat) {
                 mesh.onBeforeRender = () => {
                     windUniform.value = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+                    this._syncGlobalSun();
                 };
             }
             mesh.instanceMatrix.needsUpdate = true;

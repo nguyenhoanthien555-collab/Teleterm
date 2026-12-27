@@ -796,6 +796,24 @@ export class WeatheringRealm {
         this.sunshineLevel = 0;
         this.sunshineEndsAt = 0;
         this._appliedEnvMood = null;
+        this.onActivityComplete = null;
+
+        // Item 35: Gentle Sunshine Maiden levitation arc state
+        this._levitationElapsed = 99;
+        this._levitationDuration = 4.2;
+        this._levitationGame = null;
+        this._levitationBaseY = 0;
+
+        // Item 36: Ema Wishing Plaque Rack state
+        this.emaWishes = [];
+        this._onEmaWish = null;
+        this.emaPlaqueMesh = null;
+        this._emaDummy = new THREE.Object3D();
+
+        // Item 37: Hanging Teru-Teru Bozu charms
+        this.teruBozuHung = false;
+        this.teruBozuGroup = null;
+        this._teruBozuCharms = [];
 
         this._stormSkyCol = new THREE.Color(0x3a4d64);
         this._sunnySkyCol = new THREE.Color(0x6eb3ec);
@@ -834,12 +852,94 @@ export class WeatheringRealm {
         return Math.max(0, Math.ceil((this.sunshineEndsAt - Date.now()) / 1000));
     }
 
-    triggerSunshine(durationMs = SUNSHINE_DURATION_MS, startedAt = Date.now()) {
+    triggerSunshine(durationMs = SUNSHINE_DURATION_MS, startedAt = Date.now(), game = null, opts = {}) {
         const end = (Number.isFinite(startedAt) ? startedAt : Date.now()) +
             (Number.isFinite(durationMs) && durationMs > 0 ? durationMs : SUNSHINE_DURATION_MS);
         this.sunshineEndsAt = Math.max(this.sunshineEndsAt, end);
         safeSetEnvMood(this.scene, 'sky_shrine_sun');
         this._appliedEnvMood = 'sky_shrine_sun';
+
+        // Item 35: Gentle Sunshine Maiden levitation arc (4.2s smooth sine rise & landing)
+        if (game?.player && !opts.remote) {
+            this._levitationElapsed = 0;
+            this._levitationGame = game;
+            this._levitationBaseY = this.getWalkableHeight(game.player.position.x, game.player.position.z);
+        }
+        if (!opts.remote && typeof this.onActivityComplete === 'function') {
+            this.onActivityComplete('sky_sunshine', { stamp: 'sky_shrine_sunshine', durationMs });
+        }
+    }
+
+    // Item 36: Ema Wishing Plaque Rack API
+    setOnEmaWish(cb) {
+        this._onEmaWish = typeof cb === 'function' ? cb : null;
+    }
+
+    getEmaWishes() {
+        return this.emaWishes.slice();
+    }
+
+    setEmaWishes(list) {
+        if (!Array.isArray(list)) return;
+        this.emaWishes = list
+            .filter(w => w && typeof w.text === 'string' && w.text.trim())
+            .slice(-30)
+            .map(w => ({
+                text: String(w.text).replace(/[<>`]/g, '').trim().slice(0, 120),
+                author: String(w.author || 'Traveler').replace(/[<>`]/g, '').trim().slice(0, 24) || 'Traveler',
+                at: Number(w.at) || Date.now()
+            }));
+        this._syncEmaPlaques();
+    }
+
+    addEmaWish(text, author = 'Traveler') {
+        const cleanText = String(text ?? '').replace(/[\u0000-\u001f\u007f<>`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!cleanText) return null;
+        const cleanAuthor = String(author || 'Traveler').replace(/[\u0000-\u001f\u007f<>`]/g, '').trim().slice(0, 24) || 'Traveler';
+        const wish = { text: cleanText, author: cleanAuthor, at: Date.now() };
+        this.emaWishes.push(wish);
+        if (this.emaWishes.length > 30) this.emaWishes.splice(0, this.emaWishes.length - 30);
+        this._syncEmaPlaques();
+        if (typeof this._onEmaWish === 'function') {
+            try { this._onEmaWish(wish); } catch { /* ignore */ }
+        }
+        return wish;
+    }
+
+    _syncEmaPlaques() {
+        if (!this.emaPlaqueMesh) return;
+        const baseCount = 6;
+        const total = Math.min(24, baseCount + this.emaWishes.length);
+        const rx = -4.9, ry = rooftopHeight(-4.9, -7.4), rz = -7.4;
+        const d = this._emaDummy;
+        for (let i = 0; i < 24; i++) {
+            if (i < total) {
+                const col = i % 8;
+                const row = Math.floor(i / 8);
+                d.position.set(rx - 0.88 + col * 0.25, ry + 1.56 - row * 0.34, rz + 0.06);
+                d.rotation.set(0.05, 0, Math.sin(i * 1.9) * 0.08);
+                d.scale.set(1, 1, 1);
+            } else {
+                d.position.set(0, -999, 0);
+                d.scale.set(0.001, 0.001, 0.001);
+            }
+            d.updateMatrix();
+            this.emaPlaqueMesh.setMatrixAt(i, d.matrix);
+        }
+        this.emaPlaqueMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Item 37: Hanging Teru-Teru Bozu Charm Toggle
+    setTeruBozu(hung) {
+        this.teruBozuHung = !!hung;
+        if (this.teruBozuGroup) {
+            this.teruBozuGroup.visible = this.teruBozuHung;
+        }
+        return this.teruBozuHung;
+    }
+
+    toggleTeruBozu() {
+        return this.setTeruBozu(!this.teruBozuHung);
     }
 
     _buildAtmosphere() {
@@ -1769,7 +1869,72 @@ export class WeatheringRealm {
         builder.lantern(2.75, rooftopHeight(2.75, -7.85), -7.85, { style: 'stone', scale: 0.72, glowColor: 0xffd07a, addHalo: true });
         this.solids.push({ x: 2.75, z: -7.85, halfX: 0.38, halfZ: 0.38 });
 
+        // 6. Item 36: Wooden Ema Wishing Plaque Rack at (-4.9, 0, -7.4) (0 extra draw calls!)
+        const ex = -4.9, ey = rooftopHeight(-4.9, -7.4), ez = -7.4;
+        for (const sx of [-1.05, 1.05]) {
+            builder.box(0x5b3f2b, 0.11, 2.05, 0.11, ex + sx, ey + 1.02, ez);
+        }
+        for (const barY of [0.92, 1.28, 1.64]) {
+            builder.box(0x7c583c, 2.15, 0.045, 0.05, ex, ey + barY, ez);
+        }
+        builder.curvedRoof(0x3a4d46, 2.55, 0.36, 0.72, ex, ey + 2.08, ez, { flare: 0.18, ridgeColor: 0x26342f, trimColor: 0xb98d42 });
+        this.solids.push({ x: ex, z: ez, halfX: 1.15, halfZ: 0.32 });
+
+        // 7. Item 37: Rooftop Coin Binoculars Pedestal at (6.0, 0, -14.5) aimed at NTT Docomo Clock Tower!
+        const bx = 6.0, by = rooftopHeight(6.0, -14.5), bz = -14.5;
+        const bYaw = Math.atan2(-36 - bx, -(-126 - bz));
+        builder.column(0x3a434a, 0.24, 0.30, 0.16, bx, by + 0.08, bz, 10);
+        builder.column(0x5a656d, 0.075, 0.09, 1.26, bx, by + 0.74, bz, 10);
+        builder.box(0x2d353b, 0.22, 0.24, 0.20, bx, by + 1.06, bz, 0, bYaw, 0); // coin box
+        builder.box(0x8c979e, 0.28, 0.14, 0.44, bx, by + 1.44, bz, 0.16, bYaw, 0); // twin optics housing
+        builder.column(0x1f252a, 0.06, 0.06, 0.12, bx - 0.07, by + 1.46, bz - 0.18, 8, Math.PI * 0.5, 0, 0);
+        builder.column(0x1f252a, 0.06, 0.06, 0.12, bx + 0.07, by + 1.46, bz - 0.18, 8, Math.PI * 0.5, 0, 0);
+        this.solids.push({ x: bx, z: bz, halfX: 0.34, halfZ: 0.34 });
+
+        // 8. Item 37: Wooden Teru-Teru Bozu Charm Post at (4.9, 0, -7.4)
+        const tx = 4.9, ty = rooftopHeight(4.9, -7.4), tz = -7.4;
+        builder.column(0x5b3f2b, 0.055, 0.068, 2.35, tx - 0.65, ty + 1.18, tz, 8);
+        builder.column(0x5b3f2b, 0.055, 0.068, 2.35, tx + 0.65, ty + 1.18, tz, 8);
+        builder.box(0x7c583c, 1.55, 0.06, 0.06, tx, ty + 2.28, tz);
+        this.solids.push({ x: tx, z: tz, halfX: 0.75, halfZ: 0.24 });
+
         builder.finish();
+
+        // Instanced hanging wooden Ema plaques on the rack (grows as players submit wishes!)
+        const plaqueGeo = new THREE.BoxGeometry(0.18, 0.14, 0.018);
+        const plaqueMat = new THREE.MeshStandardMaterial({ color: 0xe8cc94, roughness: 0.78, metalness: 0.02 });
+        this.emaPlaqueMesh = new THREE.InstancedMesh(plaqueGeo, plaqueMat, 24);
+        this.emaPlaqueMesh.name = 'SkyShrineEmaPlaques';
+        this.emaPlaqueMesh.castShadow = false;
+        this.emaPlaqueMesh.receiveShadow = true;
+        this.emaPlaqueMesh.frustumCulled = false;
+        this._syncEmaPlaques();
+        this.scene.add(this.emaPlaqueMesh);
+
+        // 3 Hanging Teru-Teru Bozu white cloth charms swaying gently in rooftop wind
+        this.teruBozuGroup = new THREE.Group();
+        this.teruBozuGroup.name = 'SkyShrineTeruBozu';
+        this.teruBozuGroup.visible = this.teruBozuHung;
+        const clothMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ec, roughness: 0.85, metalness: 0.0 });
+        const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xd9483b, roughness: 0.65 });
+        const headGeo = new THREE.SphereGeometry(0.085, 10, 8);
+        const skirtGeo = new THREE.ConeGeometry(0.11, 0.26, 10);
+        const tieGeo = new THREE.TorusGeometry(0.055, 0.014, 6, 12);
+        tieGeo.rotateX(Math.PI * 0.5);
+        for (let i = 0; i < 3; i++) {
+            const charm = new THREE.Group();
+            charm.position.set(tx - 0.38 + i * 0.38, ty + 2.24, tz);
+            const head = new THREE.Mesh(headGeo, clothMat);
+            head.position.y = -0.22;
+            const skirt = new THREE.Mesh(skirtGeo, clothMat);
+            skirt.position.y = -0.40;
+            const tie = new THREE.Mesh(tieGeo, ribbonMat);
+            tie.position.y = -0.29;
+            charm.add(head, skirt, tie);
+            this.teruBozuGroup.add(charm);
+            this._teruBozuCharms.push({ group: charm, phase: i * 1.4 });
+        }
+        this.scene.add(this.teruBozuGroup);
     }
 
     /**
@@ -2432,6 +2597,27 @@ export class WeatheringRealm {
 
         if (game?.camera) {
             this.skyDome.position.copy(game.camera.position);
+        }
+
+        // Item 35: Gentle Sunshine Maiden levitation arc while praying
+        if (this._levitationElapsed < this._levitationDuration) {
+            this._levitationElapsed += dt;
+            const u = Math.min(1, this._levitationElapsed / this._levitationDuration);
+            const lift = Math.sin(u * Math.PI) * 1.15;
+            const g = game || this._levitationGame;
+            if (g?.player) {
+                const base = this.getWalkableHeight(g.player.position.x, g.player.position.z);
+                g.player.position.y = base + lift;
+            }
+            if (u >= 1) this._levitationGame = null;
+        }
+
+        // Item 37: Gentle rooftop wind sway on hung Teru-Teru Bozu charms
+        if (this.teruBozuGroup?.visible) {
+            for (const c of this._teruBozuCharms) {
+                c.group.rotation.z = Math.sin(t * 2.4 + c.phase) * 0.14;
+                c.group.rotation.x = Math.cos(t * 1.9 + c.phase) * 0.08;
+            }
         }
 
         // Update 210 crystalline raindrops: fall swiftly in storm -> reverse & levitate upward in golden light!

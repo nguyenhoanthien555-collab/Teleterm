@@ -127,6 +127,14 @@ export const NPC_SCHEDULES = {
                 anchorId: 'bamboo_tea_mat_1',
                 targetPos: { x: -22.85, z: -25.0 },
                 duration: 28.0
+            },
+            {
+                activity: 'scenic_visit',
+                anim: 'Thinking',
+                transitText: '*strolling beside wisteria rain pavilion*',
+                statusText: '*studying wisteria pavilion acoustics & lantern mist*',
+                targetPos: { x: -21.2, z: -21.8 },
+                duration: 18.0
             }
         ]
     },
@@ -199,6 +207,14 @@ export const NPC_SCHEDULES = {
                 statusText: '*returning to roadside bench*',
                 targetPos: { x: 5.5, z: -6.0 },
                 duration: 26.0
+            },
+            {
+                activity: 'scenic_visit',
+                anim: 'Reading',
+                transitText: '*visiting wisteria rain pavilion*',
+                statusText: '*composing tanka beneath wisteria blossoms*',
+                targetPos: { x: -19.8, z: -22.2 },
+                duration: 20.0
             }
         ]
     },
@@ -257,6 +273,14 @@ export const NPC_SCHEDULES = {
                 anchorId: 'beach_pier_bench',
                 targetPos: { x: 10.5, z: 98.0 },
                 duration: 28.0
+            },
+            {
+                activity: 'scenic_visit',
+                anim: 'Thinking',
+                transitText: '*walking toward coastal Enoden crossing*',
+                statusText: '*timing Enoden 305 seaside crossing signals*',
+                targetPos: { x: 18.5, z: 68.5 },
+                duration: 18.0
             },
             {
                 activity: 'walking',
@@ -382,10 +406,477 @@ export const NPC_SCHEDULES = {
                 anchorId: 'hub_barista_spot',
                 targetPos: { x: 26.6, z: -9.6 },
                 duration: 22.0
+            },
+            {
+                activity: 'scenic_visit',
+                anim: 'Coffee',
+                statusText: '*crafting yuzu-hinoki roast inspired by Aburaya*',
+                anchorId: 'hub_barista_spot',
+                targetPos: { x: 26.6, z: -9.6 },
+                duration: 18.0
             }
         ]
     }
 };
+
+/**
+ * LANDMARK-AWARE NPC DIALOGUE TOPICS (Item 51)
+ * Context-aware topics referencing Enoden 305, Aburaya Bathhouse herbal baths,
+ * Itomori Kataware-doki comet, Sky Shrine Ema wishes, Suzume Ever-After door,
+ * and Wisteria Rain Pavilion.
+ */
+const LANDMARK_REGION_ALIASES = Object.freeze({
+    enoden: 'enoden',
+    umihara: 'enoden',
+    sixth_station: 'enoden',
+    coastal_beach: 'enoden',
+    kamakura: 'enoden',
+    aburaya: 'aburaya',
+    aburaya_bath: 'aburaya',
+    onsen: 'aburaya',
+    bathhouse: 'aburaya',
+    itomori: 'itomori',
+    hill_overlook: 'itomori',
+    alpine_pines: 'itomori',
+    caldera: 'itomori',
+    sky_shrine: 'sky_shrine',
+    weathering: 'sky_shrine',
+    rooftop_shrine: 'sky_shrine',
+    ever_after: 'ever_after',
+    suzume: 'ever_after',
+    tokoyo: 'ever_after',
+    wisteria: 'wisteria',
+    bamboo_forest: 'wisteria',
+    cherry_grove: 'wisteria',
+    tea_pavilion: 'wisteria',
+    river_valley: 'wisteria',
+    kumorin: 'sky_shrine'
+});
+
+export const NPC_LANDMARK_TOPICS = Object.freeze({
+    sakura: {
+        enoden: {
+            title: 'Enoden 305 & Coastal Color Palette',
+            titleVi: 'Tàu Enoden 305 & Sắc Màu Biển Kamakura',
+            statusBadge: '*sketching Enoden 305 crossing reflections*',
+            statusBadgeVi: '*ký họa ánh nắng tại đường tàu Enoden 305*',
+            emote: 'PhotoPose',
+            lines: [
+                'Have you caught the green-and-cream Enoden 305 gliding past the coastal crossing yet? The way sea spray catches the late-afternoon light feels straight out of a summer film.',
+                'If you linger near the 6th Station platform at dusk, ring the bell and watch the rails shimmer across the tide.'
+            ],
+            linesVi: [
+                'Bạn đã thấy đoàn tàu xanh-kem Enoden 305 lướt qua đường ngang ven biển chưa? Hơi nước biển hòa cùng nắng chiều đẹp như khung hình phim mùa hè vậy.',
+                'Nếu ghé Ga số 6 lúc hoàng hôn, hãy thử rung chuông sân ga và ngắm đường ray phản chiếu trên mặt nước nhé.'
+            ]
+        },
+        aburaya: {
+            title: 'Aburaya Herbal Bath Palettes',
+            titleVi: 'Hương Thảo Mộc Nhà Tắm Aburaya',
+            statusBadge: '*admiring Aburaya sakura & yuzu bath steam*',
+            statusBadgeVi: '*say mê hương tắm hoa anh đào & yuzu ở Aburaya*',
+            emote: 'Wave',
+            lines: [
+                'I tried brewing the Sakura Petal and Yuzu baths inside Aburaya Bathhouse — the blush steam against vermilion cedar pillars is pure visual poetry!',
+                'Don\u2019t forget to collect a wooden Fuda bath token and sip a cold bottle of milk after soaking.'
+            ],
+            linesVi: [
+                'Mình vừa pha thử bồn tắm cánh Hoa Anh Đào và Yuzu trong Nhà Tắm Aburaya — làn hơi hồng phấn bên cột gỗ son đẹp như tranh!',
+                'Nhớ nhận thẻ tắm Fuda bằng gỗ và thưởng thức chai sữa lạnh sau khi ngâm mình nhé.'
+            ]
+        },
+        itomori: {
+            title: 'Itomori Kataware-doki Comet',
+            titleVi: 'Sao Chổi Kataware-doki Ở Itomori',
+            statusBadge: '*braiding crimson kumihimo for twilight*',
+            statusBadgeVi: '*bện dây đỏ kumihimo đón giờ chạng vạng*',
+            emote: 'Pray',
+            lines: [
+                'Up by Itomori\u2019s crater lake, twilight feels suspended in time. When Kataware-doki arrives and the comet splits the sky, every color shifts from amber to violet.',
+                'Tying a crimson kumihimo cord beside the sacred Goshinboku tree always gives me goosebumps.'
+            ],
+            linesVi: [
+                'Bên hồ miệng núi lửa Itomori, khoảnh khắc Kataware-doki như ngừng đọng thời gian khi sao chổi rẽ ngang bầu trời chạng vạng.',
+                'Buộc sợi dây đỏ kumihimo dưới gốc cây thiêng Goshinboku luôn mang lại cảm giác thật kỳ diệu.'
+            ]
+        },
+        sky_shrine: {
+            title: 'Sky Shrine Ema Wishes',
+            titleVi: 'Bảng Ema Ước Nguyện Trên Đền Thiên Không',
+            statusBadge: '*hanging a sunlit ema wish plaque*',
+            statusBadgeVi: '*treo bảng gỗ ema cầu nắng ấm*',
+            emote: 'Pray',
+            lines: [
+                'Above the clouds at the Weathering Sky Shrine, you can read Ema wishes left by travelers from every realm and hang one of your own.',
+                'When rain lingers too long, praying beneath the rooftop torii parts the clouds into brilliant sunlit gold.'
+            ],
+            linesVi: [
+                'Trên tầng mây ở Đền Thiên Không, bạn có thể đọc những lời ước Ema của lữ khách khắp nơi và treo lời nguyện của riêng mình.',
+                'Khi trời đổ mưa mãi không dứt, chỉ cần cầu nguyện dưới cổng torii là nắng vàng sẽ bừng sáng.'
+            ]
+        },
+        ever_after: {
+            title: 'Suzume\u2019s Ever-After Door',
+            titleVi: 'Cánh Cửa Tokoyo Của Suzume',
+            statusBadge: '*gazing toward the starlit Ever-After gate*',
+            statusBadgeVi: '*ngắm cánh cửa trắng dẫn tới cõi Tokoyo đầy sao*',
+            emote: 'Thinking',
+            lines: [
+                'Beyond that lone white door lies the Ever-After — a crimson-violet horizon where all times converge at once.',
+                'If you step through, seal the Keystone gently and pause by the starry hill to listen to the afterglow.'
+            ],
+            linesVi: [
+                'Đằng sau cánh cửa trắng đơn độc kia là Tokoyo — chân trời tím đỏ nơi mọi dòng thời gian giao thoa.',
+                'Nếu bước qua đó, hãy nhẹ nhàng phong ấn Đá Then Cửa và ghé đồi sao lắng nghe hơi thở bầu trời nhé.'
+            ]
+        },
+        wisteria: {
+            title: 'Wisteria Rain Pavilion & Tanka',
+            titleVi: 'Đình Mưa Hoa Tử Đằng & Thơ Tanka',
+            statusBadge: '*composing tanka under wisteria rain*',
+            statusBadgeVi: '*ngâm thơ tanka dưới màn mưa hoa tử đằng*',
+            emote: 'Meditate',
+            lines: [
+                'The Wisteria Rain Pavilion is my favorite retreat in the valley. Violet blossoms sway over timber eaves while soft rain patters along the pond.',
+                'Sit for a cup of tea and read a classical Tanka poem — it slows the whole world down.'
+            ],
+            linesVi: [
+                'Đình Mưa Hoa Tử Đằng là góc trú ẩn yêu thích nhất của mình trong thung lũng. Hoa tím rủ bên mái gỗ hòa cùng tiếng mưa rơi nhẹ.',
+                'Hãy ngồi thưởng một chén trà và đọc vần thơ Tanka cổ — cả thế giới như dịu lại.'
+            ]
+        }
+    },
+    lumina: {
+        enoden: {
+            title: 'Enoden 305 Coastal Telemetry',
+            titleVi: 'Nhịp Điệu Đường Sắt Ven Biển Enoden 305',
+            statusBadge: '*logging Enoden 305 rail harmonics*',
+            statusBadgeVi: '*ghi nhận nhịp ray tàu Enoden 305*',
+            emote: 'Thinking',
+            lines: [
+                'Enoden 305 runs with such calming mechanical cadence — that rhythmic rail clack and the kankan crossing bell are practically a natural lo-fi metronome.',
+                'Board a carriage along the seawall when you want to watch the valley unfold without touching the keyboard.'
+            ],
+            linesVi: [
+                'Đoàn tàu Enoden 305 lăn bánh với nhịp điệu cơ khí êm dịu đến lạ — tiếng chuông kankan và nhịp ray như một bản lo-fi tự nhiên.',
+                'Hãy thử lên tàu dọc bờ biển để ngắm toàn cảnh thung lũng lướt qua cửa sổ nhé.'
+            ]
+        },
+        aburaya: {
+            title: 'Aburaya Herbal Infusions & Thermal Calm',
+            titleVi: 'Thảo Dược & Liệu Pháp Nhiệt Ở Aburaya',
+            statusBadge: '*mapping Aburaya herbal bath formulas*',
+            statusBadgeVi: '*phân tích công thức thảo dược Aburaya*',
+            emote: 'Thinking',
+            lines: [
+                'Aburaya Bathhouse blends four distinct herbal infusions — yuzu, hinoki cypress, sakura petal, and Uji matcha — each shifting the bath water optics and steam.',
+                'Even an AI researcher needs a quiet hinoki soak after debugging distributed neural graphs.'
+            ],
+            linesVi: [
+                'Nhà Tắm Aburaya có bốn công thức thảo dược riêng biệt: yuzu, gỗ bách hinoki, cánh anh đào và trà xanh matcha — mỗi loại mang sắc nước và hương hơi riêng.',
+                'Ngay cả nhà nghiên cứu AI cũng cần ngâm bồn hinoki thư giãn sau những giờ debug căng thẳng.'
+            ]
+        },
+        itomori: {
+            title: 'Itomori Kataware-doki Orbital Event',
+            titleVi: 'Hiện Tượng Sao Chổi Kataware-doki Tại Itomori',
+            statusBadge: '*charting Itomori comet trajectory*',
+            statusBadgeVi: '*tính quỹ đạo sao chổi Kataware-doki*',
+            emote: 'Thinking',
+            lines: [
+                'At Itomori Crater, the Kataware-doki twilight shower defies ordinary atmospheric models — a fifteen-second ribbon of comet light arcing right over the caldera.',
+                'Braiding a kumihimo cord there records the moment in your Goshuincho stamp book.'
+            ],
+            linesVi: [
+                'Tại hồ miệng núi lửa Itomori, khoảnh khắc sao chổi Kataware-doki kéo dài 15 giây vẽ nên dải sáng ngoạn mục ngang bầu trời hoàng hôn.',
+                'Bện dây kumihimo ở đó sẽ lưu dấu ấn tuyệt đẹp vào cuốn sổ Goshuincho của bạn.'
+            ]
+        },
+        sky_shrine: {
+            title: 'Sky Shrine Atmospheric Resonance',
+            titleVi: 'Cộng Hưởng Thời Tiết Tại Đền Thiên Không',
+            statusBadge: '*reading Sky Shrine ema wishes*',
+            statusBadgeVi: '*đọc những lời ước Ema trên Đền Thiên Không*',
+            emote: 'Pray',
+            lines: [
+                'The Weathering Sky Shrine bridges meteorology and faith — ring the shrine bell, hang a Teru-Teru Bozu, or write an Ema wish for clear skies.',
+                'Try the coin binoculars along the parapet too; the Shinjuku skyline looks crisp above the cloud deck.'
+            ],
+            linesVi: [
+                'Đền Thiên Không kết nối giữa khí tượng và niềm tin — rung chuông đền, treo bùa Teru-Teru Bozu hoặc viết bảng Ema cầu trời quang mây tạnh.',
+                'Đừng quên thử ống nhòm xu trên lan can để ngắm đường chân trời Shinjuku phía trên biển mây.'
+            ]
+        },
+        ever_after: {
+            title: 'Suzume Ever-After Temporal Threshold',
+            titleVi: 'Ngưỡng Thời Gian Cõi Tokoyo Suzume',
+            statusBadge: '*modeling Ever-After doorway geometry*',
+            statusBadgeVi: '*quan sát cấu trúc cánh cửa Tokoyo*',
+            emote: 'Thinking',
+            lines: [
+                'The freestanding white door to Suzume\u2019s Ever-After behaves like a non-Euclidean boundary between twilight and starlight.',
+                'Every memory relic inside — the Ferris wheel, old school desk, leaning lamp — carries a quiet resonance.'
+            ],
+            linesVi: [
+                'Cánh cửa trắng dẫn vào Tokoyo của Suzume như một ranh giới phi Euclid giữa ánh hoàng hôn và bầu trời đầy sao.',
+                'Mỗi kỷ vật bên trong — vòng đu quay, bàn học cũ, cột đèn nghiêng — đều mang một tần số ký ức dịu êm.'
+            ]
+        },
+        wisteria: {
+            title: 'Wisteria Rain Pavilion Acoustics',
+            titleVi: 'Âm Học Mưa Rơi Tại Đình Hoa Tử Đằng',
+            statusBadge: '*listening to rain on wisteria timber eaves*',
+            statusBadgeVi: '*lắng nghe tiếng mưa trên mái gỗ đình tử đằng*',
+            emote: 'Meditate',
+            lines: [
+                'Rain pattering gently onto the Wisteria Pavilion\u2019s cedar eaves creates near-perfect pink-spectrum acoustic calm.',
+                'Pair it with a floating T\u014dr\u014d Nagashi lantern down the valley river at nightfall for deep focus.'
+            ],
+            linesVi: [
+                'Tiếng mưa rơi khe khẽ trên mái gỗ tuyết tùng của Đình Tử Đằng tạo nên không gian tĩnh lặng hoàn hảo cho sự tập trung.',
+                'Buổi tối thả thêm một chiếc đèn hoa đăng T\u014dr\u014d Nagashi trôi dọc sông thung lũng sẽ vô cùng thư thái.'
+            ]
+        }
+    },
+    ren: {
+        enoden: {
+            title: 'Enoden 305 Vintage Traction',
+            titleVi: 'Hệ Thống Truyền Động Cổ Điển Enoden 305',
+            statusBadge: '*timing Enoden 305 seaside crossing*',
+            statusBadgeVi: '*theo dõi tín hiệu đường ngang Enoden 305*',
+            emote: 'Thinking',
+            lines: [
+                'That classic Enoden 305 bogie clack over coastal rail joints is peak analog engineering — zero bloated microservices, pure steel-on-steel reliability.',
+                'Catch it from the Kamakura crossing down to the 6th Station and try deep-sea fishing off the platform.'
+            ],
+            linesVi: [
+                'Tiếng ray tàu cổ điển của Enoden 305 đúng chuẩn kỹ nghệ cơ khí bền bỉ — mượt mà, chắc chắn và đầy hoài niệm.',
+                'Thử đi tàu từ đường ngang Kamakura ra tận Ga số 6 và câu cá biển sâu ngay bên sân ga xem!'
+            ]
+        },
+        aburaya: {
+            title: 'Aburaya Boilerworks & Herbal Baths',
+            titleVi: 'Lò Hơi & Bồn Tắm Thảo Dược Aburaya',
+            statusBadge: '*inspecting Aburaya boiler chute & steam*',
+            statusBadgeVi: '*khám phá hệ thống lò hơi nhà tắm Aburaya*',
+            emote: 'Wave',
+            lines: [
+                'Have you seen the coal chute and herbal pipework inside Aburaya Bathhouse? Kamaji\u2019s boiler room keeps the entire cedar hall steaming without a single dropped frame.',
+                'Brew a Matcha bath when you need sharp systems focus, then ring the bronze bell on the upper balcony.'
+            ],
+            linesVi: [
+                'Bạn đã xem máng than và hệ thống ống dẫn thảo dược trong Nhà Tắm Aburaya chưa? Lò hơi vận hành cả đại sảnh hơi nước cực kỳ ấn tượng.',
+                'Pha một bồn trà xanh Matcha để tỉnh táo đầu óc, rồi rung chuông đồng trên ban công tầng hai nhé.'
+            ]
+        },
+        itomori: {
+            title: 'Itomori Caldera & Comet Dusk',
+            titleVi: 'Hồ Miệng Núi Lửa Itomori & Chạng Vạng Sao Chổi',
+            statusBadge: '*watching Kataware-doki from Itomori rim*',
+            statusBadgeVi: '*ngắm sao chổi Kataware-doki từ vành hồ Itomori*',
+            emote: 'Thinking',
+            lines: [
+                'Hiking up to Itomori\u2019s caldera bench clears the mental stack better than any profiler. Watch for Kataware-doki — when the comet streaks across the lake, it\u2019s unforgettable.',
+                'You can even draw an Omikuji fortune or fish for a rare Comet Carp along the crater shore.'
+            ],
+            linesVi: [
+                'Leo lên băng ghế vành hồ Itomori giúp giải phóng tâm trí hơn mọi công cụ tối ưu hóa. Đừng bỏ lỡ sao chổi Kataware-doki lúc chạng vạng nhé.',
+                'Bạn còn có thể rút quẻ Omikuji hoặc câu Cá Chép Sao Chổi quý hiếm bên bờ hồ nữa.'
+            ]
+        },
+        sky_shrine: {
+            title: 'Sky Shrine Overlook & Ema Rack',
+            titleVi: 'Tầm Nhìn Đền Thiên Không & Giá Treo Ema',
+            statusBadge: '*checking Sky Shrine wind & ema board*',
+            statusBadgeVi: '*ngắm mây và bảng Ema trên Đền Thiên Không*',
+            emote: 'Pray',
+            lines: [
+                'The Weathering Sky Shrine sits right above the cloud inversion layer. Write an Ema wish for zero production outages — or at least clear golden skies.',
+                'Flip the weather from storm to sunshine at the rooftop torii and watch the light bounce off wet stone.'
+            ],
+            linesVi: [
+                'Đền Thiên Không nằm vút trên biển mây. Hãy viết một bảng Ema ước không bao giờ gặp bug production — hoặc cầu một ngày nắng rực rỡ.',
+                'Thử cầu nắng tại cổng torii mái nhà và ngắm ánh sáng phản chiếu trên đá ướt nhé.'
+            ]
+        },
+        ever_after: {
+            title: 'Suzume Ever-After Keystone Seal',
+            titleVi: 'Phong Ấn Đá Then Cửa Ở Cõi Tokoyo',
+            statusBadge: '*tracking Ever-After keystone harmonics*',
+            statusBadgeVi: '*theo dõi cộng hưởng Đá Then Cửa Tokoyo*',
+            emote: 'Pray',
+            lines: [
+                'Closing Suzume\u2019s Ever-After door with Tojimari triggers a golden shockwave across the starlit plain — clean state transition, zero leaks.',
+                'Take a quiet minute on the starry hill before heading back through the gate.'
+            ],
+            linesVi: [
+                'Thực hiện nghi thức Tojimari đóng cánh cửa Tokoyo tạo ra làn sóng ánh sáng vàng khắp cánh đồng sao — cực kỳ mãn nhãn.',
+                'Hãy dừng lại một phút thiền trên đồi sao trước khi quay về thung lũng nhé.'
+            ]
+        },
+        wisteria: {
+            title: 'Wisteria Rain Pavilion Retreat',
+            titleVi: 'Góc Trú Mưa Đình Hoa Tử Đằng',
+            statusBadge: '*pausing under wisteria rain eaves*',
+            statusBadgeVi: '*trú mưa yên bình dưới mái đình tử đằng*',
+            emote: 'Meditate',
+            lines: [
+                'When an afternoon shower rolls through the valley, duck under the Wisteria Rain Pavilion. The timber eaves keep you dry while the koi pond ripples.',
+                'Read a Tanka verse with hot tea — best compile-time break in the world.'
+            ],
+            linesVi: [
+                'Mỗi khi cơn mưa chiều kéo ngang thung lũng, trú dưới Đình Hoa Tử Đằng là tuyệt nhất — mái gỗ che mưa êm ái bên hồ cá koi lăn tăn.',
+                'Thưởng trà nóng đọc thơ Tanka trong lúc chờ build là trải nghiệm thư giãn số một.'
+            ]
+        }
+    },
+    kaito: {
+        enoden: {
+            title: 'Enoden 305 Coastal Brew Stop',
+            titleVi: 'Hương Cà Phê Dọc Tuyến Tàu Enoden 305',
+            statusBadge: '*dreaming of seaside espresso by Enoden 305*',
+            statusBadgeVi: '*ấp ủ mẻ rang lấy cảm hứng từ tàu Enoden 305*',
+            emote: 'Wave',
+            lines: [
+                'Nothing pairs with a seaside Enoden 305 ride like a bright iced pour-over. Hearing that kankan crossing bell makes me want to open a tiny espresso stand right by the seawall!',
+                'Bring back a seaside snapshot from the Kamakura Film Spot and I\u2019ll pour you a fresh cup.'
+            ],
+            linesVi: [
+                'Đi chuyến tàu ven biển Enoden 305 mà có ly pour-over lạnh thơm mát thì hết ý. Tiếng chuông kankan khiến mình muốn mở thêm quầy espresso nhỏ ngay bờ biển!',
+                'Chụp vài tấm từ Góc Phim Kamakura về khoe, mình sẽ pha tặng bạn một tách thật đặc biệt.'
+            ]
+        },
+        aburaya: {
+            title: 'Aburaya Herbal Bath & Matcha Craft',
+            titleVi: 'Thảo Dược Aburaya & Nghệ Thuật Trà Matcha',
+            statusBadge: '*blending yuzu-hinoki notes from Aburaya*',
+            statusBadgeVi: '*phối hương yuzu-hinoki lấy cảm hứng từ Aburaya*',
+            emote: 'Coffee',
+            lines: [
+                'Aburaya Bathhouse\u2019s yuzu citrus and Uji matcha baths inspired my newest seasonal menu! The aroma of cedar steam and steeped herbs is unbeatable.',
+                'Try soaking in the private hinoki tub, then grab a chilled bottle of bathhouse milk.'
+            ],
+            linesVi: [
+                'Hương tắm yuzu và matcha của Nhà Tắm Aburaya đã truyền cảm hứng cho thực đơn mùa mới của mình! Mùi gỗ tuyết tùng và thảo mộc ấm áp thật khó quên.',
+                'Hãy thử ngâm bồn gỗ hinoki riêng rồi thưởng thức chai sữa tắm lạnh nhé.'
+            ]
+        },
+        itomori: {
+            title: 'Itomori Kataware-doki Twilight Roast',
+            titleVi: 'Mẻ Rang Hoàng Hôn Itomori Kataware-doki',
+            statusBadge: '*roasting Kataware-doki twilight blend*',
+            statusBadgeVi: '*rang mẻ cà phê hoàng hôn Kataware-doki*',
+            emote: 'Coffee',
+            lines: [
+                'I named our twilight single-origin after Itomori\u2019s Kataware-doki comet — warm honeyed citrus up front with a deep starry finish.',
+                'Take a warm cup up to the caldera bench right before dusk so you don\u2019t miss the comet shower.'
+            ],
+            linesVi: [
+                'Mình đặt tên mẻ rang hoàng hôn theo sao chổi Kataware-doki ở Itomori — hương cam mật ấm áp mở đầu và hậu vị sâu lắng như bầu trời sao.',
+                'Mang một tách nóng lên băng ghế vành hồ trước giờ chạng vạng để đón mưa sao băng nhé.'
+            ]
+        },
+        sky_shrine: {
+            title: 'Sky Shrine Ema & Sunny Morning Pour',
+            titleVi: 'Bảng Ema Đền Thiên Không & Nắng Sớm',
+            statusBadge: '*wishing for sunny harvest skies on an ema*',
+            statusBadgeVi: '*gửi lời chúc nắng đẹp lên bảng Ema*',
+            emote: 'Pray',
+            lines: [
+                'Every barista loves a bright morning after rain — if you climb up to the Sky Shrine, write an Ema wish for crisp sunny weather and golden beans!',
+                'The Teru-Teru Bozu charm from five Goshuincho stamps looks great in Photo Studio too.'
+            ],
+            linesVi: [
+                'Barista nào cũng yêu buổi sáng nắng trong sau cơn mưa — nếu lên Đền Thiên Không, nhớ viết bảng Ema cầu nắng đẹp nhé!',
+                'Chiếc bùa Teru-Teru Bozu mở khóa ở mốc 5/7 Goshuincho chụp trong Photo Studio cũng siêu đẹp luôn.'
+            ]
+        },
+        ever_after: {
+            title: 'Suzume Ever-After Starlit Calm',
+            titleVi: 'Bình Yên Đầy Sao Ở Cõi Tokoyo',
+            statusBadge: '*brewing warm comfort for Ever-After travelers*',
+            statusBadgeVi: '*pha tách cà phê ấm cho lữ khách từ Tokoyo*',
+            emote: 'Wave',
+            lines: [
+                'Travelers coming back through Suzume\u2019s Ever-After door always look peacefully amazed by that crimson-violet sky.',
+                'Whenever you return from sealing the door, the Hub bar always has a warm latte waiting.'
+            ],
+            linesVi: [
+                'Những lữ khách vừa trở về từ cánh cửa Tokoyo của Suzume lúc nào cũng ánh lên vẻ bình yên trước bầu trời tím đỏ đầy sao.',
+                'Mỗi khi bạn đóng cửa xong quay về, quầy bar Hub luôn có sẵn tách latte nóng hổi đợi bạn.'
+            ]
+        },
+        wisteria: {
+            title: 'Wisteria Rain Pavilion Tea Pairing',
+            titleVi: 'Thưởng Trà Dưới Mưa Đình Hoa Tử Đằng',
+            statusBadge: '*steeping floral tea for the wisteria pavilion*',
+            statusBadgeVi: '*ủ trà hoa cho buổi mưa tại đình tử đằng*',
+            emote: 'Coffee',
+            lines: [
+                'Even a devoted coffee master respects a quiet tea ceremony under the Wisteria Rain Pavilion.',
+                'Listening to soft raindrops on the timber eaves while feeding the koi nearby is pure bliss.'
+            ],
+            linesVi: [
+                'Dù là tín đồ cà phê nhưng mình vẫn vô cùng trân quý một buổi thưởng trà tĩnh lặng dưới Đình Mưa Hoa Tử Đằng.',
+                'Nghe mưa rơi tí tách trên mái gỗ bên hồ cá koi thực sự là khoảnh khắc bình yên trọn vẹn.'
+            ]
+        }
+    }
+});
+
+const LANDMARK_ORDER = ['enoden', 'aburaya', 'itomori', 'sky_shrine', 'ever_after', 'wisteria'];
+
+/**
+ * Resolve a landmark-aware dialogue topic for any NPC and region/world identifier.
+ * Node-safe and deterministic when a specific landmark/region is supplied.
+ */
+export function getLandmarkTopicForNpc(npcId, regionIdOrWorldId = 'valley', options = {}) {
+    const normalizedNpc = String(npcId || 'sakura').toLowerCase();
+    const npcTopics = NPC_LANDMARK_TOPICS[normalizedNpc] || NPC_LANDMARK_TOPICS.sakura;
+    const rawRegion = String(regionIdOrWorldId || '').toLowerCase().trim();
+
+    let landmarkId = LANDMARK_REGION_ALIASES[rawRegion] || null;
+    if (!landmarkId) {
+        if (rawRegion.includes('enoden') || rawRegion.includes('umihara') || rawRegion.includes('beach') || rawRegion.includes('coast')) {
+            landmarkId = 'enoden';
+        } else if (rawRegion.includes('aburaya') || rawRegion.includes('bath') || rawRegion.includes('onsen')) {
+            landmarkId = 'aburaya';
+        } else if (rawRegion.includes('itomori') || rawRegion.includes('comet') || rawRegion.includes('alpine') || rawRegion.includes('overlook')) {
+            landmarkId = 'itomori';
+        } else if (rawRegion.includes('sky') || rawRegion.includes('shrine') || rawRegion.includes('weather') || rawRegion.includes('kumorin')) {
+            landmarkId = 'sky_shrine';
+        } else if (rawRegion.includes('ever') || rawRegion.includes('suzume') || rawRegion.includes('tokoyo')) {
+            landmarkId = 'ever_after';
+        } else if (rawRegion.includes('wisteria') || rawRegion.includes('bamboo') || rawRegion.includes('tea') || rawRegion.includes('river') || rawRegion.includes('cherry')) {
+            landmarkId = 'wisteria';
+        } else {
+            const seed = Number.isFinite(options.seed)
+                ? Math.abs(Math.floor(options.seed))
+                : Math.floor((Date.now() / 60000) + normalizedNpc.length);
+            landmarkId = LANDMARK_ORDER[seed % LANDMARK_ORDER.length];
+        }
+    }
+
+    const topic = npcTopics[landmarkId] || npcTopics.wisteria;
+    const isVi = options.lang
+        ? options.lang === 'vi'
+        : (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi');
+
+    return {
+        npcId: normalizedNpc,
+        landmarkId,
+        title: isVi ? topic.titleVi : topic.title,
+        titleEn: topic.title,
+        titleVi: topic.titleVi,
+        lines: isVi ? topic.linesVi : topic.lines,
+        linesEn: topic.lines,
+        linesVi: topic.linesVi,
+        statusBadge: isVi ? topic.statusBadgeVi : topic.statusBadge,
+        statusBadgeEn: topic.statusBadge,
+        statusBadgeVi: topic.statusBadgeVi,
+        emote: topic.emote || 'Wave'
+    };
+}
 
 // The two hair layers alone cost 23,604 triangles per NPC in the shadow pass.
 // Keep their visible skinned materials and let one head-bound volume cast instead.
@@ -555,7 +1046,7 @@ export class NpcLifeAgent {
                 this.retargeter.setAnimation('Walk');
                 this.retargeter.speedNorm = 0.45; // Start locomotion immediately so NPC doesn't drift in sitting pose
             }
-            const nav = window.npcNavSystem || npcNavSystem;
+            const nav = (typeof window !== 'undefined' ? window.npcNavSystem : null) || npcNavSystem;
             if (nav) {
                 const rawWaypoints = nav.planPath(
                     { x: curX, z: curZ },
@@ -637,7 +1128,7 @@ export class NpcLifeAgent {
         const step = this.def.routine[this.routineIndex];
 
         // 1. Calculate Distance to Player for Animation Distance LOD with Hysteresis & Smooth Blending
-        const pPos = playerPos || window.openWorld3D?.player?.position;
+        const pPos = playerPos || (typeof window !== 'undefined' ? window.openWorld3D?.player?.position : null);
         // Keep the keyboard and its approach open. If the player takes the
         // observation spot, walk around via the aisle and stay on the new side.
         if (step.activity === 'reviewTerminal' && pPos) {
@@ -661,7 +1152,7 @@ export class NpcLifeAgent {
         this.updateContactShadow(delta);
         // Keep the schedule and seat reservations live beyond nameplate range.
         // Use the camera so the telescope and free photo camera retain distant subjects.
-        const camera = window.openWorld3D?.camera;
+        const camera = typeof window !== 'undefined' ? window.openWorld3D?.camera : null;
         if (camera?.position && this.group.position.distanceToSquared) {
             const radius = (this.group.visible ? 49 : 44) * Math.max(1, 60 / (camera.fov || 60));
             this.group.visible = this.group.position.distanceToSquared(camera.position) < radius * radius;
@@ -741,7 +1232,7 @@ export class NpcLifeAgent {
                 }
 
                 // Never step into water
-                const nav = window.npcNavSystem || npcNavSystem;
+                const nav = (typeof window !== 'undefined' ? window.npcNavSystem : null) || npcNavSystem;
                 if (nav && nav.isWater(nextX, nextZ)) {
                     if (curZ >= nav.bridgeNorthZ - 1.0 && curZ <= nav.bridgeSouthZ + 1.0) {
                         nextX = nav.bridgeCenter.x;
@@ -951,6 +1442,10 @@ export class NpcLifeAgent {
         }
     }
 
+    getLandmarkTopic(regionIdOrWorldId = 'valley', options = {}) {
+        return getLandmarkTopicForNpc(this.def.id, regionIdOrWorldId, options);
+    }
+
     jumpToRoutine(stepIndex) {
         if (stepIndex < 0 || stepIndex >= this.def.routine.length) return;
         if (this.claimedAnchorId && this.interactionManager) {
@@ -986,6 +1481,10 @@ export class NpcLifeSystem {
 
     getNpc(npcId) {
         return this.getAgent(npcId);
+    }
+
+    getLandmarkTopicForNpc(npcId, regionIdOrWorldId = 'valley', options = {}) {
+        return getLandmarkTopicForNpc(npcId, regionIdOrWorldId, options);
     }
 
     setOverheadUi(overheadUi) {

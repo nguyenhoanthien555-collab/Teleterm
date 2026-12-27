@@ -3,7 +3,9 @@ import { buildWeatheringValleyGate, WEATHERING_GATE_POS, SUNSHINE_DURATION_MS } 
 import { ABURAYA_ENTRANCE } from './aburaya-layout.js';
 
 const ABURAYA_BATH_SOAK_POS = Object.freeze({ x: -4.2, y: 0.16, z: -2.5 });
+const ABURAYA_PRIVATE_BATH_SOAK_POS = Object.freeze({ x: 8.0, y: 0.16, z: -5.4 });
 const ABURAYA_BATH_STEP_POS = Object.freeze({ x: -4.0, z: 2.2 });
+const ABURAYA_PRIVATE_STEP_POS = Object.freeze({ x: 8.05, z: -1.4 });
 const ABURAYA_BATH_EXIT_POS = Object.freeze({ x: 0, z: 13.5 });
 
 const lang = (vi, en) => (typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi') ? vi : en;
@@ -202,6 +204,9 @@ export class PortalHub {
         this.realms = {};
         this.nextSunshineAt = 0;
         this._isSoakingBath = false;
+        this._soakBathKind = 'main';
+        this._kumorinStamped = false;
+        this.onActivityComplete = null;
 
         // Build both lightweight Valley gates on Valley boot (~6 draw calls total)
         this.suzumeGate = buildSuzumeValleyGate(game.scene, game.collisionSystem);
@@ -227,6 +232,32 @@ export class PortalHub {
             this.curtain = { textContent: '', classList: { add() {}, remove() {} } };
             this.chip = { textContent: '' };
         }
+    }
+
+    _getLandmarkActivities() {
+        return this.game?.landmarkActivities
+            || (typeof window !== 'undefined' ? window.openWorld3D?.landmarkActivities : null)
+            || null;
+    }
+
+    _notifyActivity(activityId, payload = {}) {
+        const activities = this._getLandmarkActivities();
+        if (activities && typeof activities._complete === 'function') {
+            activities._complete(activityId, payload);
+            return;
+        }
+        if (typeof this.onActivityComplete === 'function') {
+            try { this.onActivityComplete(activityId, payload); } catch { /* ignore */ }
+        }
+        try {
+            if (typeof window !== 'undefined') {
+                const landmarkId = payload.landmarkId || null;
+                if (landmarkId) {
+                    window.multiplayerClient?.recordPilgrimageActivity?.(landmarkId, activityId, payload);
+                }
+                window.goshuinchoModal?.recordActivity?.(activityId, payload);
+            }
+        } catch { /* ignore */ }
     }
 
     actionAt(pos) {
@@ -256,10 +287,30 @@ export class PortalHub {
             return null;
         }
 
+        // 1. Always preserve clean exit portals first in every isolated realm
+        if (this.activeWorldId === 'ever_after' && Math.hypot(pos.x, pos.z - 26.0) < 3.4) {
+            return { id: 'exit', worldId: 'valley', label: lang('Trở về Thung Lũng', 'Return to Valley') };
+        }
+        if (this.activeWorldId === 'sky_shrine' && Math.hypot(pos.x, pos.z - 17.0) < 3.4) {
+            return { id: 'exit', worldId: 'valley', label: lang('Trở về Thung Lũng', 'Return to Valley') };
+        }
+        if (
+            this.activeWorldId === 'aburaya_bath' &&
+            Math.hypot(pos.x - ABURAYA_BATH_EXIT_POS.x, pos.z - ABURAYA_BATH_EXIT_POS.z) < 3.6 &&
+            (pos.y ?? 0) < 2.2
+        ) {
+            return { id: 'exit', worldId: 'valley', label: lang('Trở về Cầu Đỏ Aburaya', 'Return to Aburaya Bridge') };
+        }
+
+        // 2. Item 41: Cleanly delegate interior landmark prompts to LandmarkActivitySystem when attached
+        const activities = this._getLandmarkActivities();
+        if (activities && typeof activities.getNearbyPrompt === 'function') {
+            const delegated = activities.getNearbyPrompt(pos, this.activeWorldId, this.game);
+            if (delegated) return delegated;
+        }
+
+        // 3. Preserve built-in realm actions & fallbacks (meditate, sunshine, Main & Upper Private bath soak)
         if (this.activeWorldId === 'ever_after') {
-            if (Math.hypot(pos.x, pos.z - 26.0) < 3.4) {
-                return { id: 'exit', worldId: 'valley', label: lang('Trở về Thung Lũng', 'Return to Valley') };
-            }
             if (Math.hypot(pos.x, pos.z + 18.0) < 4.0) {
                 return { id: 'meditate', label: lang('Thiền dưới bầu trời Tokoyo', 'Meditate beneath Ever-After') };
             }
@@ -267,9 +318,6 @@ export class PortalHub {
         }
 
         if (this.activeWorldId === 'sky_shrine') {
-            if (Math.hypot(pos.x, pos.z - 17.0) < 3.4) {
-                return { id: 'exit', worldId: 'valley', label: lang('Trở về Thung Lũng', 'Return to Valley') };
-            }
             if (Math.hypot(pos.x, pos.z + 10.0) < 4.2) {
                 return { id: 'sunshine', label: lang('Cầu Nắng', 'Pray for Sunshine') };
             }
@@ -277,18 +325,28 @@ export class PortalHub {
         }
 
         if (this.activeWorldId === 'aburaya_bath') {
-            if (Math.hypot(pos.x - ABURAYA_BATH_EXIT_POS.x, pos.z - ABURAYA_BATH_EXIT_POS.z) < 3.6 && (pos.y ?? 0) < 2.2) {
-                return { id: 'exit', worldId: 'valley', label: lang('Trở về Cầu Đỏ Aburaya', 'Return to Aburaya Bridge') };
-            }
-            const nearSteps = Math.hypot(pos.x - ABURAYA_BATH_STEP_POS.x, pos.z - ABURAYA_BATH_STEP_POS.z) < 3.8;
+            const nearMainSteps = Math.hypot(pos.x - ABURAYA_BATH_STEP_POS.x, pos.z - ABURAYA_BATH_STEP_POS.z) < 3.8;
             const insideMainBath = pos.x >= -9.0 && pos.x <= 1.0 && pos.z >= -6.5 && pos.z <= 2.4;
-            if ((nearSteps || insideMainBath) && (pos.y ?? 0) < 2.2) {
-                const soaking = this._isSoakingBath && this.game.playerEmote === 'Meditate';
+            if ((nearMainSteps || insideMainBath) && (pos.y ?? 0) < 2.2) {
+                const soaking = this._isSoakingBath && this._soakBathKind === 'main' && this.game.playerEmote === 'Meditate';
                 return {
                     id: 'soak_bath',
+                    bath: 'main',
                     label: soaking
                         ? lang('Bước lên khỏi suối khoáng', 'Step out of herbal bath')
                         : lang('Ngâm mình suối khoáng thảo mộc', 'Soak in herbal hot spring')
+                };
+            }
+            const nearPrivateSteps = Math.hypot(pos.x - ABURAYA_PRIVATE_STEP_POS.x, pos.z - ABURAYA_PRIVATE_STEP_POS.z) < 2.6;
+            const insidePrivateBath = pos.x >= 5.5 && pos.x <= 10.6 && pos.z >= -8.8 && pos.z <= -2.0;
+            if ((nearPrivateSteps || insidePrivateBath) && (pos.y ?? 0) < 2.2) {
+                const soaking = this._isSoakingBath && this._soakBathKind === 'upper_private' && this.game.playerEmote === 'Meditate';
+                return {
+                    id: 'soak_bath',
+                    bath: 'upper_private',
+                    label: soaking
+                        ? lang('Bước lên khỏi bồn gỗ riêng', 'Step out of private cedar bath')
+                        : lang('Ngâm mình Bồn Gỗ Tuyết Tùng Riêng', 'Soak in Private Cedar Bath')
                 };
             }
             return null;
@@ -298,6 +356,9 @@ export class PortalHub {
 
     interact(action) {
         if (!action) return;
+        if (action.kind === 'landmark_activity' || typeof action.trigger === 'function') {
+            return action.trigger ? action.trigger(this.game) : this._getLandmarkActivities()?.interact?.(action, this.game);
+        }
         if (action.id === 'meditate') {
             if (this.game.playerEmote) this.game.cancelPlayerAction();
             else this.game.playPlayerEmote?.('Meditate');
@@ -316,22 +377,26 @@ export class PortalHub {
             this.nextSunshineAt = now + 12000;
             this.game.playPlayerEmote?.('Pray');
             this.game.spatialAudioZoneManager?.ringShrineBell?.();
-            this.realms.sky_shrine?.triggerSunshine(SUNSHINE_DURATION_MS, now);
+            this.realms.sky_shrine?.triggerSunshine(SUNSHINE_DURATION_MS, now, this.game);
             this.game.postProcessing?.setGradingMood?.('sky_shrine_sun');
             this._lastGradingMood = 'sky_shrine_sun';
             globalThis.window?.multiplayerClient?.sendSkyShrineSunshine?.();
+            this._notifyActivity('sky_sunshine', { landmarkId: 'sky_shrine', stamp: 'sky_shrine_sunshine', durationMs: SUNSHINE_DURATION_MS });
             this.game.onToast?.(
-                lang('☀ 100% Nắng Rực Rỡ! Mây giông đang tan ra trên Đền Tầng Mây.', '☀ 100% Sunshine Girl! The storm clouds part above the Sky Shrine.'),
+                lang('☀ 100% Nắng Rực Rỡ! Mây giông đang tan ra và cầu vồng đôi hiện lên trên Đền Tầng Mây.', '☀ 100% Sunshine Maiden! Storm clouds part and a double rainbow blooms above the Sky Shrine.'),
                 'info'
             );
             return;
         }
         if (action.id === 'soak_bath') {
+            const bathKind = action.bath === 'upper_private' ? 'upper_private' : 'main';
+            const soakPos = bathKind === 'upper_private' ? ABURAYA_PRIVATE_BATH_SOAK_POS : ABURAYA_BATH_SOAK_POS;
+            const stepPos = bathKind === 'upper_private' ? ABURAYA_PRIVATE_STEP_POS : ABURAYA_BATH_STEP_POS;
             const currentlySoaking = this._isSoakingBath && this.game.playerEmote === 'Meditate';
             if (currentlySoaking) {
                 this._isSoakingBath = false;
                 this.game.cancelPlayerAction?.();
-                this.game.teleportPlayer?.(ABURAYA_BATH_STEP_POS.x, ABURAYA_BATH_STEP_POS.z + 0.15);
+                this.game.teleportPlayer?.(stepPos.x, stepPos.z + 0.15);
                 if (this.game.player) this.game.player.rotation.y = 0;
                 this.game.onToast?.(
                     lang('Bạn bước lên khỏi bồn suối khoáng ấm áp, tinh thần thật sảng khoái.', 'You step out of the steaming herbal bath feeling refreshed.'),
@@ -339,14 +404,18 @@ export class PortalHub {
                 );
             } else {
                 this._isSoakingBath = true;
-                this.game.teleportPlayer?.(ABURAYA_BATH_SOAK_POS.x, ABURAYA_BATH_SOAK_POS.z);
+                this._soakBathKind = bathKind;
+                this.game.teleportPlayer?.(soakPos.x, soakPos.z);
                 if (this.game.player) {
-                    this.game.player.position.y = ABURAYA_BATH_SOAK_POS.y;
+                    this.game.player.position.y = soakPos.y;
                     this.game.player.rotation.y = 0;
                 }
                 this.game.playPlayerEmote?.('Meditate');
+                this._notifyActivity('aburaya_soak', { landmarkId: 'aburaya', bath: bathKind });
                 this.game.onToast?.(
-                    lang('♨ Làn nước suối khoáng thảo mộc ấm áp của Nhà Tắm Aburaya xua tan mọi mệt mỏi.', '♨ Steaming herbal waters of the Aburaya Grand Bathhouse soothe away all weariness.'),
+                    bathKind === 'upper_private'
+                        ? lang('♨ Bồn gỗ tuyết tùng riêng thơm hương hinoki ấm áp xua tan mọi mệt mỏi.', '♨ The private hinoki cedar bath soothes away all weariness.')
+                        : lang('♨ Làn nước suối khoáng thảo mộc ấm áp của Nhà Tắm Aburaya xua tan mọi mệt mỏi.', '♨ Steaming herbal waters of the Aburaya Grand Bathhouse soothe away all weariness.'),
                     'info'
                 );
             }
@@ -430,6 +499,10 @@ export class PortalHub {
         } else if (worldId === 'aburaya_bath') {
             const { AburayaRealm } = await import('./aburaya-realm.js');
             this.realms.aburaya_bath = new AburayaRealm();
+        }
+        const realm = this.realms[worldId];
+        if (realm) {
+            this._getLandmarkActivities()?.bindRealm?.(worldId, realm);
         }
     }
 
@@ -580,6 +653,19 @@ export class PortalHub {
     }
 
     update(delta, game = this.game) {
+        // Item 41: Kumorin Shrine stamp hook (strictly without touching any kumorin-*.js file!)
+        if (game?.kumorin?.active && !this._kumorinStamped && game.player?.position) {
+            const p = game.player.position;
+            if (Math.hypot(p.x, p.z - 410) <= 10.5) {
+                this._kumorinStamped = true;
+                this._notifyActivity('kumorin_shrine', {
+                    landmarkId: 'kumorin',
+                    stamp: 'kumorin_shrine',
+                    event: 'shrine_visit'
+                });
+            }
+        }
+
         if (!this.active) {
             this.suzumeGate?.update(delta);
             this.weatheringGate?.update(delta);
@@ -589,6 +675,7 @@ export class PortalHub {
         const realm = this.realms[this.activeWorldId];
         if (!realm) return;
         realm.update(delta, game);
+        this._getLandmarkActivities()?.update?.(delta, game?.player?.position || null, this.activeWorldId, game);
         if (this._isSoakingBath && game.playerEmote !== 'Meditate') {
             this._isSoakingBath = false;
         }

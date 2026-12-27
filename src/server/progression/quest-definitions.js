@@ -5,6 +5,94 @@
 
 const HUB_KIOSK_TARGET = { x: 17.8, y: 1.19, z: -9 };
 
+/**
+ * GOSHUINCHO (御朱印帳) — 7-LANDMARK PILGRIMAGE CATALOG (server-authoritative).
+ * `world` is where the player must physically be to stamp (server verifies);
+ * `valleyPos` is the Valley compass/quest position (portal gate for other realms).
+ */
+const PILGRIMAGE_XP = Object.freeze({
+    stamp: 150,
+    activity: 40,
+    questLandmark: 90,
+    dailyExploration: 45,
+    milestone: Object.freeze({ 3: 200, 5: 350, 7: 800 })
+});
+
+const PILGRIMAGE_LANDMARKS = Object.freeze([
+    {
+        id: 'aburaya', world: 'aburaya_bath', alsoValley: true, radius: 70, questRadius: 14,
+        name: { en: 'Aburaya Bathhouse', vi: 'Nhà Tắm Aburaya' },
+        valleyPos: { x: -84.0, z: -46.0 },
+        activities: ['arrive', 'herbal_brew', 'bath_bell']
+    },
+    {
+        id: 'itomori', world: 'valley', radius: 70, questRadius: 24,
+        name: { en: 'Itomori Crater & Goshinboku', vi: 'Hố Thiên Thạch Itomori & Goshinboku' },
+        valleyPos: { x: 125.0, z: -130.0 },
+        activities: ['arrive', 'kumihimo', 'ema_wish']
+    },
+    {
+        id: 'umihara', world: 'valley', radius: 40, questRadius: 10,
+        name: { en: 'Kamakura Enoden & 6th Station', vi: 'Ga Enoden Kamakura & Ga số 6' },
+        valleyPos: { x: 34.0, z: 112.5 },
+        activities: ['arrive', 'station_bell', 'sea_fishing']
+    },
+    {
+        id: 'sky_shrine', world: 'sky_shrine', radius: 0, questRadius: 6,
+        name: { en: 'Weathering Sky Shrine', vi: 'Đền Thiên Không' },
+        valleyPos: { x: 78.0, z: 68.0 },
+        activities: ['arrive', 'shrine_bell', 'sunshine_prayer']
+    },
+    {
+        id: 'ever_after', world: 'ever_after', radius: 0, questRadius: 6,
+        name: { en: 'Suzume Ever-After (Tokoyo)', vi: 'Tokoyo — Cõi Vĩnh Hằng Suzume' },
+        valleyPos: { x: 84.0, z: -76.0 },
+        activities: ['arrive', 'suzume_tojimari', 'river_lantern']
+    },
+    {
+        id: 'wisteria', world: 'valley', radius: 40, questRadius: 8,
+        name: { en: 'Wisteria Rain Pavilion', vi: 'Đình Mưa Hoa Tử Đằng' },
+        valleyPos: { x: -22.0, z: -25.0 },
+        activities: ['arrive', 'koi_feed', 'tea_ceremony']
+    },
+    {
+        id: 'kumorin', world: 'kumorin', radius: 0, questRadius: 6,
+        name: { en: 'Kumorin Shrine', vi: 'Đền Kumorin' },
+        valleyPos: { x: -31.5, z: -24.0 },
+        activities: ['arrive', 'shrine_bell', 'river_lantern']
+    }
+].map(landmark => Object.freeze({
+    ...landmark,
+    valleyPos: Object.freeze(landmark.valleyPos),
+    activities: Object.freeze(landmark.activities)
+})));
+
+const PILGRIMAGE_LANDMARK_IDS = Object.freeze(PILGRIMAGE_LANDMARKS.map(landmark => landmark.id));
+const HERBAL_RECIPES = Object.freeze(['yuzu', 'hinoki', 'sakura', 'matcha']);
+const LANDMARK_FISH = Object.freeze({
+    itomori_comet_carp: 'itomori',
+    itomori_twilight_ayu: 'itomori',
+    itomori_jade_eel: 'itomori',
+    sea_station_lantern_bream: 'umihara',
+    sea_station_ghost_koi: 'umihara',
+    sea_station_starlight_squid: 'umihara'
+});
+const PILGRIMAGE_MILESTONES = Object.freeze({
+    3: Object.freeze({ items: ['kumihimo_bracelet'], filters: [], title: null }),
+    5: Object.freeze({ items: ['teru_teru_charm'], filters: ['shinkai_gold', 'ghibli_nostalgia', 'tokyo_night_800t'], title: null }),
+    7: Object.freeze({
+        items: ['golden_pilgrim_aura'],
+        filters: [],
+        title: 'Seven-Realm Pilgrim',
+        titleVi: 'Lữ Khách 7 Cõi'
+    })
+});
+
+function getPilgrimageLandmark(id) {
+    return PILGRIMAGE_LANDMARKS.find(landmark => landmark.id === id) || null;
+}
+
+
 const QUEST_DEFINITIONS = [
     {
         id: 'Q101',
@@ -521,9 +609,98 @@ const QUEST_DEFINITIONS = [
             titleVi: 'Bóng Ma Cyberpunk'
         },
         autoAccept: false
+    },
+    // --- 7 LANDMARK PILGRIMAGE QUESTS (Goshuincho Stamp Book, Q201-Q207) ---
+    ...PILGRIMAGE_LANDMARKS.map((landmark, index) => ({
+        id: `Q${201 + index}`,
+        category: 'pilgrimage',
+        landmarkId: landmark.id,
+        title: {
+            en: `Pilgrimage ${index + 1}/7: ${landmark.name.en}`,
+            vi: `Hành hương ${index + 1}/7: ${landmark.name.vi}`
+        },
+        description: {
+            en: `Travel to ${landmark.name.en} and collect its goshuin stamp in your Goshuincho (press J).`,
+            vi: `Đến ${landmark.name.vi} và thu thập con dấu goshuin vào Sổ Chu Ấn (nhấn J).`
+        },
+        giverNpc: 'Lumina',
+        steps: [
+            {
+                id: `step_pilgrimage_${landmark.id}`,
+                text: {
+                    en: `Reach ${landmark.name.en}`,
+                    vi: `Đi đến ${landmark.name.vi}`
+                },
+                type: 'reach_region',
+                targetPos: { x: landmark.valleyPos.x, y: 0, z: landmark.valleyPos.z },
+                radius: landmark.questRadius
+            }
+        ],
+        rewards: {
+            xp: PILGRIMAGE_XP.questLandmark
+        },
+        autoAccept: true
+    })),
+    // --- 2 DAILY EXPLORATION QUESTS ---
+    {
+        id: 'Q301',
+        category: 'daily',
+        repeat: 'daily',
+        title: {
+            en: 'Morning Stroll to the Wisteria Pavilion',
+            vi: 'Dạo Buổi Sáng Tới Đình Hoa Tử Đằng'
+        },
+        description: {
+            en: 'Walk to the Wisteria Rain Pavilion and enjoy the view.',
+            vi: 'Đi bộ tới Đình Mưa Hoa Tử Đằng và ngắm cảnh.'
+        },
+        giverNpc: 'Lumina',
+        steps: [
+            {
+                id: 'step_daily_wisteria',
+                text: { en: 'Reach the Wisteria Rain Pavilion', vi: 'Đến Đình Mưa Hoa Tử Đằng' },
+                type: 'reach_region',
+                targetPos: { x: -22, y: 0, z: -25 },
+                radius: 6
+            }
+        ],
+        rewards: { xp: PILGRIMAGE_XP.dailyExploration },
+        autoAccept: true
+    },
+    {
+        id: 'Q302',
+        category: 'daily',
+        repeat: 'daily',
+        title: {
+            en: 'Seaside Station Walk',
+            vi: 'Dạo Bộ Tới Ga Ven Biển'
+        },
+        description: {
+            en: 'Visit the seaside 6th Station platform and watch the tram pass.',
+            vi: 'Ghé sân ga số 6 ven biển và ngắm tàu điện chạy qua.'
+        },
+        giverNpc: 'Lumina',
+        steps: [
+            {
+                id: 'step_daily_station',
+                text: { en: 'Reach the seaside 6th Station platform', vi: 'Đến sân ga số 6 ven biển' },
+                type: 'reach_region',
+                targetPos: { x: 34, y: 0.52, z: 112.5 },
+                radius: 8
+            }
+        ],
+        rewards: { xp: PILGRIMAGE_XP.dailyExploration },
+        autoAccept: true
     }
 ];
 
 module.exports = {
-    QUEST_DEFINITIONS
+    QUEST_DEFINITIONS,
+    PILGRIMAGE_XP,
+    PILGRIMAGE_LANDMARKS,
+    PILGRIMAGE_LANDMARK_IDS,
+    PILGRIMAGE_MILESTONES,
+    HERBAL_RECIPES,
+    LANDMARK_FISH,
+    getPilgrimageLandmark
 };

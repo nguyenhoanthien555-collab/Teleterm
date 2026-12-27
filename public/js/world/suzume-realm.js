@@ -1217,6 +1217,13 @@ export class SuzumeRealm {
         this.bounds = { ...SUZUME_REALM_BOUNDS };
         this.solids = [];
         this.time = 0;
+        this.onActivityComplete = null;
+        this.wormCalmRemaining = 0;
+        this.wormCalmLevel = 0;
+        this._tojimariPulse = 99;
+        this._tojimariRing = null;
+        this._memoryWhisperPulse = 0;
+        this.visitedMemories = new Set();
 
         this._buildAtmosphere();
         this._buildSkyDome();
@@ -1224,6 +1231,7 @@ export class SuzumeRealm {
         this._buildMirrorPools();
         this._buildSanctuary();
         this._buildHaikyoRuins();
+        this._buildTojimariKeystone();
         this._buildGrassField();
         this._buildHorizonSilhouette();
         this._buildStarlightMotes();
@@ -1267,7 +1275,10 @@ export class SuzumeRealm {
     }
 
     _buildSkyDome() {
-        this.skyUniforms = { uTime: { value: 0 } };
+        this.skyUniforms = {
+            uTime: { value: 0 },
+            uCalmWorm: { value: 0 }
+        };
         const skyMat = new THREE.ShaderMaterial({
             side: THREE.BackSide,
             depthWrite: false,
@@ -1282,6 +1293,7 @@ export class SuzumeRealm {
             `,
             fragmentShader: /* glsl */ `
                 uniform float uTime;
+                uniform float uCalmWorm;
                 varying vec3 vDir;
 
                 float hash(vec2 p) {
@@ -1347,9 +1359,9 @@ export class SuzumeRealm {
                     // Burning crimson-gold-amber horizon -> coral-rose-magenta dusk -> velvet indigo-violet zenith
                     vec3 zenith = vec3(0.032, 0.022, 0.115);
                     vec3 upperIndigo = vec3(0.11, 0.055, 0.25);
-                    vec3 midRose = vec3(0.46, 0.13, 0.36);
-                    vec3 crimsonBand = vec3(0.92, 0.26, 0.30);
-                    vec3 burningGold = vec3(1.00, 0.62, 0.28);
+                    vec3 midRose = mix(vec3(0.46, 0.13, 0.36), vec3(0.24, 0.22, 0.44), uCalmWorm);
+                    vec3 crimsonBand = mix(vec3(0.92, 0.26, 0.30), vec3(0.56, 0.48, 0.72), uCalmWorm * 0.75);
+                    vec3 burningGold = mix(vec3(1.00, 0.62, 0.28), vec3(1.00, 0.86, 0.56), uCalmWorm);
 
                     vec3 col = mix(midRose, upperIndigo, smoothstep(0.10, 0.42, elev));
                     col = mix(col, zenith, smoothstep(0.36, 0.86, elev));
@@ -1750,6 +1762,20 @@ export class SuzumeRealm {
             this.solids.push({ x: lm.x, z: lm.z, halfX: 0.32, halfZ: 0.32 });
         }
 
+        // 4. Item 39: Old Abandoned Wooden School Desk memory prop at (-22.2, y, 12.4) (0 extra draw calls!)
+        const dx = -22.2, dz = 12.4, dy = everAfterHeight(dx, dz);
+        builder.box(0x7c5a3e, 0.72, 0.05, 0.50, dx, dy + 0.72, dz, 0.04, 0.5, -0.03);
+        builder.box(0x5c422e, 0.64, 0.12, 0.42, dx, dy + 0.63, dz, 0.04, 0.5, -0.03);
+        for (const lx of [-0.30, 0.30]) {
+            for (const lz of [-0.18, 0.18]) {
+                builder.box(0x3a3438, 0.035, 0.70, 0.035, dx + lx, dy + 0.35, dz + lz, 0, 0.5, 0);
+            }
+        }
+        // Small tilted wooden school chair beside the desk
+        builder.box(0x7c5a3e, 0.40, 0.04, 0.38, dx + 0.18, dy + 0.42, dz + 0.46, 0, 0.75, 0.06);
+        builder.box(0x7c5a3e, 0.40, 0.34, 0.04, dx + 0.28, dy + 0.64, dz + 0.62, 0, 0.75, 0.06);
+        this.solids.push({ x: dx, z: dz, halfX: 0.45, halfZ: 0.42 });
+
         // Delicate creeping ivy hugging the white return door outer wooden jambs cleanly
         addIvyDrape(-0.71, 1.24, 26.01, 0.34, 0.92, Math.PI);
         addIvyDrape(0.71, 1.04, 26.01, 0.32, 0.82, Math.PI);
@@ -1775,6 +1801,92 @@ export class SuzumeRealm {
             ivyMesh.updateMatrix();
             this.scene.add(ivyMesh);
         }
+    }
+
+    /**
+     * Item 38: Carved Kanameishi Keystone + expanding golden Tojimari sealing shockwave ring.
+     */
+    _buildTojimariKeystone() {
+        const kx = 8.0, kz = -9.0;
+        const ky = everAfterHeight(kx, kz);
+        const stoneMat = new THREE.MeshStandardMaterial({
+            color: 0x7b7f86,
+            emissive: 0x3b2a10,
+            emissiveIntensity: 0.15,
+            roughness: 0.82,
+            metalness: 0.08
+        });
+        const keystoneGeo = new THREE.DodecahedronGeometry(0.46, 1);
+        keystoneGeo.scale(0.85, 1.38, 0.85);
+        this.keystoneMesh = new THREE.Mesh(keystoneGeo, stoneMat);
+        this.keystoneMesh.name = 'EverAfterKeystone';
+        this.keystoneMesh.position.set(kx, ky + 0.42, kz);
+        this.keystoneMesh.castShadow = true;
+        this.keystoneMesh.receiveShadow = true;
+        this.scene.add(this.keystoneMesh);
+        this.solids.push({ x: kx, z: kz, halfX: 0.45, halfZ: 0.45 });
+
+        const ringGeo = new THREE.RingGeometry(0.78, 1.0, 48);
+        ringGeo.rotateX(-Math.PI * 0.5);
+        const ringMat = new THREE.MeshBasicMaterial({
+            color: 0xffe08a,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide
+        });
+        this._tojimariRing = new THREE.Mesh(ringGeo, ringMat);
+        this._tojimariRing.name = 'EverAfterTojimariShockwave';
+        this._tojimariRing.position.set(kx, ky + 0.14, kz);
+        this._tojimariRing.visible = false;
+        this._tojimariRing.renderOrder = 6;
+        this.scene.add(this._tojimariRing);
+    }
+
+    /**
+     * Item 38: Tojimari Keystone sealing mini-event!
+     * Calms the crimson worm aurora with an expanding golden shockwave ring & emits 'suzume_tojimari'.
+     */
+    triggerTojimari(game = null, opts = {}) {
+        this._tojimariPulse = 0;
+        this.wormCalmRemaining = 24.0;
+        if (this._tojimariRing) {
+            this._tojimariRing.visible = true;
+            this._tojimariRing.scale.setScalar(1.0);
+            this._tojimariRing.material.opacity = 0.92;
+        }
+        if (!opts.remote && game?.playPlayerEmote) {
+            const ok = game.playPlayerEmote('Pray');
+            if (ok === false) game.playPlayerEmote('Bow');
+        }
+        game?.spatialAudioZoneManager?.ringShrineBell?.();
+        const isVi = typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi';
+        game?.onToast?.(
+            isVi
+                ? '🔑 "Trả lại ngươi…!" — Vòng sóng vàng Tojimari phong ấn Đá Then Cửa, ráng đỏ trên bầu trời Tokoyo dịu lại!'
+                : '🔑 "I return thee…!" — A golden Tojimari shockwave seals the Keystone, calming the crimson aurora across Ever-After!',
+            'success'
+        );
+        if (!opts.remote) {
+            if (typeof this.onActivityComplete === 'function') {
+                this.onActivityComplete('ever_tojimari', { stamp: 'suzume_tojimari' });
+            } else if (typeof window !== 'undefined') {
+                window.multiplayerClient?.recordPilgrimageActivity?.('ever_after', 'ever_tojimari', {});
+                window.multiplayerClient?.sendLandmarkEvent?.('suzume_tojimari', {});
+                window.goshuinchoModal?.recordActivity?.('ever_tojimari', { landmarkId: 'ever_after', stamp: 'suzume_tojimari' });
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Item 39: Highlight whispering memory interaction (Ferris wheel, old school desk, leaning lamp, mossy stairs, starry hill).
+     */
+    whisperMemory(memoryKey) {
+        if (memoryKey) this.visitedMemories.add(memoryKey);
+        this._memoryWhisperPulse = 1.0;
+        return this.visitedMemories.size;
     }
 
     /**
@@ -2203,6 +2315,33 @@ export class SuzumeRealm {
         const t = this.time;
 
         this.skyUniforms.uTime.value = t;
+        // Item 38: Smoothly calm crimson worm aurora during Tojimari sealing
+        if (this.wormCalmRemaining > 0) {
+            this.wormCalmRemaining = Math.max(0, this.wormCalmRemaining - dt);
+        }
+        const targetCalm = this.wormCalmRemaining > 0 ? Math.min(1, this.wormCalmRemaining / 3.0) : 0;
+        this.wormCalmLevel += (targetCalm - this.wormCalmLevel) * Math.min(1, dt * 1.8);
+        if (this.skyUniforms.uCalmWorm) {
+            this.skyUniforms.uCalmWorm.value = this.wormCalmLevel;
+        }
+        if (this.keystoneMesh?.material) {
+            this.keystoneMesh.material.emissiveIntensity = 0.15 + this.wormCalmLevel * 1.1 + 0.08 * Math.sin(t * 2.5);
+        }
+        if (this._tojimariRing && this._tojimariPulse < 3.2) {
+            this._tojimariPulse += dt;
+            const u = Math.min(1, this._tojimariPulse / 3.2);
+            const eased = 1 - Math.pow(1 - u, 2.2);
+            this._tojimariRing.scale.setScalar(1.0 + eased * 54.0);
+            this._tojimariRing.material.opacity = (1 - u) * 0.9;
+            if (u >= 1) this._tojimariRing.visible = false;
+        }
+        if (this._memoryWhisperPulse > 0) {
+            this._memoryWhisperPulse = Math.max(0, this._memoryWhisperPulse - dt * 0.45);
+        }
+        if (this.starMotes?.material) {
+            this.starMotes.material.opacity = Math.min(1, 0.85 + this.wormCalmLevel * 0.12 + this._memoryWhisperPulse * 0.15);
+        }
+
         this.poolMat.uniforms.uTime.value = t;
         this.returnPortalMat.uniforms.uTime.value = t;
         if (this.grassUniforms) {

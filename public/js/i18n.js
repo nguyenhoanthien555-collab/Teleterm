@@ -110,6 +110,8 @@ export const TRANSLATIONS = {
         nav_orientation_portrait: 'Portrait',
         nav_mode_explore: 'Explore',
         nav_mode_work: 'Work',
+        nav_goshuincho: 'Goshuincho',
+        nav_goshuincho_title: 'Goshuincho 7-Landmark Stamp Book (J)',
         nav_hub: 'Hub',
         nav_tools: 'Tools',
 
@@ -166,7 +168,10 @@ export const TRANSLATIONS = {
         gfx_shader_vanilla: 'Vanilla Stylized (Cool, Pure Anime Aesthetic)',
         gfx_shader_enhanced: 'Enhanced Anime Shader (BSL Style: Warm God Rays & Water Glints)',
         shader_mode_realism: 'Realism (Racing-Sim AgX HDR)',
-        gfx_realism_desc: 'Photorealistic AgX HDR, 4096 shadows, Contact AO & horizon reflections',
+        gfx_realism_desc: 'Photorealistic AgX HDR, 4x MSAA, Half-Res GTAO, 2048 shadows & 1.5x Smart DRS',
+        gfx_extreme4k_enable: '4K Native (2.0x) — High-End GPU Opt-In',
+        toast_extreme4k_enabled: '4K Native (2.0x DPR) enabled for high-end GPU fidelity',
+        toast_extreme4k_disabled: '4K Native (2.0x DPR) disabled — restored 1.5x Smart DRS',
         gfx_fps_label: 'Frame Rate Limit (FPS Cap / Battery Saver)',
         gfx_fps_tag: 'Thermals',
         gfx_fps_desc: 'Locks FPS to keep devices cool during extended play',
@@ -210,7 +215,7 @@ export const TRANSLATIONS = {
         preset_pc_max: 'PC Max / Ultra',
         preset_pc_max_badge: 'Ultimate fidelity: Crisp anti-aliasing, 2048 soft shadows, 16x Anisotropy',
         preset_pc_realism: 'PC Realism (Ultra+)',
-        preset_pc_realism_badge: 'Photorealistic AgX HDR, 4096 shadows, Contact AO & horizon reflections',
+        preset_pc_realism_badge: 'Photorealistic AgX HDR, 4x MSAA, Half-Res GTAO, 2048 shadows & 1.5x Smart DRS (opt-in 4K Native 2.0x)',
         preset_custom: 'Custom Specs',
 
         // Mobile Full Tools Drawer
@@ -598,6 +603,8 @@ export const TRANSLATIONS = {
         nav_orientation_portrait: 'Dọc',
         nav_mode_explore: 'Khám phá',
         nav_mode_work: 'Làm việc',
+        nav_goshuincho: 'Sổ Ấn',
+        nav_goshuincho_title: 'Sổ Hành Hương 7 Danh Thắng (J)',
         nav_hub: 'Hub',
         nav_tools: 'Công cụ',
 
@@ -654,7 +661,10 @@ export const TRANSLATIONS = {
         gfx_shader_vanilla: 'Vanilla Stylized (Mặc định nhẹ mát, Anime thuần khiết)',
         gfx_shader_enhanced: 'Enhanced Anime Shader (BSL/Complementary: Vệt nắng ấm God Rays, Ánh phản chiếu mặt nước)',
         shader_mode_realism: 'Siêu Thực (AgX HDR)',
-        gfx_realism_desc: 'Đồ họa chân thực AgX HDR, bóng 4096px, Contact AO & phản chiếu chân trời',
+        gfx_realism_desc: 'Đồ họa chân thực AgX HDR, 4x MSAA, GTAO nửa phân giải, bóng 2048px & Smart DRS 1.5x',
+        gfx_extreme4k_enable: '4K Native (2.0x) — Tùy chọn cho GPU cao cấp',
+        toast_extreme4k_enabled: 'Đã bật 4K Native (2.0x DPR) cho GPU cao cấp',
+        toast_extreme4k_disabled: 'Đã tắt 4K Native (2.0x DPR) — khôi phục Smart DRS 1.5x',
         gfx_fps_label: 'Giới hạn khung hình (FPS Cap / Tiết Kiệm Pin)',
         gfx_fps_tag: 'Nhiệt độ',
         gfx_fps_desc: 'Khóa FPS giúp điện thoại không bị quá nhiệt khi chơi lâu',
@@ -698,7 +708,7 @@ export const TRANSLATIONS = {
         preset_pc_max: 'PC Max / Ultra',
         preset_pc_max_badge: 'Đồ họa đỉnh cao: Khử răng cưa cực nét, bóng mềm 2048, 16x Anisotropy',
         preset_pc_realism: 'PC Siêu Thực (Ultra+)',
-        preset_pc_realism_badge: 'Đồ họa chân thực AgX HDR, bóng 4096px, Contact AO & phản chiếu chân trời',
+        preset_pc_realism_badge: 'Đồ họa chân thực AgX HDR, 4x MSAA, GTAO, bóng 2048px & Smart DRS 1.5x (tùy chọn 4K 2.0x)',
         preset_custom: 'Tùy chỉnh riêng (Custom Specs)',
 
         // Mobile Full Tools Drawer

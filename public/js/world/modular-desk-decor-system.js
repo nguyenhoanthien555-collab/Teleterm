@@ -170,30 +170,164 @@ export class ModularDeskDecorSystem {
     }
 
     build() {
-        // Build decor packs for all 4 hub coding stations
-        this.stations.forEach((st) => {
-            const stationGroup = new THREE.Group();
-            stationGroup.position.set(st.worldPos.x, st.worldPos.y, st.worldPos.z);
+        // Build & batch all 4 stations into 1 shared preset group per preset (4 presets total)
+        // Reduces 160 separate meshes -> ~14 batched meshes (3-4 visible draw calls!)
+        // while keeping applyPreset() & stationDecorPacks 100% compatible.
+        const presetKeys = ['minimalist', 'zen_nature', 'cyber_hacker', 'cozy_cafe'];
+        const builders = {
+            minimalist: () => this.buildMinimalistPack(),
+            zen_nature: () => this.buildZenNaturePack(),
+            cyber_hacker: () => this.buildCyberHackerPack(),
+            cozy_cafe: () => this.buildCozyCafePack()
+        };
 
-            const packs = {
-                minimalist: this.buildMinimalistPack(),
-                zen_nature: this.buildZenNaturePack(),
-                cyber_hacker: this.buildCyberHackerPack(),
-                cozy_cafe: this.buildCozyCafePack()
-            };
+        const sharedPacks = {};
+        for (const pKey of presetKeys) {
+            const presetRoot = new THREE.Group();
+            presetRoot.name = `decor_${pKey}_batched`;
 
-            // Attach packs to station group
-            Object.keys(packs).forEach((pKey) => {
-                const pGroup = packs[pKey];
-                pGroup.visible = (pKey === this.preferences.activePreset);
-                stationGroup.add(pGroup);
+            this.stations.forEach((st) => {
+                const stationPack = builders[pKey]();
+                stationPack.position.set(st.worldPos.x, st.worldPos.y, st.worldPos.z);
+                presetRoot.add(stationPack);
             });
 
-            this.stationDecorPacks.set(st.id, packs);
-            this.group.add(stationGroup);
+            this._batchPresetGroup(presetRoot);
+            presetRoot.visible = (pKey === this.preferences.activePreset);
+            sharedPacks[pKey] = presetRoot;
+            this.group.add(presetRoot);
+        }
+
+        this.stations.forEach((st) => {
+            this.stationDecorPacks.set(st.id, sharedPacks);
         });
 
         this.scene.add(this.group);
+    }
+
+    /**
+     * Pure-THREE typed-array static geometry batcher for desk decor presets.
+     * Merges all station copies within a preset into <= 4 draw calls:
+     *   1. Matte Standard (vertex-colored ceramic/wood/foliage/plastic)
+     *   2. Metallic Standard (vertex-colored brushed/polished metal)
+     *   3. Unlit Basic (vertex-colored coffee/tea/PCB/latte)
+     *   4. Contact Shadow decals (transparent AO planes)
+     */
+    _batchPresetGroup(root) {
+        root.updateMatrixWorld(true);
+        const inverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
+        const relMatrix = new THREE.Matrix4();
+
+        const buckets = {
+            matte: [],
+            metal: [],
+            basic: [],
+            shadow: []
+        };
+        const toDispose = [];
+
+        root.traverse((obj) => {
+            if (!obj.isMesh || !obj.geometry || !obj.material) return;
+            const mat = obj.material;
+            relMatrix.multiplyMatrices(inverse, obj.matrixWorld);
+            const nonIdx = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+            nonIdx.applyMatrix4(relMatrix);
+            if (!nonIdx.attributes.normal) nonIdx.computeVertexNormals();
+
+            if (mat.transparent) {
+                buckets.shadow.push({ geo: nonIdx });
+            } else if (mat.isMeshBasicMaterial) {
+                buckets.basic.push({ geo: nonIdx, color: mat.color });
+            } else if ((mat.metalness || 0) >= 0.45) {
+                buckets.metal.push({ geo: nonIdx, color: mat.color });
+            } else {
+                buckets.matte.push({ geo: nonIdx, color: mat.color });
+            }
+            toDispose.push(obj);
+        });
+
+        // Remove unbatched source hierarchy
+        while (root.children.length > 0) {
+            root.remove(root.children[0]);
+        }
+        for (const m of toDispose) {
+            m.geometry.dispose();
+            m.material.dispose();
+        }
+
+        const mergeItems = (items, includeColor) => {
+            if (!items.length) return null;
+            let totalVerts = 0;
+            for (const it of items) totalVerts += it.geo.attributes.position.count;
+            const positions = new Float32Array(totalVerts * 3);
+            const normals = new Float32Array(totalVerts * 3);
+            const colors = includeColor ? new Float32Array(totalVerts * 3) : null;
+            let offset = 0;
+            for (const it of items) {
+                const posArr = it.geo.attributes.position.array;
+                const normArr = it.geo.attributes.normal.array;
+                const count = it.geo.attributes.position.count;
+                positions.set(posArr, offset * 3);
+                normals.set(normArr, offset * 3);
+                if (colors && it.color) {
+                    const r = it.color.r, g = it.color.g, b = it.color.b;
+                    for (let i = 0; i < count; i++) {
+                        const o = (offset + i) * 3;
+                        colors[o] = r;
+                        colors[o + 1] = g;
+                        colors[o + 2] = b;
+                    }
+                }
+                offset += count;
+                it.geo.dispose();
+            }
+            const merged = new THREE.BufferGeometry();
+            merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+            if (colors) merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            merged.computeBoundingSphere();
+            return merged;
+        };
+
+        const matteGeo = mergeItems(buckets.matte, true);
+        if (matteGeo) {
+            const mesh = new THREE.Mesh(matteGeo, new THREE.MeshStandardMaterial({
+                vertexColors: true, roughness: 0.52, metalness: 0.05
+            }));
+            mesh.castShadow = false;
+            mesh.receiveShadow = true;
+            root.add(mesh);
+        }
+
+        const metalGeo = mergeItems(buckets.metal, true);
+        if (metalGeo) {
+            const mesh = new THREE.Mesh(metalGeo, new THREE.MeshStandardMaterial({
+                vertexColors: true, roughness: 0.22, metalness: 0.80
+            }));
+            mesh.castShadow = false;
+            mesh.receiveShadow = true;
+            root.add(mesh);
+        }
+
+        const basicGeo = mergeItems(buckets.basic, true);
+        if (basicGeo) {
+            const mesh = new THREE.Mesh(basicGeo, new THREE.MeshBasicMaterial({
+                vertexColors: true
+            }));
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+            root.add(mesh);
+        }
+
+        const shadowGeo = mergeItems(buckets.shadow, false);
+        if (shadowGeo) {
+            const mesh = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({
+                color: 0x050505, transparent: true, opacity: 0.42, depthWrite: false
+            }));
+            mesh.castShadow = false;
+            mesh.receiveShadow = true;
+            root.add(mesh);
+        }
     }
 
     /**

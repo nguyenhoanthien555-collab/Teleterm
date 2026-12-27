@@ -36,36 +36,42 @@ export class GhibliSkyDome {
 
     initSkyShader() {
         const skyGeo = new THREE.SphereGeometry(750, 36, 24);
-        const cloudCanvas = document.createElement('canvas');
-        cloudCanvas.width = 256;
-        cloudCanvas.height = 128;
-        const paint = cloudCanvas.getContext('2d');
-        paint.fillStyle = '#000';
-        paint.fillRect(0, 0, 256, 128);
-        let seed = 6242;
-        const random = () => {
-            seed = (seed * 1664525 + 1013904223) >>> 0;
-            return seed / 4294967296;
-        };
-        for (let index = 0; index < 54; index++) {
-            const x = random() * 256;
-            const y = random() * 128;
-            const size = 8 + random() * 24;
-            paint.save();
-            paint.translate(x, y);
-            paint.scale(1.75, 0.57);
-            for (const offset of [-256 / 1.75, 0, 256 / 1.75]) {
-                const cloud = paint.createRadialGradient(offset, 0, 0, offset, 0, size);
-                cloud.addColorStop(0, 'rgba(255,255,255,0.56)');
-                cloud.addColorStop(0.42, 'rgba(255,255,255,0.22)');
-                cloud.addColorStop(1, 'rgba(255,255,255,0)');
-                paint.fillStyle = cloud;
-                paint.fillRect(offset - size, -size, size * 2, size * 2);
+        let clouds;
+        if (typeof document !== 'undefined') {
+            const cloudCanvas = document.createElement('canvas');
+            cloudCanvas.width = 256;
+            cloudCanvas.height = 128;
+            const paint = cloudCanvas.getContext('2d');
+            paint.fillStyle = '#000';
+            paint.fillRect(0, 0, 256, 128);
+            let seed = 6242;
+            const random = () => {
+                seed = (seed * 1664525 + 1013904223) >>> 0;
+                return seed / 4294967296;
+            };
+            for (let index = 0; index < 54; index++) {
+                const x = random() * 256;
+                const y = random() * 128;
+                const size = 8 + random() * 24;
+                paint.save();
+                paint.translate(x, y);
+                paint.scale(1.75, 0.57);
+                for (const offset of [-256 / 1.75, 0, 256 / 1.75]) {
+                    const cloud = paint.createRadialGradient(offset, 0, 0, offset, 0, size);
+                    cloud.addColorStop(0, 'rgba(255,255,255,0.56)');
+                    cloud.addColorStop(0.42, 'rgba(255,255,255,0.22)');
+                    cloud.addColorStop(1, 'rgba(255,255,255,0)');
+                    paint.fillStyle = cloud;
+                    paint.fillRect(offset - size, -size, size * 2, size * 2);
+                }
+                paint.restore();
             }
-            paint.restore();
+            clouds = new THREE.CanvasTexture(cloudCanvas);
+            clouds.wrapS = THREE.RepeatWrapping;
+        } else {
+            clouds = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+            clouds.needsUpdate = true;
         }
-        const clouds = new THREE.CanvasTexture(cloudCanvas);
-        clouds.wrapS = THREE.RepeatWrapping;
 
         const uniforms = {
             uSunPosition: { value: new THREE.Vector3(0, 1, 0) },
@@ -76,7 +82,10 @@ export class GhibliSkyDome {
             uSunGlowColor: { value: new THREE.Color(0xfff3d6) },
             uCloudMask: { value: clouds },
             uNightFactor: { value: 0.0 },
-            uKatawareFactor: { value: 0.0 }
+            uKatawareFactor: { value: 0.0 },
+            uAerialPerspective: { value: 1.0 },
+            uRayleighStrength: { value: 1.0 },
+            uMieAnisotropy: { value: 0.76 }
         };
 
         const vertexShader = `
@@ -99,6 +108,9 @@ export class GhibliSkyDome {
             uniform float uNightFactor;
             uniform float uKatawareFactor;
             uniform float uTime;
+            uniform float uAerialPerspective;
+            uniform float uRayleighStrength;
+            uniform float uMieAnisotropy;
 
             varying vec3 vWorldPosition;
 
@@ -204,13 +216,37 @@ export class GhibliSkyDome {
                 // Ground bounce below horizon
                 skyColor = mix(skyColor, uSkyGroundColor, smoothstep(0.0, 0.53, -dir.y));
 
-                // 2. Solar Mie Halo + Subtle Crepuscular Sunburst Rays (before cloud occlusion)
+                // 2. Physical Rayleigh + Henyey-Greenstein Mie Aerial Perspective & Solar Horizon Glow
                 float cosSun = dot(dir, sunDir);
+                float viewAirMass = 1.0 / (max(elevation, 0.0) + 0.145 * pow(max(elevation * 90.0 + 6.07995, 1.0), -1.253));
+                float sunAirMass = 1.0 / (max(sunDir.y, 0.0) + 0.15);
+
+                // Rayleigh wavelength-dependent atmospheric scatter (deep azure zenith -> luminous horizon veil)
+                float rayleighPhase = 0.75 * (1.0 + cosSun * cosSun);
+                vec3 betaRayleigh = vec3(0.24, 0.56, 1.0);
+                vec3 sunExtinction = exp(-vec3(0.065, 0.14, 0.28) * min(sunAirMass, 6.5));
+                float horizonAirBelt = (1.0 - exp(-viewAirMass * 0.22)) * smoothstep(-0.06, 0.04, dir.y);
+                vec3 rayleighAerial = betaRayleigh * rayleighPhase * horizonAirBelt * 0.16 * daylight * (1.0 - uNightFactor) * uRayleighStrength;
+
+                // Henyey-Greenstein Mie forward-scattering aureole & sun-azimuth horizon glow
+                float g = clamp(uMieAnisotropy, 0.35, 0.92);
+                float g2 = g * g;
+                float miePhase = (1.0 - g2) / (12.56637 * pow(max(0.004, 1.0 + g2 - 2.0 * g * cosSun), 1.5));
+                float mieTight = clamp(miePhase * 0.18, 0.0, 2.2);
+                float sunHorizonWrap = exp(-elevation * mix(9.2, 4.8, duskGlow)) * smoothstep(-0.08, 0.04, dir.y);
+                vec3 mieTint = mix(uSunGlowColor, mix(vec3(1.0, 0.74, 0.42), vec3(1.0, 0.44, 0.22), duskGlow), clamp((sunAirMass - 1.0) * 0.22, 0.0, 1.0));
+                vec3 mieHorizonGlow = mieTint * sunExtinction * (mieTight * (0.20 + 0.34 * duskGlow) + sunHorizonWrap * pow(max(0.0, cosSun * 0.5 + 0.5), 3.0) * (0.18 + 0.28 * duskGlow)) * daylight;
+
+                // Subtle anti-solar Belt of Venus rose-lavender aerial band during low sun elevation
+                float antiSolar = pow(max(0.0, -cosSun * 0.5 + 0.5), 2.5) * exp(-elevation * 7.5) * duskGlow * (1.0 - uNightFactor);
+                vec3 beltOfVenus = vec3(0.86, 0.48, 0.68) * antiSolar * 0.18;
+
                 float forwardScatter = pow(max(0.0, cosSun), 8.0);
                 float rayAz = atan(dir.z - sunDir.z, dir.x - sunDir.x);
                 float crepuscular = pow(max(0.0, cos(rayAz * 9.0 + uTime * 0.04) * 0.5 + 0.5), 4.0)
                     * pow(max(0.0, cosSun), 5.0) * (1.0 - smoothstep(0.05, 0.52, elevation)) * daylight * (0.11 + 0.14 * duskGlow);
-                skyColor += uSunGlowColor * (forwardScatter * 0.14 * daylight + crepuscular);
+                skyColor += (rayleighAerial + mieHorizonGlow + beltOfVenus) * uAerialPerspective;
+                skyColor += uSunGlowColor * (forwardScatter * 0.12 * daylight + crepuscular);
 
                 // 3. Broad, Rounded Makoto Shinkai Cauliflower Cumulus Cloud Banks
                 if (dir.y > -0.02) {
@@ -295,11 +331,12 @@ export class GhibliSkyDome {
                     float castleOpacity = cloudAlpha * mix(0.78, 0.42, uNightFactor);
                     skyColor = mix(skyColor, cloudCol, castleOpacity);
 
-                    // Delicate atmospheric horizon veil without washing out distant headland silhouettes
-                    float horBaseHaze = (1.0 - smoothstep(0.0, 0.055, elevation)) * 0.24;
-                    vec3 hazeCol = mix(uSkyHorizonColor, vec3(0.96, 0.64, 0.44), duskGlow * 0.6);
+                    // Delicate Rayleigh/Mie atmospheric horizon aerial veil without washing out distant silhouettes
+                    float horBaseHaze = (1.0 - smoothstep(0.0, 0.072, elevation)) * (0.26 + 0.10 * duskGlow) * uAerialPerspective;
+                    vec3 hazeCol = mix(uSkyHorizonColor, mix(vec3(0.98, 0.68, 0.44), uSunGlowColor, 0.35), duskGlow * 0.65);
+                    hazeCol += mieTint * pow(max(0.0, cosSun), 4.0) * 0.22 * daylight * (1.0 - uNightFactor);
                     hazeCol = mix(hazeCol, vec3(0.075, 0.11, 0.22), uNightFactor);
-                    skyColor = mix(skyColor, hazeCol, horBaseHaze);
+                    skyColor = mix(skyColor, hazeCol, clamp(horBaseHaze, 0.0, 0.55));
                 }
 
                 // Sun & Moon crisp celestial discs
@@ -483,6 +520,23 @@ export class GhibliSkyDome {
 
         this.starfield = new THREE.Points(starGeo, this.starMaterial);
         this.group.add(this.starfield);
+    }
+
+    /**
+     * Tune Rayleigh + Mie aerial perspective strength (e.g. boosted slightly in Realism preset).
+     */
+    setAtmosphericPreset(options = {}) {
+        if (!this.skyMaterial?.uniforms) return;
+        const u = this.skyMaterial.uniforms;
+        if (typeof options.aerialPerspective === 'number' && u.uAerialPerspective) {
+            u.uAerialPerspective.value = options.aerialPerspective;
+        }
+        if (typeof options.rayleighStrength === 'number' && u.uRayleighStrength) {
+            u.uRayleighStrength.value = options.rayleighStrength;
+        }
+        if (typeof options.mieAnisotropy === 'number' && u.uMieAnisotropy) {
+            u.uMieAnisotropy.value = options.mieAnisotropy;
+        }
     }
 
     /**

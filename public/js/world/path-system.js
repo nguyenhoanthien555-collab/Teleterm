@@ -4,6 +4,7 @@ import { ALPINE_OVERLOOK, CAMPFIRE, CEDAR_WOODS, SUMMIT, TEA_PAVILION, MAPLE_TRA
 import { ABURAYA_APPROACH_TRAIL } from './aburaya-layout.js';
 import { ITOMORI_TRAIL, SUZUME_BRANCH_TRAIL } from './itomori-layout.js';
 import { EAST_COAST_SPUR, CAUSEWAY_APPROACH_SPUR } from './umihara-layout.js';
+import { pbrAssetLoader } from './pbr-asset-loader.js';
 
 /**
  * PATH SYSTEM — INTERCONNECTED RURAL PATH NETWORK
@@ -21,6 +22,63 @@ export class PathSystem {
         this.pathCurve = null;
         this.branchCurves = [];
         this.trails = [];
+        this.pathMaterials = [];
+        this.shaderUniforms = null;
+        this._pbrUnsubscribe = null;
+        this._pbrBound = new Set();
+        this._pbrEnabled = true;
+        this.wetness = 0.30;
+    }
+
+    setWetness(wetness = 0.30) {
+        this.wetness = THREE.MathUtils.clamp(Number.isFinite(wetness) ? wetness : 0.30, 0.0, 1.0);
+        if (this.shaderUniforms?.uRainWetness) {
+            this.shaderUniforms.uRainWetness.value = this.wetness;
+        }
+    }
+
+    enableRealismPbr(enabled = true) {
+        this._pbrEnabled = Boolean(enabled);
+        if (this.shaderUniforms?.uPbrReady) {
+            this.shaderUniforms.uPbrReady.value = this._pbrEnabled && this._pbrBound.size > 0 ? 1.0 : 0.0;
+        }
+    }
+
+    bindPbrTextures(sets = {}) {
+        if (!this.shaderUniforms) return;
+        const u = this.shaderUniforms;
+        if (sets.gravel_path?.ready) {
+            u.tGravelDiff.value = sets.gravel_path.albedo;
+            u.tGravelNorm.value = sets.gravel_path.normal;
+            this._pbrBound.add('gravel_path');
+        }
+        if (sets.asphalt_wet?.ready) {
+            u.tAsphaltDiff.value = sets.asphalt_wet.albedo;
+            u.tAsphaltNorm.value = sets.asphalt_wet.normal;
+            u.tAsphaltRough.value = sets.asphalt_wet.roughness;
+            this._pbrBound.add('asphalt_wet');
+        }
+        if (this._pbrEnabled && this._pbrBound.size > 0) {
+            u.uPbrReady.value = Math.min(1.0, this._pbrBound.size / 2.0);
+        }
+    }
+
+    _wirePbrAssetLoader() {
+        const keys = ['gravel_path', 'asphalt_wet'];
+        const initial = {};
+        for (const k of keys) {
+            const existing = pbrAssetLoader.getPbrSetSync(k);
+            if (existing?.ready) initial[k] = existing;
+        }
+        if (Object.keys(initial).length > 0) {
+            this.bindPbrTextures(initial);
+        }
+        if (this._pbrUnsubscribe) this._pbrUnsubscribe();
+        this._pbrUnsubscribe = pbrAssetLoader.subscribe((key, set) => {
+            if (keys.includes(key) && set?.ready) {
+                this.bindPbrTextures({ [key]: set });
+            }
+        });
     }
 
     distanceToEdge(x, z) {
@@ -177,9 +235,41 @@ export class PathSystem {
         tex.anisotropy = 8;
         tex.colorSpace = THREE.SRGBColorSpace;
 
+        const flatNormalPixels = new Uint8Array([
+            128, 128, 255, 255, 128, 128, 255, 255,
+            128, 128, 255, 255, 128, 128, 255, 255
+        ]);
+        const flatNormalTex = new THREE.DataTexture(flatNormalPixels, 2, 2);
+        flatNormalTex.colorSpace = THREE.NoColorSpace;
+        flatNormalTex.wrapS = flatNormalTex.wrapT = THREE.RepeatWrapping;
+        flatNormalTex.needsUpdate = true;
+
+        const flatRoughPixels = new Uint8Array([
+            224, 224, 224, 255, 224, 224, 224, 255,
+            224, 224, 224, 255, 224, 224, 224, 255
+        ]);
+        const flatRoughTex = new THREE.DataTexture(flatRoughPixels, 2, 2);
+        flatRoughTex.colorSpace = THREE.NoColorSpace;
+        flatRoughTex.wrapS = flatRoughTex.wrapT = THREE.RepeatWrapping;
+        flatRoughTex.needsUpdate = true;
+
+        const pathUniforms = {
+            uPbrReady: { value: 0.0 },
+            uPbrBlend: { value: 0.72 },
+            uRainWetness: { value: this.wetness },
+            tGravelDiff: { value: tex },
+            tGravelNorm: { value: flatNormalTex },
+            tAsphaltDiff: { value: tex },
+            tAsphaltNorm: { value: flatNormalTex },
+            tAsphaltRough: { value: flatRoughTex }
+        };
+        this.shaderUniforms = pathUniforms;
+
         const pathMat = new THREE.MeshStandardMaterial({
             map: tex,
-            roughness: 0.92,
+            normalMap: flatNormalTex,
+            normalScale: new THREE.Vector2(0.55, 0.55),
+            roughness: 0.90,
             metalness: 0.02,
             side: THREE.DoubleSide,
             polygonOffset: true,
@@ -187,6 +277,104 @@ export class PathSystem {
             polygonOffsetFactor: -0.25,
             polygonOffsetUnits: -1
         });
+        pathMat.name = 'RuralPathPbrMaterial';
+        pathMat.customProgramCacheKey = () => 'teleterm-path-pbr-v1';
+        pathMat.onBeforeCompile = (shader) => {
+            Object.assign(shader.uniforms, pathUniforms);
+
+            shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                `#include <common>
+                 varying vec3 vPathWorldPos;`
+            );
+            shader.vertexShader = shader.vertexShader.replace(
+                '#include <worldpos_vertex>',
+                `#include <worldpos_vertex>
+                 vPathWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+            );
+
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <common>',
+                `#include <common>
+                 varying vec3 vPathWorldPos;
+                 uniform float uPbrReady;
+                 uniform float uPbrBlend;
+                 uniform float uRainWetness;
+                 uniform sampler2D tGravelDiff;
+                 uniform sampler2D tGravelNorm;
+                 uniform sampler2D tAsphaltDiff;
+                 uniform sampler2D tAsphaltNorm;
+                 uniform sampler2D tAsphaltRough;`
+            );
+
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <map_fragment>',
+                `#include <map_fragment>
+                 // Determine weathered arterial asphalt vs countryside gravel blend
+                 float arterialZ = (1.0 - smoothstep(34.0, 44.0, vPathWorldPos.z))
+                                 * smoothstep(-34.0, -24.0, vPathWorldPos.z);
+                 float arterialX = 1.0 - smoothstep(8.5, 16.5, abs(vPathWorldPos.x - 2.4));
+                 float centerTrack = 1.0 - smoothstep(0.28, 0.48, abs(vMapUv.x - 0.5));
+                 float wearNoise = 0.5 + 0.5 * sin(vPathWorldPos.x * 0.37 + sin(vPathWorldPos.z * 0.29) * 1.8);
+                 float asphaltMask = clamp(arterialZ * arterialX * centerTrack * mix(0.42, 0.86, wearNoise), 0.0, 1.0);
+
+                 // Organic puddle distribution concentrated in wheel ruts & shallow depressions
+                 float rutL = 1.0 - smoothstep(0.02, 0.16, abs(vMapUv.x - 0.29));
+                 float rutR = 1.0 - smoothstep(0.02, 0.16, abs(vMapUv.x - 0.71));
+                 float rutBias = max(rutL, rutR);
+                 float pNoiseA = 0.5 + 0.5 * sin(vPathWorldPos.x * 0.41 + vPathWorldPos.z * 0.33 + sin(vPathWorldPos.z * 0.73) * 1.5);
+                 float pNoiseB = 0.5 + 0.5 * cos(vPathWorldPos.x * 0.92 - vPathWorldPos.z * 0.81);
+                 float puddleField = pNoiseA * 0.65 + pNoiseB * 0.35 + rutBias * 0.26;
+                 float coastalDryMask = 1.0 - smoothstep(46.0, 56.0, vPathWorldPos.z);
+                 float puddleMask = smoothstep(0.76 - uRainWetness * 0.28, 0.92 - uRainWetness * 0.22, puddleField)
+                                  * smoothstep(0.05, 0.25, uRainWetness) * coastalDryMask;
+                 float dampRim = smoothstep(0.64 - uRainWetness * 0.26, 0.84 - uRainWetness * 0.22, puddleField)
+                               * smoothstep(0.05, 0.25, uRainWetness) * coastalDryMask;
+
+                 if (uPbrReady > 0.01) {
+                     vec2 worldUv = vPathWorldPos.xz * 0.34;
+                     vec3 gravelCol = texture2D(tGravelDiff, worldUv).rgb;
+                     vec3 asphaltCol = texture2D(tAsphaltDiff, worldUv * 0.82).rgb;
+                     vec3 blendedPbr = mix(gravelCol, asphaltCol * vec3(1.12, 1.10, 1.08), asphaltMask);
+                     // Preserve rural warm shoulder feathering from base Canvas2D map
+                     float shoulderFade = 1.0 - smoothstep(0.36, 0.49, abs(vMapUv.x - 0.5));
+                     vec3 pbrPath = mix(diffuseColor.rgb * 0.92, mix(diffuseColor.rgb * 0.6 + blendedPbr * 0.55, blendedPbr * 1.05, 0.58), shoulderFade);
+                     diffuseColor.rgb = mix(diffuseColor.rgb, pbrPath, uPbrReady * uPbrBlend);
+                 }
+                 // Capillary darkening of damp rims & rainwater puddles
+                 diffuseColor.rgb *= mix(1.0, 0.74, dampRim * 0.55);
+                 diffuseColor.rgb *= mix(1.0, 0.62, puddleMask * 0.75);`
+            );
+
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <roughnessmap_fragment>',
+                `#include <roughnessmap_fragment>
+                 if (uPbrReady > 0.01) {
+                     float asphaltRough = texture2D(tAsphaltRough, vPathWorldPos.xz * 0.28).r;
+                     float dryPathRough = mix(0.88, clamp(asphaltRough * 0.95 + 0.08, 0.46, 0.92), asphaltMask);
+                     roughnessFactor = mix(roughnessFactor, dryPathRough, uPbrReady * 0.82);
+                 }
+                 roughnessFactor = mix(roughnessFactor, 0.38, dampRim * 0.65);
+                 roughnessFactor = mix(roughnessFactor, 0.12, puddleMask * 0.92);`
+            );
+
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <normal_fragment_maps>',
+                `#include <normal_fragment_maps>
+                 if (uPbrReady > 0.01) {
+                     vec2 nUv = vPathWorldPos.xz * 0.34;
+                     vec3 gNorm = texture2D(tGravelNorm, nUv).xyz * 2.0 - 1.0;
+                     vec3 aNorm = texture2D(tAsphaltNorm, nUv * 0.82).xyz * 2.0 - 1.0;
+                     vec3 pathN = mix(gNorm, aNorm, asphaltMask);
+                     float nWeight = uPbrReady * mix(0.70, 0.55, asphaltMask) * (1.0 - puddleMask * 0.92);
+                     pathN.xy *= nWeight;
+                     pathN.z = max(0.30, pathN.z);
+                     normal = normalize(tbn * normalize(pathN));
+                 }`
+            );
+        };
+        this.pathMaterials.push(pathMat);
+        this._wirePbrAssetLoader();
 
         // Generate Ribbon Mesh for Main Path
         const mainMesh = this.generateRibbonMesh(this.pathCurve, 120, 2.6, pathMat);
@@ -369,6 +557,7 @@ export class PathSystem {
             geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
             mat = mat.clone();
             mat.vertexColors = true;
+            this.pathMaterials.push(mat);
         }
         const mesh = new THREE.Mesh(geo, mat);
         mesh.receiveShadow = true;

@@ -40,6 +40,15 @@ export class ZenPondSystem {
         this.koiCount = 16;
         this.koiData = [];
         this.koiUniforms = null;
+        this._koiDummy = new THREE.Object3D();
+
+        // Koi Feeding State (Item 42)
+        this.onActivityComplete = null;
+        this._feedTarget = null;
+        this._pelletMesh = null;
+        this._pellets = [];
+        this._splashRing = null;
+        this._splashAge = 99;
 
         // Waterfall State
         this.waterfallUniforms = null;
@@ -107,8 +116,10 @@ export class ZenPondSystem {
         waterGeo.scale(this.radiusX, this.radiusZ, 1.0);
         waterGeo.rotateX(-Math.PI / 2);
 
-        // Natural translucent jade/teal water material matching Autumn Maple Valley
-        const waterMat = poolMaterial(false);
+        // Natural translucent jade/teal water material matching Autumn Maple Valley (Node-safe fallback)
+        const waterMat = typeof document !== 'undefined'
+            ? poolMaterial(false)
+            : new THREE.MeshStandardMaterial({ color: 0x1b6b64, transparent: true, opacity: 0.78, roughness: 0.2 });
 
         this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
         this.waterMesh.position.set(this.center.x, this.waterElevation + 0.02, this.center.z);
@@ -480,24 +491,158 @@ export class ZenPondSystem {
         this.group.add(lanternGroup);
     }
 
-    updateKoiPositions(time, playerPos = null) {
+    /**
+     * Item 42: Throw sinking koi food pellets toward the player's side of the pond,
+     * spawning a water splash ring and swarming all 16 koi toward the food!
+     */
+    feedKoi(game = null, opts = {}) {
+        const p = game?.player?.position;
+        let tx = this.center.x - this.radiusX * 0.42;
+        let tz = this.center.z;
+        if (p) {
+            const dx = p.x - this.center.x;
+            const dz = p.z - this.center.z;
+            const len = Math.hypot(dx, dz) || 1;
+            const nx = dx / len;
+            const nz = dz / len;
+            tx = this.center.x + nx * this.radiusX * 0.56;
+            tz = this.center.z + nz * this.radiusZ * 0.56;
+        }
+
+        this._ensureFeedingVisuals();
+        this._feedTarget = { x: tx, z: tz, remaining: 9.0, duration: 9.0 };
+
+        // Scatter 10 sinking pellets around the throw point
+        this._pellets.length = 0;
+        for (let i = 0; i < 10; i++) {
+            const ang = (i / 10) * Math.PI * 2 + (i % 3) * 0.25;
+            const r = 0.14 + (i % 4) * 0.16;
+            this._pellets.push({
+                x: tx + Math.cos(ang) * r,
+                z: tz + Math.sin(ang) * r,
+                y: this.waterElevation + 0.12 + (i % 3) * 0.04,
+                sinkSpeed: 0.055 + (i % 4) * 0.014,
+                age: 0,
+                life: 4.5 + (i % 3) * 1.1
+            });
+        }
+        if (this._pelletMesh) {
+            this._pelletMesh.visible = true;
+            this._updateFeedingVisuals(0);
+        }
+        if (this._splashRing) {
+            this._splashRing.position.set(tx, this.waterElevation + 0.04, tz);
+            this._splashRing.scale.setScalar(0.35);
+            this._splashRing.material.opacity = 0.78;
+            this._splashRing.visible = true;
+            this._splashAge = 0;
+        }
+
+        if (!opts.remote && typeof this.onActivityComplete === 'function') {
+            this.onActivityComplete('koi_feed', { x: tx, z: tz });
+        }
+        return { x: tx, z: tz };
+    }
+
+    _ensureFeedingVisuals() {
+        if (!this._pelletMesh) {
+            const geo = new THREE.SphereGeometry(0.042, 6, 5);
+            const mat = new THREE.MeshStandardMaterial({
+                color: 0xd9a14a,
+                roughness: 0.72,
+                metalness: 0.04
+            });
+            this._pelletMesh = new THREE.InstancedMesh(geo, mat, 10);
+            this._pelletMesh.name = 'ZenPondKoiPellets';
+            this._pelletMesh.castShadow = false;
+            this._pelletMesh.visible = false;
+            this._pelletMesh.frustumCulled = false;
+            this.group.add(this._pelletMesh);
+        }
+        if (!this._splashRing) {
+            const rGeo = new THREE.RingGeometry(0.14, 0.34, 24);
+            rGeo.rotateX(-Math.PI * 0.5);
+            const rMat = new THREE.MeshBasicMaterial({
+                color: 0xe8fbff,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            });
+            this._splashRing = new THREE.Mesh(rGeo, rMat);
+            this._splashRing.name = 'ZenPondFeedSplashRing';
+            this._splashRing.visible = false;
+            this._splashRing.renderOrder = 5;
+            this.group.add(this._splashRing);
+        }
+    }
+
+    _updateFeedingVisuals(dt) {
+        if (this._splashRing && this._splashAge < 1.35) {
+            this._splashAge += dt;
+            const u = Math.min(1, this._splashAge / 1.35);
+            this._splashRing.scale.setScalar(0.35 + u * 4.2);
+            this._splashRing.material.opacity = (1 - u) * 0.75;
+            if (u >= 1) this._splashRing.visible = false;
+        }
+        if (this._pelletMesh && this._pelletMesh.visible) {
+            let alive = 0;
+            const d = this._koiDummy;
+            for (let i = 0; i < this._pellets.length; i++) {
+                const pel = this._pellets[i];
+                pel.age += dt;
+                if (pel.age < pel.life) {
+                    alive++;
+                    pel.y = Math.max(this.waterElevation - 0.34, pel.y - pel.sinkSpeed * dt);
+                    const s = Math.max(0.05, 1 - (pel.age / pel.life) * 0.85);
+                    d.position.set(pel.x, pel.y, pel.z);
+                    d.rotation.set(0, 0, 0);
+                    d.scale.setScalar(s);
+                } else {
+                    d.position.set(0, -999, 0);
+                    d.scale.setScalar(0.001);
+                }
+                d.updateMatrix();
+                this._pelletMesh.setMatrixAt(i, d.matrix);
+            }
+            this._pelletMesh.instanceMatrix.needsUpdate = true;
+            if (alive === 0) this._pelletMesh.visible = false;
+        }
+    }
+
+    updateKoiPositions(time, playerPos = null, delta = 0.016) {
         if (!this.koiMesh) return;
 
-        const dummy = new THREE.Object3D();
+        const feed = this._feedTarget;
+        const feedStrength = feed && feed.remaining > 0
+            ? Math.min(1, feed.remaining / 1.8)
+            : 0;
+        const dummy = this._koiDummy;
+
         for (let i = 0; i < this.koiCount; i++) {
             const k = this.koiData[i];
-            
-            // Advance orbital swim angle around pond basin
-            k.angle += k.speed * 0.015;
-            
+
+            // Advance orbital swim angle around pond basin (faster when swarming food)
+            k.angle += k.speed * (0.015 * (1 + feedStrength * 0.95));
+
             // Subtle Lissajous perturbation
             let x = this.center.x + Math.cos(k.angle) * k.orbitRadiusX + Math.sin(k.angle * 2.3 + k.phase) * 0.4;
             let z = this.center.z + Math.sin(k.angle) * k.orbitRadiusZ + Math.cos(k.angle * 1.8 + k.phase) * 0.4;
             let y = this.waterElevation + k.depthOffset + Math.sin(time * 1.2 + k.phase) * 0.04;
 
-            // Eco-Cyber Reactivity: If player is standing within 6m of pond shore with active hologram,
-            // Koi gently veer toward the light source!
-            if (playerPos) {
+            // Swarm eagerly toward thrown koi food pellets!
+            if (feedStrength > 0.01) {
+                const swarmR = 0.45 + (i % 5) * 0.24;
+                const swarmAng = k.angle * 1.7 + k.phase;
+                const fx = feed.x + Math.cos(swarmAng) * swarmR;
+                const fz = feed.z + Math.sin(swarmAng) * swarmR;
+                const blend = feedStrength * 0.78;
+                x = x * (1 - blend) + fx * blend;
+                z = z * (1 - blend) + fz * blend;
+                y = y * (1 - blend * 0.65) + (this.waterElevation - 0.06) * (blend * 0.65);
+            } else if (playerPos) {
+                // Eco-Cyber Reactivity: If player is standing within 6m of pond shore with active hologram,
+                // Koi gently veer toward the light source!
                 const distToPlayer = Math.hypot(playerPos.x - this.center.x, playerPos.z - this.center.z);
                 if (distToPlayer < 7.5) {
                     const steerX = (playerPos.x - x) * 0.08;
@@ -509,8 +654,15 @@ export class ZenPondSystem {
 
             // Derive heading forward vector for natural orientation
             const nextAngle = k.angle + 0.05;
-            const nextX = this.center.x + Math.cos(nextAngle) * k.orbitRadiusX;
-            const nextZ = this.center.z + Math.sin(nextAngle) * k.orbitRadiusZ;
+            let nextX = this.center.x + Math.cos(nextAngle) * k.orbitRadiusX;
+            let nextZ = this.center.z + Math.sin(nextAngle) * k.orbitRadiusZ;
+            if (feedStrength > 0.01) {
+                const swarmR = 0.45 + (i % 5) * 0.24;
+                const nextSwarmAng = nextAngle * 1.7 + k.phase;
+                const blend = feedStrength * 0.78;
+                nextX = nextX * (1 - blend) + (feed.x + Math.cos(nextSwarmAng) * swarmR) * blend;
+                nextZ = nextZ * (1 - blend) + (feed.z + Math.sin(nextSwarmAng) * swarmR) * blend;
+            }
             const heading = Math.atan2(nextX - x, nextZ - z);
 
             dummy.position.set(x, y, z);
@@ -524,9 +676,16 @@ export class ZenPondSystem {
     }
 
     update(delta, timeOfDay = null, playerPos = null) {
-        const time = performance.now() * 0.001;
+        const dt = Math.min(Math.max(delta || 0, 0), 0.1);
+        const time = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
 
-        if (this.waterMesh) updatePool(this.waterMesh, time, timeOfDay);
+        if (this._feedTarget) {
+            this._feedTarget.remaining = Math.max(0, this._feedTarget.remaining - dt);
+            if (this._feedTarget.remaining <= 0) this._feedTarget = null;
+        }
+        this._updateFeedingVisuals(dt);
+
+        if (this.waterMesh?.material?.userData?.poolUniforms) updatePool(this.waterMesh, time, timeOfDay);
         // Update Waterfall Shaders
         if (this.waterfallUniforms) {
             this.waterfallUniforms.uTime.value = time;
@@ -544,6 +703,6 @@ export class ZenPondSystem {
         }
 
         // Update Swimming Koi transforms along paths
-        this.updateKoiPositions(time, playerPos);
+        this.updateKoiPositions(time, playerPos, dt);
     }
 }

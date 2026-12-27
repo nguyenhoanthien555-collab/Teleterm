@@ -1,14 +1,19 @@
 import * as THREE from 'three';
 
+const nowSec = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+const isViLang = () => typeof window !== 'undefined' && window.TeleTermI18n?.getLanguage?.() === 'vi';
+
 /**
- * WILDLIFE & LIVING ECOSYSTEM (CHIM MUÔNG, CÔN TRÙNG & ÂM THANH KHÔNG GIAN)
+ * WILDLIFE & LIVING ECOSYSTEM (CHIM MUÔNG, CÔN TRÙNG, MÈO ĐỀN THỜ & ÂM THANH KHÔNG GIAN)
  * Part of TeleTerm Living World & In-World 3D Hologram Ecosystem.
- * 
+ *
  * Features:
- * - 48 Soaring Flocking Birds with Boids algorithm & GPU Vertex Shader wing flapping
+ * - 48 Soaring Flocking Birds with Boids algorithm & GPU Vertex Shader wing flapping (castShadow = false)
  * - 12 Perching Birds on branches and roofs with proximity takeoff FSM
- * - Diurnal Insects: Daytime Fluttering Butterflies & Nighttime Bioluminescent Fireflies
- * - 3D Positional Spatial Audio for waterfalls, flapping wings, and birdsong
+ * - Pettable Shrine Cats (calico & white) near temple stone steps / Hub & coastal seawall with purr synth + heart burst
+ * - Delicate Flower Butterflies drifting near meadow & sakura blossoms (instanced, castShadow = false)
+ * - Tiny Coastal Sand Crabs skittering along the wet beach shoreline (instanced, castShadow = false)
+ * - Diurnal Insects & Nighttime Bioluminescent Fireflies
  */
 export class WildlifeSystem {
     constructor(scene, terrainSystem, ambientAudio = null) {
@@ -46,6 +51,25 @@ export class WildlifeSystem {
         this.insectData = [];
         this.insectUniforms = null;
 
+        // Delicate Meadow & Sakura Flower Butterflies (batched InstancedMesh, castShadow = false)
+        this.butterflyMesh = null;
+        this.butterflyCount = 24;
+        this.butterflyData = [];
+        this.butterflyUniforms = null;
+
+        // Tiny Coastal Sand Crabs along wet shoreline (batched InstancedMesh, castShadow = false)
+        this.crabMesh = null;
+        this.crabCount = 16;
+        this.crabData = [];
+
+        // Pettable Shrine Cats (Item 52) + Pooled Happy Heart Burst Particles
+        this.cats = [];
+        this.catGroup = new THREE.Group();
+        this.catGroup.name = 'ShrineCats';
+        this.heartPoolSize = 36;
+        this.heartParticles = [];
+        this.heartMesh = null;
+
         // 3D Spatial Audio Nodes
         this.audioCtx = null;
         this.waterfallPanner = null;
@@ -60,6 +84,7 @@ export class WildlifeSystem {
         this._scratchTargetForce = new THREE.Vector3();
         this._scratchBoundForce = new THREE.Vector3();
         this._dummy = new THREE.Object3D();
+        this._scratchColor = new THREE.Color();
     }
 
     build() {
@@ -72,7 +97,17 @@ export class WildlifeSystem {
         // 3. Build Butterflies & Fireflies
         this.buildInsects();
 
-        // 4. Initialize Spatial Nature Audio
+        // 4. Build Delicate Meadow / Sakura Butterflies
+        this.buildFlowerButterflies();
+
+        // 5. Build Tiny Coastal Sand Crabs
+        this.buildCoastalCrabs();
+
+        // 6. Build Pettable Shrine Cats + Happy Heart Burst Pool
+        this.buildShrineCats();
+        this.buildHeartParticles();
+
+        // 7. Initialize Spatial Nature Audio
         this.initSpatialAudio();
 
         this.scene.add(this.group);
@@ -299,7 +334,7 @@ export class WildlifeSystem {
         });
 
         this.birdInstancedMesh = new THREE.InstancedMesh(birdGeo, birdMat, this.flockCount);
-        this.birdInstancedMesh.castShadow = true;
+        this.birdInstancedMesh.castShadow = false;
         this.birdInstancedMesh.frustumCulled = false;
 
         // Initialize Boids Agents
@@ -530,6 +565,7 @@ export class WildlifeSystem {
         });
 
         this.insectMesh = new THREE.InstancedMesh(insectGeo, insectMat, this.insectCount);
+        this.insectMesh.castShadow = false;
         this.insectMesh.frustumCulled = false;
 
         for (let i = 0; i < this.insectCount; i++) {
@@ -546,6 +582,500 @@ export class WildlifeSystem {
         }
 
         this.group.add(this.insectMesh);
+    }
+
+    buildFlowerButterflies() {
+        // Articulated twin-wing stylized butterfly geometry (1 batched draw call, castShadow = false)
+        const geo = new THREE.BufferGeometry();
+        const verts = new Float32Array([
+            // Left forewing & hindwing
+            0.0, 0.0, 0.03,
+            -0.11, 0.02, -0.05,
+            -0.09, 0.01, 0.06,
+            0.0, 0.0, -0.04,
+            // Right forewing & hindwing
+            0.0, 0.0, 0.03,
+            0.09, 0.01, 0.06,
+            0.11, 0.02, -0.05,
+            0.0, 0.0, -0.04
+        ]);
+        const indices = [
+            0, 1, 2, 0, 3, 1,
+            4, 5, 6, 4, 6, 7
+        ];
+        geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+
+        this.butterflyUniforms = {
+            uTime: { value: 0 },
+            uOpacity: { value: 0.92 }
+        };
+
+        const mat = new THREE.ShaderMaterial({
+            uniforms: this.butterflyUniforms,
+            vertexShader: `
+                uniform float uTime;
+                varying vec3 vCol;
+                void main() {
+                    vec3 pos = position;
+                    float id = float(gl_InstanceID);
+                    float flap = sin(uTime * 15.5 + id * 1.9);
+                    float side = sign(pos.x);
+                    if (abs(pos.x) > 0.005) {
+                        float angle = flap * 0.95 * side;
+                        float c = cos(angle);
+                        float s = sin(angle);
+                        float nx = pos.x * c - pos.y * s;
+                        float ny = pos.x * s + pos.y * c;
+                        pos.x = nx;
+                        pos.y = ny;
+                    }
+                    #ifdef USE_INSTANCING_COLOR
+                        vCol = instanceColor;
+                    #else
+                        vCol = vec3(0.99, 0.78, 0.85);
+                    #endif
+                    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(pos, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform float uOpacity;
+                varying vec3 vCol;
+                void main() {
+                    gl_FragColor = vec4(vCol, uOpacity);
+                }
+            `,
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide
+        });
+
+        this.butterflyMesh = new THREE.InstancedMesh(geo, mat, this.butterflyCount);
+        this.butterflyMesh.name = 'FlowerButterflies';
+        this.butterflyMesh.castShadow = false;
+        this.butterflyMesh.receiveShadow = false;
+        this.butterflyMesh.frustumCulled = false;
+
+        const zones = [
+            { x: 13.5, z: -18.5, r: 6.5 }, // Cherry grove & Hub sakura blossoms
+            { x: 5.5, z: -6.5, r: 6.0 },   // Wayside sakura meadow
+            { x: -21.0, z: -24.0, r: 5.5 }, // Wisteria pavilion blossoms
+            { x: 36.0, z: -26.0, r: 6.0 }  // Zen pond maple meadow
+        ];
+        const palette = [0xffb7ce, 0xfef08a, 0xbae6fd, 0xfef3c7, 0xd8b4fe];
+
+        this.butterflyData = [];
+        for (let i = 0; i < this.butterflyCount; i++) {
+            const z = zones[i % zones.length];
+            const ang = (i / this.butterflyCount) * Math.PI * 2 + Math.random() * 0.6;
+            const rad = 0.8 + Math.random() * z.r;
+            const cx = z.x + Math.cos(ang) * rad;
+            const cz = z.z + Math.sin(ang) * rad;
+            const groundY = this.terrain?.getTerrainHeight ? this.terrain.getTerrainHeight(cx, cz) : 0.4;
+            this.butterflyData.push({
+                cx,
+                cy: groundY + 0.75 + Math.random() * 1.4,
+                cz,
+                radius: 0.9 + Math.random() * 1.6,
+                speed: 0.7 + Math.random() * 0.7,
+                phase: Math.random() * Math.PI * 2,
+                scale: 0.85 + Math.random() * 0.5
+            });
+            this._scratchColor.setHex(palette[i % palette.length]);
+            this.butterflyMesh.setColorAt(i, this._scratchColor);
+        }
+        if (this.butterflyMesh.instanceColor) this.butterflyMesh.instanceColor.needsUpdate = true;
+        this.group.add(this.butterflyMesh);
+    }
+
+    buildCoastalCrabs() {
+        // Tiny sculpted sand crab (carapace + raised claws in 1 tiny BufferGeometry, instanced, castShadow = false)
+        const geo = new THREE.BufferGeometry();
+        const verts = new Float32Array([
+            // Carapace diamond prism (top & bottom)
+            0.0, 0.08, -0.07,   // 0 front
+            0.11, 0.06, 0.0,    // 1 right
+            0.0, 0.07, 0.07,    // 2 back
+            -0.11, 0.06, 0.0,   // 3 left
+            0.0, 0.11, 0.0,     // 4 crown
+            0.0, 0.02, 0.0,     // 5 belly
+            // Left pincer claw
+            -0.13, 0.07, -0.09, // 6
+            -0.08, 0.10, -0.13, // 7
+            -0.06, 0.05, -0.08, // 8
+            // Right pincer claw
+            0.13, 0.07, -0.09,  // 9
+            0.08, 0.10, -0.13,  // 10
+            0.06, 0.05, -0.08   // 11
+        ]);
+        const indices = [
+            4, 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0,
+            5, 1, 0, 5, 2, 1, 5, 3, 2, 5, 0, 3,
+            6, 7, 8, 6, 8, 7,
+            9, 10, 11, 9, 11, 10
+        ];
+        geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0xe76f51,
+            roughness: 0.45,
+            metalness: 0.08
+        });
+
+        this.crabMesh = new THREE.InstancedMesh(geo, mat, this.crabCount);
+        this.crabMesh.name = 'CoastalSandCrabs';
+        this.crabMesh.castShadow = false;
+        this.crabMesh.receiveShadow = false;
+        this.crabMesh.frustumCulled = false;
+
+        const crabTints = [0xe76f51, 0xf4a261, 0xd95d39, 0xe9c46a];
+        this.crabData = [];
+        for (let i = 0; i < this.crabCount; i++) {
+            const x = -22 + (i / this.crabCount) * 52 + (Math.random() - 0.5) * 2.5;
+            const z = 67.2 + Math.random() * 4.4;
+            const y = this.terrain?.getTerrainHeight ? this.terrain.getTerrainHeight(x, z) : 0.04;
+            this.crabData.push({
+                homeX: x,
+                homeZ: z,
+                x,
+                y,
+                z,
+                dir: Math.random() > 0.5 ? 1 : -1,
+                speed: 0.45 + Math.random() * 0.45,
+                pauseTimer: Math.random() * 2.5,
+                phase: Math.random() * Math.PI * 2,
+                scale: 0.78 + Math.random() * 0.45
+            });
+            this._scratchColor.setHex(crabTints[i % crabTints.length]);
+            this.crabMesh.setColorAt(i, this._scratchColor);
+        }
+        if (this.crabMesh.instanceColor) this.crabMesh.instanceColor.needsUpdate = true;
+        this.group.add(this.crabMesh);
+    }
+
+    _createCatVisual(coatType) {
+        const root = new THREE.Group();
+        const isCalico = coatType === 'calico';
+        const baseColor = isCalico ? 0xfaf3e6 : 0xfafaf9;
+        const patchOrange = 0xd97736;
+        const patchCharcoal = 0x2f2a28;
+        const collarRed = isCalico ? 0xc83e2b : 0x2d7d6f;
+
+        const bodyMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.78, metalness: 0.02 });
+        const orangeMat = new THREE.MeshStandardMaterial({ color: patchOrange, roughness: 0.78 });
+        const darkMat = new THREE.MeshStandardMaterial({ color: patchCharcoal, roughness: 0.72 });
+        const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf4a5b5, roughness: 0.65 });
+        const collarMat = new THREE.MeshStandardMaterial({ color: collarRed, roughness: 0.5 });
+        const bellMat = new THREE.MeshStandardMaterial({ color: 0xf5c542, roughness: 0.3, metalness: 0.7 });
+
+        // Resting curled torso (loaf pose)
+        const torso = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), bodyMat);
+        torso.scale.set(0.95, 0.76, 1.32);
+        torso.position.set(0, 0.145, 0);
+        torso.castShadow = false;
+        root.add(torso);
+
+        if (isCalico) {
+            const p1 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), orangeMat);
+            p1.scale.set(1.05, 0.7, 1.15);
+            p1.position.set(0.08, 0.19, -0.02);
+            p1.castShadow = false;
+            root.add(p1);
+            const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), darkMat);
+            p2.scale.set(1.0, 0.72, 1.05);
+            p2.position.set(-0.085, 0.185, 0.06);
+            p2.castShadow = false;
+            root.add(p2);
+        }
+
+        // Collar & golden suzu bell
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.016, 6, 14), collarMat);
+        collar.rotation.x = Math.PI * 0.42;
+        collar.position.set(0, 0.24, 0.155);
+        collar.castShadow = false;
+        root.add(collar);
+        const bell = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), bellMat);
+        bell.position.set(0, 0.20, 0.245);
+        bell.castShadow = false;
+        root.add(bell);
+
+        // Articulated Head Group
+        const headGroup = new THREE.Group();
+        headGroup.position.set(0, 0.285, 0.185);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), bodyMat);
+        head.scale.set(1.06, 0.94, 0.96);
+        head.castShadow = false;
+        headGroup.add(head);
+
+        // Ears
+        const earGeo = new THREE.ConeGeometry(0.044, 0.095, 4);
+        const earL = new THREE.Mesh(earGeo, isCalico ? orangeMat : bodyMat);
+        earL.position.set(0.068, 0.105, -0.005);
+        earL.rotation.z = -0.24;
+        earL.castShadow = false;
+        const earR = new THREE.Mesh(earGeo, isCalico ? darkMat : bodyMat);
+        earR.position.set(-0.068, 0.105, -0.005);
+        earR.rotation.z = 0.24;
+        earR.castShadow = false;
+        headGroup.add(earL, earR);
+
+        // Nose & eyes
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), pinkMat);
+        nose.position.set(0, -0.012, 0.118);
+        const eyeGeo = new THREE.SphereGeometry(0.015, 6, 6);
+        const eyeL = new THREE.Mesh(eyeGeo, darkMat);
+        eyeL.position.set(0.046, 0.015, 0.105);
+        const eyeR = new THREE.Mesh(eyeGeo, darkMat);
+        eyeR.position.set(-0.046, 0.015, 0.105);
+        headGroup.add(nose, eyeL, eyeR);
+        root.add(headGroup);
+
+        // Articulated Swishing Tail
+        const tailGroup = new THREE.Group();
+        tailGroup.position.set(0, 0.14, -0.22);
+        const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.032, 0.28, 7), isCalico ? darkMat : bodyMat);
+        tail.position.set(0, 0.11, -0.07);
+        tail.rotation.x = -0.68;
+        tail.castShadow = false;
+        tailGroup.add(tail);
+        root.add(tailGroup);
+
+        return { root, headGroup, tailGroup };
+    }
+
+    buildShrineCats() {
+        const specs = [
+            {
+                id: 'cat_hub_calico',
+                name: 'Mikan',
+                nameVi: 'Mèo Tam Thể Mikan',
+                coat: 'calico',
+                x: 13.35,
+                z: -10.1,
+                rotY: -1.15,
+                spot: 'Hub Steps'
+            },
+            {
+                id: 'cat_shrine_white',
+                name: 'Yuki',
+                nameVi: 'Mèo Trắng Yuki',
+                coat: 'white',
+                x: -3.4,
+                z: -19.5,
+                rotY: 0.42,
+                spot: 'Shrine Stone Steps'
+            },
+            {
+                id: 'cat_seawall_calico',
+                name: 'Nami',
+                nameVi: 'Mèo Bờ Biển Nami',
+                coat: 'calico',
+                x: 7.4,
+                z: 73.2,
+                rotY: 2.55,
+                spot: 'Coastal Seawall'
+            }
+        ];
+
+        this.cats = [];
+        for (const s of specs) {
+            const groundY = this.terrain?.getTerrainHeight ? this.terrain.getTerrainHeight(s.x, s.z) : 0;
+            const visual = this._createCatVisual(s.coat);
+            visual.root.name = `ShrineCat_${s.id}`;
+            visual.root.position.set(s.x, groundY, s.z);
+            visual.root.rotation.y = s.rotY;
+            this.catGroup.add(visual.root);
+
+            this.cats.push({
+                id: s.id,
+                name: s.name,
+                nameVi: s.nameVi,
+                coat: s.coat,
+                spot: s.spot,
+                position: new THREE.Vector3(s.x, groundY, s.z),
+                rotY: s.rotY,
+                visual,
+                phase: Math.random() * Math.PI * 2,
+                happyTimer: 0,
+                cooldownUntil: 0,
+                petCount: 0
+            });
+        }
+
+        this.group.add(this.catGroup);
+    }
+
+    buildHeartParticles() {
+        // Stylized faceted heart geometry for happy petting burst (1 batched draw call, castShadow = false)
+        const geo = new THREE.BufferGeometry();
+        const verts = new Float32Array([
+            0.0, -0.085, 0.0,     // 0 bottom tip
+            -0.085, 0.02, 0.0,    // 1 left outer
+            -0.045, 0.08, 0.0,    // 2 left lobe
+            0.0, 0.035, 0.0,      // 3 center dip
+            0.045, 0.08, 0.0,     // 4 right lobe
+            0.085, 0.02, 0.0      // 5 right outer
+        ]);
+        const indices = [
+            0, 3, 1, 1, 3, 2,
+            0, 5, 3, 3, 5, 4
+        ];
+        geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.92,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+
+        this.heartMesh = new THREE.InstancedMesh(geo, mat, this.heartPoolSize);
+        this.heartMesh.name = 'CatHeartParticles';
+        this.heartMesh.castShadow = false;
+        this.heartMesh.frustumCulled = false;
+
+        this.heartParticles = [];
+        for (let i = 0; i < this.heartPoolSize; i++) {
+            this.heartParticles.push({
+                active: false,
+                age: 0,
+                life: 1.4,
+                pos: new THREE.Vector3(0, -100, 0),
+                vel: new THREE.Vector3(),
+                phase: Math.random() * Math.PI * 2
+            });
+            this._dummy.position.set(0, -100, 0);
+            this._dummy.scale.setScalar(0.0001);
+            this._dummy.updateMatrix();
+            this.heartMesh.setMatrixAt(i, this._dummy.matrix);
+            this._scratchColor.setHex(i % 3 === 0 ? 0xfcd34d : 0xfb7185);
+            this.heartMesh.setColorAt(i, this._scratchColor);
+        }
+        this.heartMesh.instanceMatrix.needsUpdate = true;
+        if (this.heartMesh.instanceColor) this.heartMesh.instanceColor.needsUpdate = true;
+        this.group.add(this.heartMesh);
+    }
+
+    _spawnHeartBurst(origin, count = 7) {
+        let spawned = 0;
+        for (let i = 0; i < this.heartParticles.length && spawned < count; i++) {
+            const p = this.heartParticles[i];
+            if (p.active) continue;
+            const ang = (spawned / count) * Math.PI * 2 + Math.random() * 0.4;
+            p.active = true;
+            p.age = 0;
+            p.life = 1.15 + Math.random() * 0.55;
+            p.pos.set(
+                origin.x + Math.cos(ang) * 0.12,
+                origin.y + 0.45 + Math.random() * 0.12,
+                origin.z + Math.sin(ang) * 0.12
+            );
+            p.vel.set(Math.cos(ang) * 0.28, 0.72 + Math.random() * 0.35, Math.sin(ang) * 0.28);
+            p.phase = Math.random() * Math.PI * 2;
+            spawned++;
+        }
+    }
+
+    _playCatMeowFallback() {
+        if (typeof window === 'undefined') return;
+        try {
+            const ctx = window.getSharedAudioContext?.() || window.audioContextManager?.getContext?.() || null;
+            if (!ctx || ctx.state !== 'running') return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.exponentialRampToValueAtTime(840, now + 0.12);
+            osc.frequency.exponentialRampToValueAtTime(580, now + 0.36);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.09, now + 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
+            osc.connect(gain).connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.42);
+        } catch (_) {}
+    }
+
+    /**
+     * Returns an interactive prompt when the player is near a pettable shrine cat.
+     */
+    getPetPrompt(playerPos) {
+        if (!playerPos || !this.cats.length) return null;
+        let nearest = null;
+        let nearestDist = 2.45;
+        for (const cat of this.cats) {
+            const d = Math.hypot(playerPos.x - cat.position.x, playerPos.z - cat.position.z);
+            if (d < nearestDist) {
+                nearestDist = d;
+                nearest = cat;
+            }
+        }
+        if (!nearest) return null;
+        const now = nowSec();
+        const cooldownRemaining = Math.max(0, nearest.cooldownUntil - now);
+        const vi = isViLang();
+        const label = vi ? `Vuốt ve ${nearest.nameVi}` : `Pet ${nearest.name} the Shrine Cat`;
+        return {
+            id: `pet_cat_${nearest.id}`,
+            catId: nearest.id,
+            type: 'pet_cat',
+            actionId: 'pet_cat',
+            key: 'E',
+            label,
+            text: `[E] ${label}`,
+            pos: { x: nearest.position.x, y: nearest.position.y + 0.72, z: nearest.position.z },
+            cooldownRemaining,
+            trigger: (game) => this.petCat(nearest.id, game)
+        };
+    }
+
+    /**
+     * Pet a shrine cat: triggers purr/meow synth, heart burst particles, PetCat emote, and cooldown.
+     */
+    petCat(catId, game = null) {
+        const cat = this.cats.find(c => c.id === catId) || this.cats[0];
+        if (!cat) return { ok: false, reason: 'not_found' };
+
+        const now = nowSec();
+        if (now < cat.cooldownUntil) {
+            return { ok: false, reason: 'cooldown', cooldownRemaining: cat.cooldownUntil - now, catId: cat.id };
+        }
+
+        cat.cooldownUntil = now + 3.5;
+        cat.happyTimer = 2.6;
+        cat.petCount += 1;
+
+        this._spawnHeartBurst(cat.position, 8);
+
+        const audio = this.ambientAudio || (typeof window !== 'undefined' ? window.ambientWorldAudio : null);
+        if (audio && typeof audio.playCatMeow === 'function') {
+            audio.playCatMeow(cat.position);
+        } else {
+            this._playCatMeowFallback();
+        }
+
+        const ret = game?.retargeter || game?.playerRetargeter;
+        if (ret && typeof ret.setAnimation === 'function') {
+            ret.setAnimation('PetCat');
+        }
+
+        if (game && typeof game.onToast === 'function') {
+            const vi = isViLang();
+            game.onToast(
+                vi ? `${cat.nameVi} kêu rừ rừ đầy hạnh phúc!` : `${cat.name} purrs happily!`,
+                'success'
+            );
+        }
+
+        return { ok: true, catId: cat.id, name: cat.name, petCount: cat.petCount };
     }
 
     initSpatialAudio() {
@@ -743,9 +1273,151 @@ export class WildlifeSystem {
         }
     }
 
+    updateFlowerButterflies(delta, time, isNight) {
+        if (!this.butterflyMesh) return;
+        this.butterflyMesh.visible = !isNight;
+        if (isNight) return;
+
+        const dummy = this._dummy;
+        for (let i = 0; i < this.butterflyData.length; i++) {
+            const b = this.butterflyData[i];
+            const t = time * b.speed + b.phase;
+            const x = b.cx + Math.sin(t) * b.radius;
+            const z = b.cz + Math.sin(t * 1.65) * (b.radius * 0.72);
+            const y = b.cy + Math.sin(t * 2.4) * 0.32;
+            const vx = Math.cos(t) * b.radius;
+            const vz = Math.cos(t * 1.65) * b.radius * 0.72 * 1.65;
+
+            dummy.position.set(x, y, z);
+            dummy.rotation.set(0.08 * Math.sin(t * 2.4), Math.atan2(vx, vz), 0);
+            dummy.scale.setScalar(b.scale);
+            dummy.updateMatrix();
+            this.butterflyMesh.setMatrixAt(i, dummy.matrix);
+        }
+        this.butterflyMesh.instanceMatrix.needsUpdate = true;
+        if (this.butterflyUniforms) {
+            this.butterflyUniforms.uTime.value = time;
+        }
+    }
+
+    updateCoastalCrabs(delta, time, playerPos) {
+        if (!this.crabMesh) return;
+        const dummy = this._dummy;
+
+        for (let i = 0; i < this.crabData.length; i++) {
+            const c = this.crabData[i];
+            let moveSpeed = c.speed;
+
+            if (playerPos) {
+                const dx = c.x - playerPos.x;
+                const dz = c.z - playerPos.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist < 3.4 && dist > 0.01) {
+                    // Skitter sideways quickly away from player
+                    c.dir = dx >= 0 ? 1 : -1;
+                    moveSpeed = 1.95;
+                    c.pauseTimer = 0;
+                }
+            }
+
+            if (c.pauseTimer > 0) {
+                c.pauseTimer -= delta;
+            } else {
+                c.x += c.dir * moveSpeed * delta;
+                if (Math.abs(c.x - c.homeX) > 3.2) {
+                    c.dir *= -1;
+                    c.pauseTimer = 0.6 + Math.random() * 1.4;
+                }
+                c.z = c.homeZ + Math.sin(time * 2.2 + c.phase) * 0.25;
+                c.y = this.terrain?.getTerrainHeight ? this.terrain.getTerrainHeight(c.x, c.z) : 0.04;
+            }
+
+            const wobble = c.pauseTimer > 0 ? 0 : Math.sin(time * 22.0 + c.phase) * 0.14;
+            dummy.position.set(c.x, c.y + 0.015, c.z);
+            dummy.rotation.set(0, c.dir > 0 ? 0.12 : -0.12, wobble);
+            dummy.scale.setScalar(c.scale);
+            dummy.updateMatrix();
+            this.crabMesh.setMatrixAt(i, dummy.matrix);
+        }
+        this.crabMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    updateShrineCatsAndHearts(delta, time, playerPos) {
+        for (let i = 0; i < this.cats.length; i++) {
+            const cat = this.cats[i];
+            const { root, headGroup, tailGroup } = cat.visual;
+            const happy = cat.happyTimer > 0;
+            if (happy) {
+                cat.happyTimer = Math.max(0, cat.happyTimer - delta);
+            }
+
+            const breath = Math.sin(time * (happy ? 7.5 : 2.1) + cat.phase);
+            const purrBounce = happy ? Math.abs(Math.sin(time * 9.0)) * 0.028 : 0;
+            root.position.y = cat.position.y + purrBounce;
+
+            if (tailGroup) {
+                const tailAmp = happy ? 0.45 : 0.18;
+                const tailFreq = happy ? 7.0 : 1.7;
+                tailGroup.rotation.z = Math.sin(time * tailFreq + cat.phase) * tailAmp;
+                tailGroup.rotation.x = happy ? 0.25 : 0;
+            }
+
+            if (headGroup) {
+                let targetYaw = Math.sin(time * 0.65 + cat.phase) * 0.18;
+                let targetPitch = happy ? -0.18 + breath * 0.08 : 0.04 + breath * 0.03;
+                if (playerPos) {
+                    const dx = playerPos.x - cat.position.x;
+                    const dz = playerPos.z - cat.position.z;
+                    if (Math.hypot(dx, dz) < 4.5) {
+                        let localYaw = Math.atan2(dx, dz) - cat.rotY;
+                        while (localYaw > Math.PI) localYaw -= Math.PI * 2;
+                        while (localYaw < -Math.PI) localYaw += Math.PI * 2;
+                        targetYaw = THREE.MathUtils.clamp(localYaw, -0.75, 0.75);
+                    }
+                }
+                headGroup.rotation.y += (targetYaw - headGroup.rotation.y) * Math.min(1, delta * 6.0);
+                headGroup.rotation.x += (targetPitch - headGroup.rotation.x) * Math.min(1, delta * 6.0);
+                headGroup.rotation.z = happy ? Math.sin(time * 6.5) * 0.14 : 0;
+            }
+        }
+
+        if (this.heartMesh && this.heartParticles.length) {
+            const dummy = this._dummy;
+            let dirty = false;
+            for (let i = 0; i < this.heartParticles.length; i++) {
+                const p = this.heartParticles[i];
+                if (!p.active) continue;
+                dirty = true;
+                p.age += delta;
+                if (p.age >= p.life) {
+                    p.active = false;
+                    dummy.position.set(0, -100, 0);
+                    dummy.scale.setScalar(0.0001);
+                    dummy.updateMatrix();
+                    this.heartMesh.setMatrixAt(i, dummy.matrix);
+                    continue;
+                }
+                const t = p.age / p.life;
+                p.pos.addScaledVector(p.vel, delta);
+                p.pos.x += Math.sin(time * 6.0 + p.phase) * 0.004;
+                const scale = Math.sin(t * Math.PI) * 1.15;
+                dummy.position.copy(p.pos);
+                dummy.rotation.set(0, time * 2.2 + p.phase, 0);
+                dummy.scale.setScalar(Math.max(0.001, scale));
+                dummy.updateMatrix();
+                this.heartMesh.setMatrixAt(i, dummy.matrix);
+            }
+            if (dirty) {
+                this.heartMesh.instanceMatrix.needsUpdate = true;
+            }
+        }
+    }
+
     update(delta, timeOfDay = null, playerPos = null) {
-        const time = performance.now() * 0.001;
-        const isNight = timeOfDay ? (timeOfDay < 0.25 || timeOfDay > 0.75) : false;
+        const time = nowSec();
+        const isNight = timeOfDay !== null
+            ? (timeOfDay > 1.0 ? (timeOfDay < 5.5 || timeOfDay > 19.0) : (timeOfDay < 0.25 || timeOfDay > 0.75))
+            : false;
 
         // 1. Update Flocking Boids
         if (this.birdUniforms) {
@@ -758,8 +1430,15 @@ export class WildlifeSystem {
 
         // 3. Update Butterflies & Fireflies
         this.updateInsects(delta, time, isNight);
+        this.updateFlowerButterflies(delta, time, isNight);
 
-        // 4. Update Audio Listener Position in 3D Space
+        // 4. Update Coastal Sand Crabs
+        this.updateCoastalCrabs(delta, time, playerPos);
+
+        // 5. Update Pettable Shrine Cats & Happy Heart Particles
+        this.updateShrineCatsAndHearts(delta, time, playerPos);
+
+        // 6. Update Audio Listener Position in 3D Space
         if (this.audioCtx && playerPos && this.audioCtx.listener) {
             if (this.audioCtx.listener.positionX) {
                 this.audioCtx.listener.positionX.value = playerPos.x;
