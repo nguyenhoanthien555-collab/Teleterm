@@ -33,7 +33,7 @@ import { ItomoriSystem } from './itomori-system.js';
 import { UmiharaRailwaySystem } from './umihara-railway-system.js';
 import { ExpansionBiomeSystem } from './expansion-biome-system.js';
 
-const DYNAMIC_EXPANSION_NAMES = /^(AburayaNoren|AburayaSteam|AburayaTimber_Halos|AburayaCreek|AburayaWaterfall|ItomoriCalderaLake|GoshinbokuShrine_Halos|GoshinbokuPrayerMotes|WisteriaBlossomRacemes|WisteriaRainPond|TwilightSeaTrain|TwilightTrain_Glass|FumikiriBarriers|FumikiriLamps|SixthStation_Halo|SuzumeGatePortal|SuzumeGateWater|SuzumeGateGodRays|WeatheringGateMotes|ExpansionSusuki|ExpansionMist)$/;
+const DYNAMIC_EXPANSION_NAMES = /^(AburayaNoren|AburayaSteam|AburayaTimber_Halos|AburayaCreek|AburayaWaterfall|ItomoriCalderaLake|GoshinbokuShrine_Halos|GoshinbokuPrayerMotes|GoshinbokuGodRays|GoshinbokuCanopy_Needles|WisteriaBlossomRacemes|WisteriaRainPond|TwilightSeaTrain|TwilightTrain_Glass|Enoden305Train|EnodenTrain_Solid|EnodenTrain_Light|FumikiriBarriers|FumikiriLamps|SixthStation_Halo|SuzumeGatePortal|SuzumeGateWater|SuzumeGateGodRays|WeatheringGateMotes|ExpansionSusuki|ExpansionMist)$/;
 
 /**
  * WORLD COMPOSITION ORCHESTRATOR (MASTER SPEC V3 ENGINE)
@@ -323,6 +323,8 @@ export class WorldComposition {
             this.itomori?.motePoints,
             this.itomori?.haloPoints,
             this.umihara?.trainGroup,
+            this.umihara?.enodenGroup,
+            this.umihara?.enodenLightMesh,
             this.umihara?.barrierInstanced,
             this.umihara?.lampInstanced,
             this.umihara?.stationHaloPoints

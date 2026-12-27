@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const TEX_SIZE = 256;
+const TEX_SIZE = 512;
+const TEX_SHIFT = 9;
+const TEX_MASK = TEX_SIZE - 1;
 const TEX_COUNT = TEX_SIZE * TEX_SIZE;
 const ALLOWED_ATTRS = new Set(['position', 'normal', 'uv', 'color']);
 
@@ -20,8 +22,8 @@ function createNoiseField(seedInit) {
         const mask = (TEX_SIZE / step) - 1;
         const a = x0 & mask;
         const b = (x0 + 1) & mask;
-        const p = (y0 & mask) * TEX_SIZE;
-        const q = ((y0 + 1) & mask) * TEX_SIZE;
+        const p = (y0 & mask) << TEX_SHIFT;
+        const q = ((y0 + 1) & mask) << TEX_SHIFT;
         const tx = u - x0;
         const ty = v - y0;
         const top = values[p + a] * (1 - tx) + values[p + b] * tx;
@@ -31,8 +33,9 @@ function createNoiseField(seedInit) {
     return { values, sample };
 }
 
-function finalizeTexture(pixels) {
+function finalizeDataMap(pixels, colorSpace = null) {
     const tex = new THREE.DataTexture(pixels, TEX_SIZE, TEX_SIZE);
+    if (colorSpace !== null) tex.colorSpace = colorSpace;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -42,20 +45,90 @@ function finalizeTexture(pixels) {
     return tex;
 }
 
+/**
+ * Derive seamless tangent-space normalMap and roughnessMap DataTextures from
+ * per-texel height and roughness scalar fields (both length TEX_COUNT, [0..1]).
+ */
+function buildPbrMaps(heightField, roughnessField, normalStrength, normalScale) {
+    const normalPixels = new Uint8Array(TEX_COUNT * 4);
+    const roughPixels = new Uint8Array(TEX_COUNT * 4);
+    let roughSum = 0;
+
+    for (let y = 0; y < TEX_SIZE; y++) {
+        const ym = ((y - 1) & TEX_MASK) << TEX_SHIFT;
+        const yc = y << TEX_SHIFT;
+        const yp = ((y + 1) & TEX_MASK) << TEX_SHIFT;
+        for (let x = 0; x < TEX_SIZE; x++) {
+            const xm = (x - 1) & TEX_MASK;
+            const xp = (x + 1) & TEX_MASK;
+            const idx = yc + x;
+
+            // Toroidal 3x3 Sobel gradient for crisp, tileable tangent-space normals
+            const tl = heightField[ym + xm];
+            const tc = heightField[ym + x];
+            const tr = heightField[ym + xp];
+            const ml = heightField[yc + xm];
+            const mr = heightField[yc + xp];
+            const bl = heightField[yp + xm];
+            const bc = heightField[yp + x];
+            const br = heightField[yp + xp];
+
+            const dx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+            const dy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+            const nx = -dx * normalStrength;
+            const ny = -dy * normalStrength;
+            const invLen = 1 / Math.hypot(nx, ny, 1.0);
+
+            const p4 = idx << 2;
+            normalPixels[p4] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+            normalPixels[p4 + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+            normalPixels[p4 + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+            normalPixels[p4 + 3] = 255;
+
+            const rVal = THREE.MathUtils.clamp(roughnessField[idx], 0.18, 0.99);
+            roughSum += rVal;
+            const rByte = Math.round(rVal * 255);
+            roughPixels[p4] = rByte;
+            roughPixels[p4 + 1] = rByte;
+            roughPixels[p4 + 2] = rByte;
+            roughPixels[p4 + 3] = 255;
+        }
+    }
+
+    const normalMap = finalizeDataMap(normalPixels, THREE.NoColorSpace);
+    const roughnessMap = finalizeDataMap(roughPixels, THREE.NoColorSpace);
+    return {
+        normalMap,
+        roughnessMap,
+        normalScale,
+        roughnessMean: roughSum / TEX_COUNT
+    };
+}
+
+function finalizeTexture(pixels, pbr = null) {
+    const tex = finalizeDataMap(pixels);
+    if (pbr) {
+        tex.userData.pbr = pbr;
+    }
+    return tex;
+}
+
 const cache = {
     graniteMoss: null,
     agedCedar: null,
     ceramicTile: null,
     weatheredConcrete: null,
+    ancientMossyBark: null,
+    enamelPaintedMetal: null,
     haloGlow: null
 };
 
 /**
  * Smooth circular radial-gradient halo glow texture (64x64) with cubic falloff reaching
- * alpha = 0 by radius 0.94 so PointsMaterial lantern halos are always silky circles
- * and NEVER render as square quads. Includes headless Node DataTexture fallback.
+ * alpha = 0 by radius 0.94 so PointsMaterial lantern halos & particles are always silky
+ * circles and NEVER render as square quads. Includes headless Node DataTexture fallback.
  */
-function getHaloGlowTexture() {
+export function haloGlowTexture() {
     if (cache.haloGlow) return cache.haloGlow;
     const size = 64;
     if (typeof document !== 'undefined') {
@@ -113,122 +186,337 @@ function getHaloGlowTexture() {
     return tex;
 }
 
+function getHaloGlowTexture() {
+    return haloGlowTexture();
+}
+
 /**
- * Carved temple granite + organic lichen/moss grain (recommended uvScale: 2.3).
+ * Carved temple granite + organic lichen/moss grain (512x512 PBR, recommended uvScale: 2.3).
  */
 export function graniteMoss() {
     if (cache.graniteMoss) return cache.graniteMoss;
     const pixels = new Uint8Array(TEX_COUNT * 4);
+    const heightField = new Float32Array(TEX_COUNT);
+    const roughField = new Float32Array(TEX_COUNT);
     const { values, sample } = createNoiseField(4921548);
     for (let i = 0; i < TEX_COUNT; i++) {
-        const x = i % TEX_SIZE;
-        const y = i >> 8;
-        const n = sample(x, y, 32) * 0.35 + sample(x, y, 8) * 0.28 + sample(x, y, 4) * 0.20 + values[i] * 0.17;
-        const moss = THREE.MathUtils.smoothstep(n, 0.57, 0.71);
-        const chisel = Math.sin((y / TEX_SIZE) * Math.PI * 16 + sample(x, y, 16) * 1.4) * 5;
-        const light = THREE.MathUtils.clamp(172 + (n - 0.5) * 480 + (values[i] - 0.5) * 62 + chisel, 48, 255);
-        pixels[4 * i] = light * (1 - 0.41 * moss);
-        pixels[4 * i + 1] = light;
-        pixels[4 * i + 2] = light * (1 - 0.68 * moss);
-        pixels[4 * i + 3] = 255;
+        const x = i & TEX_MASK;
+        const y = i >> TEX_SHIFT;
+        const macro = sample(x, y, 64) * 0.34 + sample(x, y, 16) * 0.28;
+        const mid = sample(x, y, 8) * 0.20 + sample(x, y, 4) * 0.10;
+        const grain = values[i] * 0.08;
+        const n = macro + mid + grain;
+        const moss = THREE.MathUtils.smoothstep(n, 0.56, 0.70);
+        const chiselWave = Math.sin((y / TEX_SIZE) * Math.PI * 16 + sample(x, y, 32) * 1.45);
+        const chisel = chiselWave * 6;
+        // Subtle weathered ashlar joint & mineral fleck micro-pitting
+        const jointY = y & 255;
+        const joint = (jointY <= 1 || jointY === 255) ? 0.80 : ((jointY === 2 || jointY === 254) ? 0.92 : 1.0);
+        const dampStreak = sample(x, y >> 2, 32) * 0.65 + sample(x, y >> 1, 16) * 0.35;
+        const damp = THREE.MathUtils.smoothstep(dampStreak, 0.60, 0.82) * (1 - moss);
+
+        const light = THREE.MathUtils.clamp(
+            (172 + (n - 0.5) * 460 + (values[i] - 0.5) * 58 + chisel) * joint * (1 - 0.10 * damp),
+            48, 255
+        );
+        const p4 = i << 2;
+        pixels[p4] = light * (1 - 0.41 * moss);
+        pixels[p4 + 1] = light;
+        pixels[p4 + 2] = light * (1 - 0.68 * moss);
+        pixels[p4 + 3] = 255;
+
+        const jointDepth = joint < 0.85 ? -0.26 : (joint < 0.96 ? -0.10 : 0.0);
+        heightField[i] = THREE.MathUtils.clamp(
+            0.46 + (macro - 0.31) * 0.85 + (mid - 0.15) * 0.72 + chiselWave * 0.06 + (values[i] - 0.5) * 0.14 + moss * 0.12 + jointDepth,
+            0.0, 1.0
+        );
+        // Damp/quartz glints smoother (0.48..0.64), dry carved stone matte (0.80..0.90), moss & joints very rough (0.93..0.98)
+        const stoneRough = 0.84 - damp * 0.28 + (0.5 - values[i]) * 0.10 + (joint < 0.95 ? 0.12 : 0.0);
+        roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(stoneRough, 0.96, moss), 0.42, 0.98);
     }
-    cache.graniteMoss = finalizeTexture(pixels);
+    const pbr = buildPbrMaps(heightField, roughField, 1.55, 0.72);
+    cache.graniteMoss = finalizeTexture(pixels, pbr);
     return cache.graniteMoss;
 }
 
 /**
- * Warm dark Japanese cypress (hinoki/cedar) grain + subtle plank joints (recommended uvScale: 1.8).
+ * Warm dark Japanese cypress (hinoki/cedar) grain + subtle plank joints (512x512 PBR, recommended uvScale: 1.8).
  */
 export function agedCedar() {
     if (cache.agedCedar) return cache.agedCedar;
     const pixels = new Uint8Array(TEX_COUNT * 4);
+    const heightField = new Float32Array(TEX_COUNT);
+    const roughField = new Float32Array(TEX_COUNT);
     const { values, sample } = createNoiseField(8134291);
     for (let i = 0; i < TEX_COUNT; i++) {
-        const x = i % TEX_SIZE;
-        const y = i >> 8;
+        const x = i & TEX_MASK;
+        const y = i >> TEX_SHIFT;
         // Directional wood fiber stretched along X with organic warp
-        const warp = sample(x, y, 32) * 6.5 + sample(x, y, 16) * 2.5;
+        const warp = sample(x, y, 64) * 13.0 + sample(x, y, 32) * 5.0 + sample(x, y, 16) * 2.0;
         const ring = 0.5 + 0.5 * Math.sin(((y + warp) / TEX_SIZE) * Math.PI * 36);
-        const fineFiber = sample(x, y, 4) * 0.55 + values[i] * 0.45;
-        const plankRow = y & 63;
-        const plankSeam = (plankRow <= 1 || plankRow === 63) ? 0.66 : 1.0;
-        const plankTone = 0.93 + 0.12 * (((y >> 6) * 37 + 11) % 5) / 4;
+        const fineFiber = sample(x, y >> 1, 8) * 0.45 + sample(x, y, 4) * 0.30 + values[i] * 0.25;
+        const plankRow = y & 127;
+        const isDeepSeam = plankRow <= 1 || plankRow === 127;
+        const isBevel = plankRow === 2 || plankRow === 3 || plankRow === 125 || plankRow === 126;
+        const plankSeam = isDeepSeam ? 0.62 : (isBevel ? 0.86 : 1.0);
+        const plankTone = 0.93 + 0.12 * (((y >> 7) * 37 + 11) % 5) / 4;
         const lum = THREE.MathUtils.clamp(
-            (168 + (ring - 0.5) * 62 + (fineFiber - 0.5) * 38) * plankSeam * plankTone,
-            52, 248
+            (168 + (ring - 0.5) * 62 + (fineFiber - 0.5) * 40) * plankSeam * plankTone,
+            50, 248
         );
-        pixels[4 * i] = Math.min(255, lum * 1.04);
-        pixels[4 * i + 1] = lum * 0.95;
-        pixels[4 * i + 2] = lum * 0.85;
-        pixels[4 * i + 3] = 255;
+        const p4 = i << 2;
+        pixels[p4] = Math.min(255, lum * 1.04);
+        pixels[p4 + 1] = lum * 0.95;
+        pixels[p4 + 2] = lum * 0.85;
+        pixels[p4 + 3] = 255;
+
+        const seamDepth = isDeepSeam ? -0.44 : (isBevel ? -0.18 : 0.0);
+        heightField[i] = THREE.MathUtils.clamp(
+            0.55 + (ring - 0.5) * 0.24 + (fineFiber - 0.5) * 0.22 + seamDepth,
+            0.0, 1.0
+        );
+        // Seasoned latewood grain smoother (0.54..0.68), open wood pores rougher (0.80..0.88), seams dry/dark (0.95)
+        const woodRough = isDeepSeam ? 0.96 : (0.84 - ring * 0.22 + (0.5 - fineFiber) * 0.14);
+        roughField[i] = THREE.MathUtils.clamp(woodRough, 0.48, 0.98);
     }
-    cache.agedCedar = finalizeTexture(pixels);
+    const pbr = buildPbrMaps(heightField, roughField, 1.45, 0.66);
+    cache.agedCedar = finalizeTexture(pixels, pbr);
     return cache.agedCedar;
 }
 
 /**
- * Ribbed kawara slate/jade roof tiles + subtle patina (recommended uvScale: 1.4).
+ * Ribbed kawara slate/jade roof tiles + subtle patina (512x512 PBR, recommended uvScale: 1.4).
  */
 export function ceramicTile() {
     if (cache.ceramicTile) return cache.ceramicTile;
     const pixels = new Uint8Array(TEX_COUNT * 4);
+    const heightField = new Float32Array(TEX_COUNT);
+    const roughField = new Float32Array(TEX_COUNT);
     const { values, sample } = createNoiseField(2379163);
     for (let i = 0; i < TEX_COUNT; i++) {
-        const x = i % TEX_SIZE;
-        const y = i >> 8;
+        const x = i & TEX_MASK;
+        const y = i >> TEX_SHIFT;
         // 16 fluted tile ribs across X, 8 overlapping courses along Y
         const ribPhase = (x / TEX_SIZE) * Math.PI * 32;
         const rib = 0.5 + 0.5 * Math.cos(ribPhase);
-        const courseY = y & 31;
-        const lipShadow = courseY < 3 ? 0.58 + courseY * 0.14 : (courseY > 29 ? 1.08 : 1.0);
+        const courseY = y & 63;
+        const lipShadow = courseY < 5 ? 0.56 + courseY * 0.088 : (courseY > 59 ? 1.08 : 1.0);
         const patina = THREE.MathUtils.smoothstep(
-            sample(x, y, 32) * 0.5 + sample(x, y, 8) * 0.35 + values[i] * 0.15,
-            0.54, 0.78
+            sample(x, y, 64) * 0.48 + sample(x, y, 16) * 0.34 + values[i] * 0.18,
+            0.55, 0.79
         );
-        const grain = (sample(x, y, 4) - 0.5) * 26 + (values[i] - 0.5) * 18;
-        const base = THREE.MathUtils.clamp((154 + (rib - 0.5) * 76 + grain) * lipShadow, 42, 250);
-        pixels[4 * i] = base * (1 - 0.16 * patina);
-        pixels[4 * i + 1] = Math.min(255, base * (1 + 0.06 * patina));
-        pixels[4 * i + 2] = Math.min(255, base * (1 + 0.03 * patina));
-        pixels[4 * i + 3] = 255;
+        const grain = (sample(x, y, 8) - 0.5) * 24 + (values[i] - 0.5) * 16;
+        const base = THREE.MathUtils.clamp((154 + (rib - 0.5) * 78 + grain) * lipShadow, 42, 250);
+        const p4 = i << 2;
+        pixels[p4] = base * (1 - 0.16 * patina);
+        pixels[p4 + 1] = Math.min(255, base * (1 + 0.06 * patina));
+        pixels[p4 + 2] = Math.min(255, base * (1 + 0.03 * patina));
+        pixels[p4 + 3] = 255;
+
+        // Strong fluted tile rib profile + overlapping tile step lip
+        const courseRamp = courseY < 5 ? (courseY / 5) * 0.30 : (0.30 + ((courseY - 5) / 58) * 0.24);
+        heightField[i] = THREE.MathUtils.clamp(
+            courseRamp + rib * 0.40 + (sample(x, y, 8) - 0.5) * 0.05 + patina * 0.04,
+            0.0, 1.0
+        );
+        // Polished/rain-glazed kawara rib crowns smoother (0.30..0.46), troughs & patina rougher (0.64..0.95)
+        const glazeRough = THREE.MathUtils.lerp(0.68, 0.34, rib) + (courseY < 5 ? 0.22 : 0.0) + (values[i] - 0.5) * 0.08;
+        roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(glazeRough, 0.92, patina), 0.28, 0.96);
     }
-    cache.ceramicTile = finalizeTexture(pixels);
+    const pbr = buildPbrMaps(heightField, roughField, 1.85, 0.86);
+    cache.ceramicTile = finalizeTexture(pixels, pbr);
     return cache.ceramicTile;
 }
 
 /**
- * Makoto Shinkai damp concrete aggregate + formwork seams (recommended uvScale: 2.6).
+ * Makoto Shinkai damp concrete aggregate + formwork seams (512x512 PBR, recommended uvScale: 2.6).
  */
 export function weatheredConcrete() {
     if (cache.weatheredConcrete) return cache.weatheredConcrete;
     const pixels = new Uint8Array(TEX_COUNT * 4);
+    const heightField = new Float32Array(TEX_COUNT);
+    const roughField = new Float32Array(TEX_COUNT);
     const { values, sample } = createNoiseField(6710924);
     for (let i = 0; i < TEX_COUNT; i++) {
-        const x = i % TEX_SIZE;
-        const y = i >> 8;
-        const macro = sample(x, y, 32) * 0.42 + sample(x, y, 16) * 0.25;
-        const aggregate = sample(x, y, 4) * 0.18 + values[i] * 0.15;
+        const x = i & TEX_MASK;
+        const y = i >> TEX_SHIFT;
+        const macro = sample(x, y, 64) * 0.40 + sample(x, y, 32) * 0.26;
+        const aggregate = sample(x, y, 8) * 0.18 + sample(x, y, 4) * 0.08 + values[i] * 0.08;
         // Subtle vertical rain/damp stains
-        const dampStreak = sample(x, y >> 2, 16) * 0.65 + sample(x, y >> 1, 8) * 0.35;
-        const damp = THREE.MathUtils.smoothstep(dampStreak, 0.58, 0.82);
-        // Formwork panel seams every 128px + tie-rod holes
-        const sx = x & 127;
-        const sy = y & 127;
-        const seam = (sx === 0 || sy === 0) ? 0.72 : ((sx === 1 || sy === 1) ? 0.88 : 1.0);
-        const dxRod = (x & 63) - 32;
-        const dyRod = (y & 63) - 32;
-        const rod = (dxRod * dxRod + dyRod * dyRod) <= 5 ? 0.64 : 1.0;
+        const dampStreak = sample(x, y >> 2, 32) * 0.62 + sample(x, y >> 1, 16) * 0.38;
+        const damp = THREE.MathUtils.smoothstep(dampStreak, 0.57, 0.81);
+        // Formwork panel seams every 256px + tie-rod cone holes every 128px
+        const sx = x & 255;
+        const sy = y & 255;
+        const isSeam = sx <= 1 || sy <= 1;
+        const isSeamEdge = !isSeam && (sx === 2 || sy === 2 || sx === 255 || sy === 255);
+        const seam = isSeam ? 0.70 : (isSeamEdge ? 0.88 : 1.0);
+        const dxRod = (x & 127) - 64;
+        const dyRod = (y & 127) - 64;
+        const rodDistSq = dxRod * dxRod + dyRod * dyRod;
+        const isRod = rodDistSq <= 20;
+        const rod = isRod ? (0.60 + (rodDistSq / 20) * 0.22) : 1.0;
+
         const lum = THREE.MathUtils.clamp(
-            (188 + (macro + aggregate - 0.5) * 145) * seam * rod * (1 - 0.20 * damp),
-            55, 250
+            (188 + (macro + aggregate - 0.5) * 145) * seam * rod * (1 - 0.21 * damp),
+            54, 250
         );
-        pixels[4 * i] = lum * (1 - 0.05 * damp);
-        pixels[4 * i + 1] = lum * (1 - 0.02 * damp);
-        pixels[4 * i + 2] = Math.min(255, lum * (1 + 0.02 * damp));
-        pixels[4 * i + 3] = 255;
+        const p4 = i << 2;
+        pixels[p4] = lum * (1 - 0.05 * damp);
+        pixels[p4 + 1] = lum * (1 - 0.02 * damp);
+        pixels[p4 + 2] = Math.min(255, lum * (1 + 0.03 * damp));
+        pixels[p4 + 3] = 255;
+
+        const seamDepth = isSeam ? -0.34 : (isSeamEdge ? -0.12 : 0.0);
+        const rodDepth = isRod ? -0.36 * (1 - rodDistSq / 22) : 0.0;
+        heightField[i] = THREE.MathUtils.clamp(
+            0.54 + (macro - 0.33) * 0.45 + (aggregate - 0.17) * 0.75 + (values[i] - 0.5) * 0.10 + seamDepth + rodDepth,
+            0.0, 1.0
+        );
+        // Damp vertical rain streaks smoother (0.36..0.54), dry aggregate rough (0.82..0.92), seams & tie-holes dusty (0.94..0.98)
+        const dryRough = 0.87 + (0.5 - aggregate) * 0.14 + (isSeam || isRod ? 0.10 : 0.0);
+        roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(dryRough, 0.40, damp), 0.34, 0.98);
     }
-    cache.weatheredConcrete = finalizeTexture(pixels);
+    const pbr = buildPbrMaps(heightField, roughField, 1.45, 0.62);
+    cache.weatheredConcrete = finalizeTexture(pixels, pbr);
     return cache.weatheredConcrete;
+}
+
+/**
+ * Deeply furrowed ancient cedar/camphor bark + emerald moss pockets (512x512 PBR, recommended uvScale: 1.6).
+ */
+export function ancientMossyBark() {
+    if (cache.ancientMossyBark) return cache.ancientMossyBark;
+    const pixels = new Uint8Array(TEX_COUNT * 4);
+    const heightField = new Float32Array(TEX_COUNT);
+    const roughField = new Float32Array(TEX_COUNT);
+    const { values, sample } = createNoiseField(9412735);
+    for (let i = 0; i < TEX_COUNT; i++) {
+        const x = i & TEX_MASK;
+        const y = i >> TEX_SHIFT;
+        // Deep vertical furrowed bark ridges with gnarly horizontal wander
+        const wander = sample(x, y, 64) * 26.0 + sample(x, y, 32) * 10.0;
+        const furrowPhase = ((x + wander) / TEX_SIZE) * Math.PI * 24;
+        const primaryRidge = Math.pow(0.5 + 0.5 * Math.cos(furrowPhase), 0.75);
+        const secondaryPhase = ((x * 2.0 - wander * 0.65) / TEX_SIZE) * Math.PI * 20;
+        const secondaryRidge = 0.5 + 0.5 * Math.cos(secondaryPhase);
+        const ridge = primaryRidge * 0.72 + secondaryRidge * 0.28;
+
+        // Horizontal bark plate breaks & scaly fibrous detail
+        const plateCrack = Math.abs(Math.sin((y / TEX_SIZE) * Math.PI * 14 + sample(x, y, 32) * 4.2));
+        const plateMask = THREE.MathUtils.smoothstep(plateCrack, 0.04, 0.18);
+        const fiber = sample(x >> 1, y, 8) * 0.55 + sample(x, y, 4) * 0.25 + values[i] * 0.20;
+
+        // Organic emerald moss pockets thriving in sheltered hollows & damp patches
+        const mossNoise = sample(x, y, 64) * 0.45 + sample(x, y, 16) * 0.35 + sample(x, y, 8) * 0.20;
+        const creviceBias = 1.0 - THREE.MathUtils.smoothstep(ridge, 0.30, 0.76);
+        const moss = THREE.MathUtils.smoothstep(mossNoise + creviceBias * 0.22, 0.64, 0.80);
+
+        // Warm weathered brown-grey bark ridges with dark deep fissures
+        const ridgeLum = (88 + ridge * 112 + (fiber - 0.5) * 44) * (0.76 + 0.24 * plateMask);
+        const barkR = THREE.MathUtils.clamp(ridgeLum * 1.08, 30, 232);
+        const barkG = THREE.MathUtils.clamp(ridgeLum * 0.94, 28, 212);
+        const barkB = THREE.MathUtils.clamp(ridgeLum * 0.82, 24, 194);
+
+        const mossLum = 96 + (mossNoise - 0.5) * 90 + (values[i] - 0.5) * 32;
+        const mossR = THREE.MathUtils.clamp(mossLum * 0.62, 34, 150);
+        const mossG = THREE.MathUtils.clamp(mossLum * 1.18, 62, 210);
+        const mossB = THREE.MathUtils.clamp(mossLum * 0.56, 30, 138);
+
+        const p4 = i << 2;
+        pixels[p4] = THREE.MathUtils.lerp(barkR, mossR, moss);
+        pixels[p4 + 1] = THREE.MathUtils.lerp(barkG, mossG, moss);
+        pixels[p4 + 2] = THREE.MathUtils.lerp(barkB, mossB, moss);
+        pixels[p4 + 3] = 255;
+
+        heightField[i] = THREE.MathUtils.clamp(
+            0.12 + ridge * 0.68 * (0.62 + 0.38 * plateMask) + (fiber - 0.5) * 0.16 + moss * 0.14,
+            0.0, 1.0
+        );
+        // Deep crevices & emerald moss very matte (0.94..0.98); weathered bark crowns slightly less rough (0.80..0.90)
+        const barkRough = THREE.MathUtils.lerp(0.95, 0.82, ridge * plateMask) + (0.5 - fiber) * 0.08;
+        roughField[i] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(barkRough, 0.97, moss), 0.74, 0.98);
+    }
+    const pbr = buildPbrMaps(heightField, roughField, 2.25, 1.15);
+    cache.ancientMossyBark = finalizeTexture(pixels, pbr);
+    return cache.ancientMossyBark;
+}
+
+/**
+ * Vintage Japanese electric railcar painted steel — clean riveted panel seams, soft satin
+ * enamel sheen with subtle weathered edge grime. Neutral bright base so vertex colors tint richly.
+ */
+export function enamelPaintedMetal() {
+    if (cache.enamelPaintedMetal) return cache.enamelPaintedMetal;
+    const pixels = new Uint8Array(TEX_COUNT * 4);
+    const heightField = new Float32Array(TEX_COUNT);
+    const roughField = new Float32Array(TEX_COUNT);
+    const { values, sample } = createNoiseField(3141592);
+    for (let i = 0; i < TEX_COUNT; i++) {
+        const x = i & TEX_MASK;
+        const y = i >> TEX_SHIFT;
+
+        // Clean rolled-steel panel sheet seams every 256px (2x2 panels per tile)
+        const px = x & 255;
+        const py = y & 255;
+        const isSeam = px <= 1 || py <= 1;
+        const isSeamLip = !isSeam && (px === 2 || py === 2 || px === 255 || py === 255);
+
+        // Raised rivet rows running parallel to panel seams (offset 10px from seam, spaced every 16px)
+        let rivet = 0.0;
+        if (px >= 7 && px <= 13) {
+            const ry = (y & 15) - 8;
+            const d2 = (px - 10) * (px - 10) + ry * ry;
+            if (d2 < 7.5) rivet = Math.max(rivet, 1.0 - d2 / 7.5);
+        }
+        if (py >= 7 && py <= 13) {
+            const rx = (x & 15) - 8;
+            const d2 = rx * rx + (py - 10) * (py - 10);
+            if (d2 < 7.5) rivet = Math.max(rivet, 1.0 - d2 / 7.5);
+        }
+
+        // Subtle sheet-metal oil-canning undulation + ultra-fine brushed lacquer grain
+        const panelWave = sample(x, y, 64) * 0.55 + sample(x, y, 32) * 0.45;
+        const brushed = sample(x >> 1, y, 4) * 0.60 + values[i] * 0.40;
+
+        // Matte weathered grime hugging panel seams & soft vertical rain-drip edge trails
+        const distSeamX = Math.min(px, 256 - px);
+        const distSeamY = Math.min(py, 256 - py);
+        const seamProximity = Math.max(
+            1.0 - THREE.MathUtils.smoothstep(distSeamX, 2, 20),
+            1.0 - THREE.MathUtils.smoothstep(distSeamY, 2, 18)
+        );
+        const drip = sample(x, y >> 2, 16) * 0.65 + sample(x, y >> 1, 8) * 0.35;
+        const grime = THREE.MathUtils.clamp(
+            seamProximity * (0.45 + 0.55 * drip) + THREE.MathUtils.smoothstep(drip, 0.72, 0.90) * 0.28,
+            0.0, 1.0
+        );
+
+        const seamShade = isSeam ? 0.62 : (isSeamLip ? 0.90 : 1.0);
+        const rivetShade = 1.0 + rivet * 0.06;
+        const baseLum = THREE.MathUtils.clamp(
+            (234 + (panelWave - 0.5) * 14 + (brushed - 0.5) * 8) * seamShade * rivetShade * (1.0 - 0.14 * grime),
+            118, 252
+        );
+        const p4 = i << 2;
+        pixels[p4] = THREE.MathUtils.clamp(baseLum * (1.0 - 0.01 * grime), 0, 255);
+        pixels[p4 + 1] = THREE.MathUtils.clamp(baseLum * (1.0 - 0.02 * grime), 0, 255);
+        pixels[p4 + 2] = THREE.MathUtils.clamp(baseLum * (1.0 - 0.03 * grime), 0, 255);
+        pixels[p4 + 3] = 255;
+
+        const seamDepth = isSeam ? -0.40 : (isSeamLip ? -0.10 : 0.0);
+        heightField[i] = THREE.MathUtils.clamp(
+            0.52 + (panelWave - 0.5) * 0.08 + seamDepth + rivet * 0.24,
+            0.0, 1.0
+        );
+        // Clean satin enamel lacquer (0.34..0.46) with matte weathered grime along seams (0.72..0.84)
+        const satin = 0.38 + (panelWave - 0.5) * 0.08 + (brushed - 0.5) * 0.04 - rivet * 0.05;
+        const seamRough = isSeam ? 0.84 : THREE.MathUtils.lerp(satin, 0.78, grime);
+        roughField[i] = THREE.MathUtils.clamp(seamRough, 0.30, 0.86);
+    }
+    const pbr = buildPbrMaps(heightField, roughField, 1.25, 0.42);
+    cache.enamelPaintedMetal = finalizeTexture(pixels, pbr);
+    return cache.enamelPaintedMetal;
 }
 
 function toVec3(p) {
@@ -249,8 +537,11 @@ export function createCraftBuilder(group, texture, options = {}) {
         cameraSolid = false,
         haloColor = 0xffaf48,
         haloSize = 2.2,
-        haloOpacity = 0.38
+        haloOpacity = 0.38,
+        normalScale,
+        useTextureRoughness = true
     } = options;
+    const hasExplicitRoughness = options.roughness !== undefined;
 
     const mapTex = texture || graniteMoss();
     const invScale = 1 / (uvScale || 2.3);
@@ -592,12 +883,31 @@ export function createCraftBuilder(group, texture, options = {}) {
             for (const g of solids) g.dispose();
             solids.length = 0;
             if (mergedSolid) {
-                const solidMat = new THREE.MeshStandardMaterial({
+                const pbr = mapTex?.userData?.pbr || null;
+                const bindRoughMap = useTextureRoughness !== false && Boolean(pbr?.roughnessMap);
+                const solidMatParams = {
                     vertexColors: true,
                     map: mapTex,
-                    roughness,
+                    roughness: bindRoughMap
+                        ? (hasExplicitRoughness
+                            ? THREE.MathUtils.clamp(roughness / (pbr.roughnessMean || 0.82), 0.18, 1.0)
+                            : 1.0)
+                        : roughness,
                     metalness
-                });
+                };
+                if (pbr?.normalMap) {
+                    solidMatParams.normalMap = pbr.normalMap;
+                    if (normalScale && typeof normalScale === 'object' && 'x' in normalScale) {
+                        solidMatParams.normalScale = new THREE.Vector2(normalScale.x, normalScale.y);
+                    } else {
+                        const s = typeof normalScale === 'number' ? normalScale : (pbr.normalScale ?? 0.7);
+                        solidMatParams.normalScale = new THREE.Vector2(s, s);
+                    }
+                }
+                if (bindRoughMap) {
+                    solidMatParams.roughnessMap = pbr.roughnessMap;
+                }
+                const solidMat = new THREE.MeshStandardMaterial(solidMatParams);
                 solidMesh = new THREE.Mesh(mergedSolid, solidMat);
                 if (name) solidMesh.name = `${name}_Solid`;
                 solidMesh.castShadow = true;

@@ -3,7 +3,8 @@ import {
     createCraftBuilder,
     graniteMoss,
     agedCedar,
-    ceramicTile
+    ceramicTile,
+    haloGlowTexture
 } from './kumorin-craft.js';
 import {
     ABURAYA_BRIDGE,
@@ -95,45 +96,6 @@ function createNorenTexture() {
     return texture;
 }
 
-function createSteamTexture() {
-    if (typeof document === 'undefined') {
-        const size = 16;
-        const pixels = new Uint8Array(size * size * 4);
-        for (let y = 0; y < size; y++) {
-            for (let x = 0; x < size; x++) {
-                const dx = (x + 0.5) / size - 0.5;
-                const dy = (y + 0.5) / size - 0.5;
-                const d = Math.hypot(dx, dy) * 2;
-                const a = Math.max(0, 1 - d);
-                const idx = (y * size + x) * 4;
-                pixels[idx] = 255;
-                pixels[idx + 1] = 247;
-                pixels[idx + 2] = 236;
-                pixels[idx + 3] = Math.round(a * a * 200);
-            }
-        }
-        const tex = new THREE.DataTexture(pixels, size, size);
-        tex.needsUpdate = true;
-        return tex;
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = 96;
-    canvas.height = 96;
-    const ctx = canvas.getContext('2d');
-    const grad = ctx.createRadialGradient(48, 48, 3, 48, 48, 45);
-    grad.addColorStop(0.0, 'rgba(255, 249, 240, 0.62)');
-    grad.addColorStop(0.32, 'rgba(255, 243, 228, 0.36)');
-    grad.addColorStop(0.68, 'rgba(240, 232, 224, 0.12)');
-    grad.addColorStop(1.0, 'rgba(235, 228, 220, 0.0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 96, 96);
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-}
-
 /**
  * SPIRITED AWAY — ABURAYA RED BRIDGE & 3-TIER BATHHOUSE SANCTUARY
  *
@@ -206,28 +168,31 @@ export class AburayaSystem {
 
     build() {
         const timber = createCraftBuilder(this.group, agedCedar(), {
-            roughness: 0.68,
-            metalness: 0.06,
+            roughness: 0.46,
+            metalness: 0.08,
             uvScale: 1.8,
+            normalScale: 0.56,
             name: 'AburayaTimber',
             cameraSolid: true,
             haloColor: 0xff8c42,
-            haloSize: 2.6,
+            haloSize: 2.4,
             haloOpacity: 0.44
         });
 
         const stone = createCraftBuilder(this.group, graniteMoss(), {
-            roughness: 0.62,
-            metalness: 0.04,
+            roughness: 0.88,
+            metalness: 0.02,
             uvScale: 2.3,
+            normalScale: 0.92,
             name: 'AburayaStone',
             cameraSolid: true
         });
 
         const roofs = createCraftBuilder(this.group, ceramicTile(), {
-            roughness: 0.58,
-            metalness: 0.09,
+            roughness: 0.48,
+            metalness: 0.12,
             uvScale: 1.4,
+            normalScale: 0.94,
             name: 'AburayaRoofs',
             cameraSolid: true
         });
@@ -1306,7 +1271,7 @@ export class AburayaSystem {
     buildSteamPlumes() {
         const ventCount = 24;    // 12 per terrace vent
         const chimneyCount = 22; // drifting warm boiler puffs
-        const creekCount = 12;   // subtle gorge mist
+        const creekCount = 28;   // rich drifting onsen bathhouse steam plumes along river beside Cau Do Aburaya
         const total = ventCount + chimneyCount + creekCount;
 
         const positions = new Float32Array(total * 3);
@@ -1314,7 +1279,7 @@ export class AburayaSystem {
         const maxAges = new Float32Array(total);
         const baseSizes = new Float32Array(total);
         const seeds = new Float32Array(total);
-        const kinds = new Uint8Array(total); // 0 = vent0, 1 = vent1, 2 = chimney, 3 = creek
+        const kinds = new Uint8Array(total); // 0 = vent0, 1 = vent1, 2 = chimney, 3 = creek/bridge steam
 
         const sizeAttr = new Float32Array(total);
         const alphaAttr = new Float32Array(total);
@@ -1330,15 +1295,15 @@ export class AburayaSystem {
             if (i < ventCount) {
                 kinds[i] = i < ventCount / 2 ? 0 : 1;
                 maxAges[i] = 3.6 + rand() * 1.6;
-                baseSizes[i] = 2.4 + rand() * 1.4;
+                baseSizes[i] = 2.6 + rand() * 1.5;
             } else if (i < ventCount + chimneyCount) {
                 kinds[i] = 2;
                 maxAges[i] = 6.2 + rand() * 2.8;
-                baseSizes[i] = 5.4 + rand() * 2.8;
+                baseSizes[i] = 5.6 + rand() * 2.8;
             } else {
                 kinds[i] = 3;
-                maxAges[i] = 4.8 + rand() * 2.2;
-                baseSizes[i] = 4.2 + rand() * 1.8;
+                maxAges[i] = 5.0 + rand() * 2.6;
+                baseSizes[i] = 4.6 + rand() * 2.4;
             }
             ages[i] = rand() * maxAges[i];
         }
@@ -1348,7 +1313,8 @@ export class AburayaSystem {
         geo.setAttribute('aSize', new THREE.BufferAttribute(sizeAttr, 1));
         geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphaAttr, 1));
 
-        const steamTex = createSteamTexture();
+        // Use shared silky circular haloGlowTexture() so drifting onsen plumes NEVER render as square quads!
+        const steamTex = haloGlowTexture();
         const mat = new THREE.ShaderMaterial({
             uniforms: {
                 uMap: { value: steamTex },
@@ -1361,7 +1327,7 @@ export class AburayaSystem {
                 void main() {
                     vAlpha = aAlpha;
                     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                    gl_PointSize = clamp(aSize * (280.0 / max(1.0, -mvPosition.z)), 4.0, 140.0);
+                    gl_PointSize = clamp(aSize * (280.0 / max(1.0, -mvPosition.z)), 4.0, 148.0);
                     gl_Position = projectionMatrix * mvPosition;
                 }
             `,
@@ -1428,14 +1394,14 @@ export class AburayaSystem {
                 pz = ABURAYA_CHIMNEY.z + Math.sin(curl) * (0.45 + u * 1.9) + u * 1.8;
                 peakAlpha = 0.34;
             } else {
-                // Soft low creek mist beneath Cau Do Aburaya
-                const zOff = (Math.sin(phase * 1.7) * 9.5);
-                const zPos = -46.0 + zOff;
-                const creekX = -73.0 + Math.sin((zPos + 46.0) * 0.11) * 0.8;
-                px = creekX + Math.cos(tGlobal * 0.35 + phase) * 2.2 + u * 1.1;
-                py = 3.15 + u * 2.1;
-                pz = zPos + Math.sin(tGlobal * 0.3 + phase) * 1.2;
-                peakAlpha = 0.22;
+                // Warm drifting bathhouse steam plumes rising along the thermal river beside Cau Do Aburaya
+                const sideBias = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 5) * 1.85);
+                const zPos = -46.0 + sideBias + Math.sin(phase * 1.7) * 2.6;
+                const creekX = -73.0 + Math.sin((zPos + 46.0) * 0.11) * 0.8 + Math.cos(phase * 2.3) * 3.8;
+                px = creekX + Math.cos(tGlobal * 0.38 + phase) * 2.0 + u * 1.65;
+                py = 3.15 + u * 4.2;
+                pz = zPos + Math.sin(tGlobal * 0.32 + phase) * 1.35;
+                peakAlpha = 0.28;
             }
 
             positions[i * 3] = px;
@@ -1491,6 +1457,14 @@ export class AburayaSystem {
 
         if (this.norenMesh) {
             this.norenMesh.rotation.z = Math.sin(this.elapsed * 1.45) * 0.045 + Math.sin(this.elapsed * 2.7) * 0.018;
+        }
+        if (this.steamMaterial?.uniforms?.uTint) {
+            // Subtle warm lantern-lit onsen mist tint at twilight/night, airy pearl mist by day
+            this.steamMaterial.uniforms.uTint.value.setRGB(
+                1.0,
+                0.96 - 0.05 * nightFactor,
+                0.92 - 0.12 * nightFactor
+            );
         }
 
         this.updateSteam(dt);

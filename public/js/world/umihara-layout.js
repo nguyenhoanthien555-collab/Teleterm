@@ -25,10 +25,26 @@ export const CAUSEWAY_APPROACH_SPUR = Object.freeze([
 export const FUMIKIRI_CROSSING = Object.freeze({
     x: 34.0,
     z: 56.0,
-    trackMinX: 26.5,
-    trackMaxX: 64.0,
+    trackMinX: -28.0,
+    trackMaxX: 112.0,
     postWest: Object.freeze([31.2, 54.4]),
     postEast: Object.freeze([36.8, 57.6])
+});
+
+export const KAMAKURA_ENODEN_LINE = Object.freeze({
+    westPortalX: -28.0,
+    eastPortalX: 112.0,
+    curveStartX: 25.0,
+    curveEndX: 10.0,
+    eastZ: 56.0,
+    westZ: 53.8,
+    gaugeHalf: 0.55,
+    carLength: 10.4,
+    carGap: 0.45,
+    totalLength: 21.25,
+    width: 2.38,
+    cycleSeconds: 48.0,
+    crossingTriggerDist: 26.0
 });
 
 // Compact post AABBs (0.52m x 0.52m) leaving a wide 5.08m crossing lane between posts.
@@ -312,5 +328,121 @@ export function sampleTrainState(timeSec = 0) {
         flashOn,
         visible,
         warningActive
+    };
+}
+
+/**
+ * Continuous coastal track centerline Z along the Kamakura Enoden Line (x in [-28, 112]).
+ * Runs straight along z = 56.0 across Fumikiri & the East Coast (x >= 25), and curves
+ * smoothly north to z = 53.8 (x <= 10) to clear the coastal harbour houses cleanly.
+ */
+export function kamakuraTrackZ(x) {
+    const { curveEndX, curveStartX, westZ, eastZ } = KAMAKURA_ENODEN_LINE;
+    if (x >= curveStartX) return eastZ;
+    if (x <= curveEndX) return westZ;
+    const u = (x - curveEndX) / (curveStartX - curveEndX);
+    const s = u * u * (3 - 2 * u);
+    return westZ + (eastZ - westZ) * s;
+}
+
+/**
+ * Analytical tangent yaw (radians around +Y) aligning local +X along the eastbound track tangent.
+ */
+export function kamakuraTrackYaw(x) {
+    const { curveEndX, curveStartX, westZ, eastZ } = KAMAKURA_ENODEN_LINE;
+    if (x >= curveStartX || x <= curveEndX) return 0;
+    const span = curveStartX - curveEndX;
+    const u = (x - curveEndX) / span;
+    const dzdx = ((eastZ - westZ) / span) * 6 * u * (1 - u);
+    return -Math.atan(dzdx);
+}
+
+/**
+ * Deterministic 48-second bidirectional Kamakura Enoden 305 Commuter Train schedule:
+ * - 0..19s:  eastbound from West Tunnel (-26) past Fumikiri (x=34) into East Tunnel (+114)
+ * - 19..24s: hidden pause inside East Headland Tunnel
+ * - 24..43s: westbound from East Tunnel (+114) past Fumikiri (x=34) into West Tunnel (-26)
+ * - 43..48s: hidden pause inside West Coastal Tunnel
+ *
+ * Synchronizes Fumikiri crossing barriers & red warning beacons smoothly when within 26m of x=34.
+ */
+export function sampleEnodenState(timeSec = 0) {
+    const {
+        westPortalX,
+        eastPortalX,
+        cycleSeconds,
+        crossingTriggerDist
+    } = KAMAKURA_ENODEN_LINE;
+    const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
+    const t = ((safeTime % cycleSeconds) + cycleSeconds) % cycleSeconds;
+
+    // Start/end deeply enough inside portals that the 21.25m 2-car consist hides cleanly
+    const minRunX = westPortalX - 8.5;
+    const maxRunX = eastPortalX + 8.5;
+    const runSpan = maxRunX - minRunX;
+    const legDur = 19.0;
+
+    let x = minRunX;
+    let dir = 1;
+    let speed = 0;
+    let visible = false;
+    let phase = 'hidden_west';
+
+    if (t < legDur) {
+        const u = t / legDur;
+        // Smooth gentle ease at tunnel portals, crisp steady coastal cruise across Fumikiri
+        const ease = u + 0.06 * Math.sin(u * Math.PI) * (0.5 - u);
+        x = minRunX + runSpan * clamp(ease, 0, 1);
+        dir = 1;
+        speed = runSpan / legDur;
+        visible = true;
+        phase = 'eastbound';
+    } else if (t < 24.0) {
+        x = maxRunX;
+        dir = -1;
+        speed = 0;
+        visible = false;
+        phase = 'hidden_east';
+    } else if (t < 24.0 + legDur) {
+        const u = (t - 24.0) / legDur;
+        const ease = u + 0.06 * Math.sin(u * Math.PI) * (0.5 - u);
+        x = maxRunX - runSpan * clamp(ease, 0, 1);
+        dir = -1;
+        speed = runSpan / legDur;
+        visible = true;
+        phase = 'westbound';
+    } else {
+        x = minRunX;
+        dir = 1;
+        speed = 0;
+        visible = false;
+        phase = 'hidden_west';
+    }
+
+    const z = kamakuraTrackZ(x);
+    const yaw = kamakuraTrackYaw(x);
+    const distToCrossing = Math.abs(x - FUMIKIRI_CROSSING.x);
+
+    // Lower crossing barriers smoothly as Enoden enters within 26m of x=34, lift cleanly once tail clears
+    const lowerAmount = visible
+        ? (1 - smoothstep(crossingTriggerDist - 6.0, crossingTriggerDist, distToCrossing))
+        : 0;
+    const barrierAngle = lowerAmount > 0 ? BARRIER_DOWN_RAD * lowerAmount : 0;
+    const warningActive = visible && distToCrossing <= crossingTriggerDist + 2.5;
+    const flashOn = warningActive ? (Math.floor(t * 2.6) % 2 === 0) : false;
+
+    return {
+        x,
+        z,
+        yaw,
+        dir,
+        speed,
+        visible,
+        phase,
+        distToCrossing,
+        barrierDown: lowerAmount,
+        barrierAngle,
+        warningActive,
+        flashOn
     };
 }

@@ -3,6 +3,7 @@ import { persistenceManager } from '../core/persistence-manager.js';
 import { spatialAudioZoneManager } from './spatial-audio-zone-manager.js';
 import { GhibliSkyDome } from './ghibli-sky-dome.js?v=44';
 import { FireflySwarmSystem } from './firefly-swarm-system.js?v=43';
+import { setEnvironmentMood } from './pc-max-materials.js';
 
 /**
  * TELETERM 3D — GLOBAL TIME-OF-DAY & ATMOSPHERIC SHADER SYNC
@@ -21,6 +22,9 @@ export class DayNightCycleSystem {
         this.time = 12.0; // Starts at high noon (12:00)
         this.isLocked = false;
         this.lockedHour = null;
+        this.environmentMoodOverride = null;
+        this.environmentIntensityOverride = undefined;
+        this._lastAppliedEnvMood = null;
 
         // Shared Uniforms (Zero reallocation / Zero material recompilation)
         this.globalAtmosphereUniforms = {
@@ -57,33 +61,33 @@ export class DayNightCycleSystem {
                 start: 5.0, peak: 6.5, end: 8.0,
                 skyTop: new THREE.Color(0x2b32b2),
                 skyHorizon: new THREE.Color(0xff8f70),
-                sunColor: new THREE.Color(0xff9966),
-                ambientColor: new THREE.Color(0xffcca0),
-                groundColor: new THREE.Color(0xb8a397),
-                lightIntensity: 1.1,
-                ambientIntensity: 0.6,
+                sunColor: new THREE.Color(0xff9d6c),
+                ambientColor: new THREE.Color(0xffc79e),
+                groundColor: new THREE.Color(0x9b867a),
+                lightIntensity: 1.22,
+                ambientIntensity: 0.54,
                 glow: 0.2
             },
             midday: {
                 start: 8.0, peak: 12.0, end: 17.0,
                 skyTop: new THREE.Color(0x1976d2),
                 skyHorizon: new THREE.Color(0xbbdefb),
-                sunColor: new THREE.Color(0xfffaed),
-                ambientColor: new THREE.Color(0xe1edff),
-                groundColor: new THREE.Color(0xcfb095),
-                lightIntensity: 1.5,
-                ambientIntensity: 0.85,
+                sunColor: new THREE.Color(0xfff6e3),
+                ambientColor: new THREE.Color(0xb8d7ff),
+                groundColor: new THREE.Color(0x9a876f),
+                lightIntensity: 1.78,
+                ambientIntensity: 0.62,
                 glow: 0.0
             },
             twilight: {
                 start: 17.0, peak: 18.5, end: 20.0,
                 skyTop: new THREE.Color(0x4a148c),
                 skyHorizon: new THREE.Color(0xff5722),
-                sunColor: new THREE.Color(0xff7043),
-                ambientColor: new THREE.Color(0xf5bc95),
-                groundColor: new THREE.Color(0x97848f),
-                lightIntensity: 1.0,
-                ambientIntensity: 0.55,
+                sunColor: new THREE.Color(0xff7446),
+                ambientColor: new THREE.Color(0xf0b58f),
+                groundColor: new THREE.Color(0x84707d),
+                lightIntensity: 1.15,
+                ambientIntensity: 0.48,
                 glow: 0.5
             },
             cyberNight: {
@@ -91,10 +95,10 @@ export class DayNightCycleSystem {
                 skyTop: new THREE.Color(0x050814),
                 skyHorizon: new THREE.Color(0x0d1b2a),
                 sunColor: new THREE.Color(0x80d8ff), // Soft moon cyan
-                ambientColor: new THREE.Color(0xa9bcf4),
-                groundColor: new THREE.Color(0x806e89),
-                lightIntensity: 0.52,
-                ambientIntensity: 0.58,
+                ambientColor: new THREE.Color(0x9fb5f0),
+                groundColor: new THREE.Color(0x6e5c78),
+                lightIntensity: 0.56,
+                ambientIntensity: 0.48,
                 glow: 1.0
             }
         };
@@ -243,7 +247,7 @@ export class DayNightCycleSystem {
             this.ambientLight.intensity = colors.ambientIntensity;
         }
 
-        // Update Three.js scene fog and background if present
+        // Update Three.js scene fog, background, and dynamic PMREM IBL mood if present
         if (this.scene) {
             if (this.scene.background && this.scene.background.isColor) {
                 this.scene.background.copy(colors.skyHorizon);
@@ -251,6 +255,38 @@ export class DayNightCycleSystem {
             if (this.scene.fog && this.scene.fog.color) {
                 this.scene.fog.color.copy(colors.skyHorizon);
             }
+            this._syncEnvironmentMood(t, false);
+        }
+    }
+
+    /**
+     * Override automatic time-of-day PMREM IBL mood for isolated realms (pass null to restore).
+     * @param {string|null} moodKey
+     * @param {number} [intensity]
+     */
+    setEnvironmentMoodOverride(moodKey, intensity) {
+        this.environmentMoodOverride = moodKey || null;
+        this.environmentIntensityOverride = Number.isFinite(intensity) ? intensity : undefined;
+        this._syncEnvironmentMood(this.time, true);
+    }
+
+    _resolveTimeEnvironmentMood(t) {
+        if (t >= 5.0 && t < 8.0) return 'dawn';
+        if (t >= 8.0 && t < 17.0) return 'midday';
+        if (t >= 17.0 && t < 20.0) return 'kataware';
+        return 'night';
+    }
+
+    _syncEnvironmentMood(t, force = false) {
+        if (!this.scene || typeof setEnvironmentMood !== 'function') return;
+        const targetMood = this.environmentMoodOverride || this._resolveTimeEnvironmentMood(t);
+        const targetIntensity = this.environmentMoodOverride ? this.environmentIntensityOverride : undefined;
+        if (!force && targetMood === this._lastAppliedEnvMood && this.scene.environment) return;
+
+        setEnvironmentMood(this.scene, targetMood, targetIntensity);
+        this._lastAppliedEnvMood = targetMood;
+        if (typeof window !== 'undefined') {
+            window.openWorld3D?.postProcessing?.setGradingMood?.(targetMood);
         }
     }
 

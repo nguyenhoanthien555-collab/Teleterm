@@ -6,14 +6,14 @@ import { createCraftBuilder, agedCedar } from './kumorin-craft.js';
  * THE GARDEN OF WORDS (KOTONOHA NO NIWA) — WISTERIA RAIN PAVILION ENHANCEMENT
  *
  * Enhances the existing Zen Tea Pavilion (-22, -25) with:
- *  1. Deep cedar drip-edge eave trim + 2 rear-corner hammered copper rain chains (kusari-doi)
- *     + mossy river stone rim framing the adjacent mirror pond (1 batched draw call)
- *  2. 1 InstancedMesh (~140 multi-petal drooping lavender/wisteria racemes) along the west,
- *     north, and east eaves with vertex-shader wind sway — leaving the south entrance lane
- *     (x in [-1.1, 1.1], z > 1.8) and seated camera lanes (yaw = ±0.57) 100% open! (1 draw call)
- *  3. Adjacent Rain-Ripple Mirror Pond at (-17.8, groundY + 0.04, -25.2) (rX = 1.55, rZ = 2.1,
- *     >= 2.4m clear of bambooCurve) with poetic concentric expanding raindrop rings when
- *     rainOpacity > 0.05 and calm jade mirror reflection in clear weather! (1 draw call)
+ *  1. Rain-damp dark hinoki cedar drip-edge eave trim + 2 rear-corner hammered copper rain chains
+ *     (kusari-doi) + mossy river stone rim framing the adjacent mirror pond (1 batched draw call)
+ *  2. 1 InstancedMesh (~140 delicate layered alpha-tested painted petal wisteria raceme sprays)
+ *     along the west, north, and east eaves with vertex-shader wind sway — leaving the south
+ *     entrance lane (x in [-1.1, 1.1], z > 1.8) and seated camera lanes (yaw = ±0.57) 100% open! (1 DC)
+ *  3. Adjacent Shinjuku Gyoen Crystal Dark Mirror Pond at (-17.8, groundY + 0.04, -25.2)
+ *     (rX = 1.55, rZ = 2.1, >= 2.4m clear of bambooCurve) with organic jittered multi-scale
+ *     raindrop ripples when rainOpacity > 0.05 (zero uniform grid rings!) and deep mirror reflections! (1 DC)
  *
  * Total draw calls added: EXACTLY 3.
  */
@@ -31,73 +31,190 @@ function createSeededRandom(seedInit) {
     };
 }
 
+let cachedWisteriaPetalTexture = null;
+
 /**
- * Builds a single drooping multi-petal wisteria raceme geometry anchored at y = 0,
- * hanging down to y = -1.0, with rich vertex color gradient (deep violet stem -> soft lavender -> pale lilac tips).
+ * Procedural alpha-cutout hanging Japanese wisteria (fuji) raceme texture (256x512).
+ * Renders a slender sage-green drooping stem draped with ~70 delicate overlapping teardrop
+ * blossoms tapering organically from rich violet-lavender upper clusters to pearl-white buds.
+ * Includes headless Node DataTexture fallback.
+ */
+function getWisteriaPetalTexture() {
+    if (cachedWisteriaPetalTexture) return cachedWisteriaPetalTexture;
+
+    if (typeof document === 'undefined') {
+        const w = 32;
+        const h = 64;
+        const pixels = new Uint8Array(w * h * 4);
+        for (let y = 0; y < h; y++) {
+            const v = y / (h - 1); // 0 bottom tip -> 1 top stem in DataTexture
+            const t = 1.0 - v;     // 0 top -> 1 bottom tip
+            const halfW = (0.44 * (1.0 - t * 0.78) + 0.04) * w * 0.5;
+            for (let x = 0; x < w; x++) {
+                const dx = Math.abs(x - w * 0.5);
+                const inside = dx < halfW ? 1 : 0;
+                const idx = (y * w + x) * 4;
+                pixels[idx] = Math.round(176 + t * 72);
+                pixels[idx + 1] = Math.round(140 + t * 102);
+                pixels[idx + 2] = Math.round(234 + t * 20);
+                pixels[idx + 3] = inside ? 230 : 0;
+            }
+        }
+        const tex = new THREE.DataTexture(pixels, w, h);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        cachedWisteriaPetalTexture = tex;
+        return tex;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 256, 512);
+
+    const rand = createSeededRandom(204917);
+
+    // 1. Delicate sage-green hanging central rachis vine & tiny upper sepals
+    ctx.strokeStyle = 'rgba(84, 118, 72, 0.92)';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(128, 6);
+    ctx.quadraticCurveTo(123, 210, 130, 476);
+    ctx.stroke();
+
+    // Small tender green upper calyx leaflets near anchor
+    for (let i = 0; i < 6; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const ly = 16 + i * 16;
+        ctx.save();
+        ctx.translate(128 + side * 8, ly);
+        ctx.rotate(side * (0.45 + rand() * 0.25));
+        ctx.fillStyle = 'rgba(92, 126, 78, 0.90)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 12, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    // 2. Layered overlapping teardrop wisteria blossoms from dense upper cluster to delicate pearl tip buds
+    // Colors stay bright & pastel so vertex-color gradient (lavender -> lilac -> pearl-white) tints cleanly!
+    const drawFloret = (x, y, rx, ry, rot, baseColor, highlightColor) => {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+
+        // Soft teardrop petal silhouette
+        ctx.fillStyle = baseColor;
+        ctx.beginPath();
+        ctx.moveTo(0, -ry);
+        ctx.bezierCurveTo(rx * 1.15, -ry * 0.35, rx * 0.95, ry * 0.75, 0, ry);
+        ctx.bezierCurveTo(-rx * 0.95, ry * 0.75, -rx * 1.15, -ry * 0.35, 0, -ry);
+        ctx.closePath();
+        ctx.fill();
+
+        // Delicate luminous translucent inner petal fold
+        ctx.fillStyle = highlightColor;
+        ctx.beginPath();
+        ctx.ellipse(0, ry * 0.14, rx * 0.56, ry * 0.58, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+    };
+
+    const totalBlossoms = 74;
+    for (let i = 0; i < totalBlossoms; i++) {
+        const t = i / (totalBlossoms - 1); // 0 top -> 1 bottom tip
+        const y = 26 + t * 462 + (rand() - 0.5) * 14;
+        // Graceful botanical taper: widest near upper third, slender pointed buds at bottom
+        const envelope = Math.pow(1.0 - t, 0.82) * (0.55 + 0.45 * Math.sin(Math.min(1, t * 2.8) * Math.PI * 0.5));
+        const maxSpread = 12 + envelope * 78;
+        const side = (i % 2 === 0 ? -1 : 1) * (0.18 + Math.pow(rand(), 0.75) * 0.82);
+        const x = 128 + side * maxSpread;
+
+        const scale = 0.46 + (1.0 - t * 0.58) * (0.65 + rand() * 0.35);
+        const rx = 14 * scale;
+        const ry = 21 * scale;
+        const rot = side * (0.28 + rand() * 0.36);
+
+        // Rich lavender-violet near top -> soft lilac middle -> translucent pearl-white buds at tip
+        const r = Math.round(THREE.MathUtils.lerp(178, 248, Math.pow(t, 0.85)) + (rand() - 0.5) * 14);
+        const g = Math.round(THREE.MathUtils.lerp(144, 238, Math.pow(t, 0.92)) + (rand() - 0.5) * 12);
+        const b = Math.round(THREE.MathUtils.lerp(236, 255, t));
+        const baseColor = `rgba(${Math.min(255, r)}, ${Math.min(255, g)}, ${Math.min(255, b)}, 0.96)`;
+        const hiColor = `rgba(${Math.min(255, r + 28)}, ${Math.min(255, g + 26)}, 255, 0.72)`;
+
+        drawFloret(x, y, rx, ry, rot, baseColor, hiColor);
+    }
+
+    // Final tender pearl-white drooping tip bud
+    drawFloret(129, 494, 7.5, 13.0, 0.04, 'rgba(246, 240, 255, 0.95)', 'rgba(255, 255, 255, 0.85)');
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    cachedWisteriaPetalTexture = tex;
+    return tex;
+}
+
+/**
+ * Builds a delicate 3-vane crossed, subtly curved alpha-tested hanging wisteria petal spray
+ * anchored at y = 0, draping smoothly down to y = -1.02 with a rich lavender -> lilac -> pearl-white
+ * vertex-color gradient (replaces chunky solid cones!).
  */
 function buildWisteriaRacemeGeometry() {
     const parts = [];
+    const colTop = new THREE.Color(0x9a78d4);
+    const colMid = new THREE.Color(0xcfb6f6);
+    const colTip = new THREE.Color(0xffffff);
     const colTmp = new THREE.Color();
 
-    const addPart = (geo, hexColor, x, y, z, rx = 0, ry = 0, rz = 0) => {
-        let g = geo.index ? geo.toNonIndexed() : geo;
-        if (geo.index) geo.dispose();
-        if (rx) g.rotateX(rx);
-        if (rz) g.rotateZ(rz);
-        if (ry) g.rotateY(ry);
-        if (x || y || z) g.translate(x, y, z);
+    const vaneAngles = [0, Math.PI / 3, (2 * Math.PI) / 3];
+    for (let v = 0; v < vaneAngles.length; v++) {
+        const plane = new THREE.PlaneGeometry(0.32, 1.02, 2, 5);
+        // Anchor top at y = 0, hanging down to y = -1.02
+        plane.translate(0, -0.51, 0);
 
-        if (!g.attributes.normal) g.computeVertexNormals();
-        for (const attr of Object.keys(g.attributes)) {
-            if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
-        }
+        const pos = plane.attributes.position;
+        const colors = new Float32Array(pos.count * 3);
+        const bowSign = v % 2 === 0 ? 1 : -1;
 
-        const count = g.attributes.position.count;
-        colTmp.setHex(hexColor);
-        const colors = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) {
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const y = pos.getY(i);
+            const t = Math.max(0, Math.min(1, -y / 1.02)); // 0 at eave -> 1 at tip
+
+            // Gentle botanical S-drape curvature & subtle petal cupping across width
+            const bowZ = bowSign * Math.sin(t * Math.PI) * 0.032 + Math.abs(x) * 0.12 * bowSign;
+            pos.setZ(i, pos.getZ(i) + bowZ);
+
+            // Smooth lavender -> soft lilac -> pearl-white gradient along hanging length
+            if (t < 0.55) {
+                colTmp.copy(colTop).lerp(colMid, t / 0.55);
+            } else {
+                colTmp.copy(colMid).lerp(colTip, (t - 0.55) / 0.45);
+            }
+            // Subtle per-vane brightness variation for volumetric depth
+            colTmp.multiplyScalar(v === 1 ? 0.94 : 1.0);
             colors[i * 3] = colTmp.r;
             colors[i * 3 + 1] = colTmp.g;
             colors[i * 3 + 2] = colTmp.b;
         }
-        g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        parts.push(g);
-    };
 
-    // Delicate vine stem anchoring the cluster to the cedar eave
-    addPart(new THREE.CylinderGeometry(0.008, 0.004, 0.92, 4), 0x4d6b47, 0, -0.46, 0);
+        plane.rotateY(vaneAngles[v]);
+        plane.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        plane.computeVertexNormals();
 
-    // 7 cascading floret tiers tapering gracefully from broad upper blossoms to pale drooping tip buds
-    const tiers = [
-        { y: -0.10, r: 0.088, h: 0.16, color: 0x7b56b8, florets: 3 },
-        { y: -0.24, r: 0.082, h: 0.16, color: 0x8f69c9, florets: 3 },
-        { y: -0.39, r: 0.072, h: 0.15, color: 0xa480db, florets: 3 },
-        { y: -0.53, r: 0.062, h: 0.14, color: 0xb796e8, florets: 3 },
-        { y: -0.67, r: 0.050, h: 0.13, color: 0xcab0f2, florets: 2 },
-        { y: -0.80, r: 0.038, h: 0.12, color: 0xdcc8f8, florets: 2 },
-        { y: -0.92, r: 0.025, h: 0.11, color: 0xeee4ff, florets: 1 }
-    ];
-
-    for (let ti = 0; ti < tiers.length; ti++) {
-        const tier = tiers[ti];
-        for (let f = 0; f < tier.florets; f++) {
-            const ang = (f / tier.florets) * Math.PI * 2 + ti * 0.95;
-            const spread = tier.florets > 1 ? tier.r * 0.56 : 0;
-            const ox = Math.cos(ang) * spread;
-            const oz = Math.sin(ang) * spread;
-            const petalGeo = new THREE.ConeGeometry(tier.r * 0.72, tier.h, 5);
-            petalGeo.rotateX(Math.PI); // Taper downward like hanging wisteria petals
-            addPart(
-                petalGeo,
-                tier.color,
-                ox,
-                tier.y,
-                oz,
-                Math.sin(ang) * 0.18,
-                ang,
-                -Math.cos(ang) * 0.18
-            );
+        let g = plane.index ? plane.toNonIndexed() : plane;
+        if (plane.index) plane.dispose();
+        for (const attr of Object.keys(g.attributes)) {
+            if (attr !== 'position' && attr !== 'normal' && attr !== 'uv' && attr !== 'color') {
+                g.deleteAttribute(attr);
+            }
         }
+        parts.push(g);
     }
 
     const merged = mergeGeometries(parts, false);
@@ -107,7 +224,7 @@ function buildWisteriaRacemeGeometry() {
 
 /**
  * Enhances the Zen Tea Pavilion with Garden of Words wisteria eaves, rear-corner copper rain chains,
- * and an adjacent Rain-Ripple Mirror Pond.
+ * and an adjacent Shinjuku Gyoen Rain-Ripple Mirror Pond.
  */
 export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCenter, groundY) {
     const root = new THREE.Group();
@@ -120,12 +237,13 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
     const pondLocalZ = POND_WORLD_Z - cz; // -0.2
 
     // =========================================================================
-    // DRAW CALL 1: Deep Cedar Drip-Edge Trim + 2 Copper Rain Chains + Pond Rim Stones
+    // DRAW CALL 1: Rain-Damp Dark Hinoki Trim + 2 Copper Rain Chains + Pond Rim Stones
     // =========================================================================
     const craft = createCraftBuilder(root, agedCedar(), {
-        roughness: 0.68,
-        metalness: 0.12,
+        roughness: 0.48,
+        metalness: 0.14,
         uvScale: 1.8,
+        normalScale: 0.62,
         name: 'WisteriaTrimAndChains',
         cameraSolid: false
     });
@@ -136,38 +254,30 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
     const copperPatina = 0x7e543a;
     const darkBronze = 0x453124;
 
-    // 1a. Deep Cedar Drip-Edge Trim along West, North, and East Eaves (south entrance untouched!)
+    // 1a. Rain-damp dark hinoki drip-edge trim along West, North, and East Eaves (south entrance untouched!)
     const eaveY = 2.47;
     const eaveSpan = 5.96;
-    // West eave drip-edge + soffit rain molding
     craft.box(deepCedar, 0.12, 0.15, eaveSpan, -2.91, eaveY, 0);
     craft.box(warmTrim, 0.18, 0.045, eaveSpan + 0.08, -2.92, eaveY + 0.095, 0);
-    // East eave drip-edge + soffit rain molding
     craft.box(deepCedar, 0.12, 0.15, eaveSpan, 2.91, eaveY, 0);
     craft.box(warmTrim, 0.18, 0.045, eaveSpan + 0.08, 2.92, eaveY + 0.095, 0);
-    // North eave drip-edge (deepens the back overhang)
     craft.box(deepCedar, eaveSpan + 0.16, 0.15, 0.14, 0, eaveY, -2.95);
     craft.box(warmTrim, eaveSpan + 0.22, 0.045, 0.19, 0, eaveY + 0.095, -2.96);
 
-    // Subtle timber vine trellis runners under west/north/east eaves for the wisteria stems
     for (const sx of [-2.74, 2.74]) {
         craft.box(0x4b311f, 0.055, 0.055, 5.2, sx, 2.42, -0.25);
     }
     craft.box(0x4b311f, 5.56, 0.055, 0.055, 0, 2.42, -2.76);
 
-    // 1b. Two Rear-Corner Hammered Copper Rain Chains (kusari-doi) at (-2.1, -2.1) & (2.1, -2.1)
-    // Positioned right outside the rear corner pillars so they never clip the 0.09m timber posts
+    // 1b. Two Rear-Corner Hammered Copper Rain Chains (kusari-doi)
     const chainCorners = [
         { x: -2.28, z: -2.28 },
         { x: 2.28, z: -2.28 }
     ];
     for (const corner of chainCorners) {
-        // Copper gutter funnel elbow under eave corner
         craft.column(darkBronze, 0.095, 0.042, 0.14, corner.x, 2.44, corner.z, 8);
-        // Hanging vertical guide rod
         craft.column(darkBronze, 0.008, 0.008, 2.18, corner.x, 1.32, corner.z, 5);
 
-        // 10 flared hammered-copper lotus/tulip cups descending to the catch basin
         for (let k = 0; k < 10; k++) {
             const cupY = 2.24 - k * 0.205;
             craft.column(
@@ -180,11 +290,9 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
                 corner.z,
                 8
             );
-            // Rim lip collar
             craft.column(0xd0834d, 0.072, 0.070, 0.016, corner.x, cupY + 0.056, corner.z, 8);
         }
 
-        // Granite splash catch-bowl anchored at the base of each rain chain
         craft.column(0x5d645d, 0.23, 0.19, 0.16, corner.x, 0.08, corner.z, 9);
         craft.column(0x4a534c, 0.18, 0.16, 0.05, corner.x, 0.15, corner.z, 9);
     }
@@ -217,55 +325,50 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
     craft.finish();
 
     // =========================================================================
-    // DRAW CALL 2: InstancedMesh (~140 Drooping Wisteria Racemes) + Wind Sway Shader
+    // DRAW CALL 2: InstancedMesh (~140 Delicate Alpha-Tested Wisteria Petal Sprays) + Wind Sway
     // =========================================================================
     const racemePositions = [];
     const pushRaceme = (x, y, z, lenScale, widthScale, rotY, tintHex) => {
-        // Strictly guarantee south entrance lane (x in [-1.1, 1.1], z > 1.8) remains 100% open!
         if (z > 1.8 && Math.abs(x) <= 1.25) return;
         racemePositions.push({ x, y, z, lenScale, widthScale, rotY, tintHex });
     };
 
-    const wisteriaTints = [0xffffff, 0xf2e4ff, 0xe4d0ff, 0xf7ecff, 0xd8c2fa, 0xebdcff];
+    const wisteriaTints = [0xffffff, 0xf6ecff, 0xe8d6ff, 0xfbf4ff, 0xdcc6fa, 0xeee0ff];
 
-    // West eave curtain (~44 racemes across outer & inner overhang rows)
     for (let i = 0; i < 44; i++) {
         const t = i / 43;
-        const z = -2.85 + t * 4.85; // stops cleanly before south corner camera lane (z <= 2.0)
+        const z = -2.85 + t * 4.85;
         const row = i % 2;
         const x = (row === 0 ? -2.92 : -2.68) + (rand() - 0.5) * 0.14;
         const edgeFade = Math.sin(t * Math.PI);
-        const lenScale = 0.62 + 0.58 * edgeFade + rand() * 0.22;
-        pushRaceme(x, 2.46 - row * 0.04, z, lenScale, 0.85 + rand() * 0.35, rand() * Math.PI * 2, wisteriaTints[i % wisteriaTints.length]);
+        const lenScale = 0.64 + 0.60 * edgeFade + rand() * 0.22;
+        pushRaceme(x, 2.46 - row * 0.04, z, lenScale, 0.88 + rand() * 0.34, rand() * Math.PI * 2, wisteriaTints[i % wisteriaTints.length]);
     }
 
-    // North eave curtain (~48 racemes framing the serene back view)
     for (let i = 0; i < 48; i++) {
         const t = i / 47;
         const x = -2.88 + t * 5.76;
         const row = i % 2;
         const z = (row === 0 ? -2.94 : -2.68) + (rand() - 0.5) * 0.14;
-        const lenScale = 0.64 + 0.48 * Math.sin(t * Math.PI) + rand() * 0.24;
-        pushRaceme(x, 2.46 - row * 0.04, z, lenScale, 0.88 + rand() * 0.34, rand() * Math.PI * 2, wisteriaTints[(i + 2) % wisteriaTints.length]);
+        const lenScale = 0.66 + 0.50 * Math.sin(t * Math.PI) + rand() * 0.24;
+        pushRaceme(x, 2.46 - row * 0.04, z, lenScale, 0.90 + rand() * 0.32, rand() * Math.PI * 2, wisteriaTints[(i + 2) % wisteriaTints.length]);
     }
 
-    // East eave curtain (~44 racemes drooping poetically toward the Rain-Ripple Mirror Pond!)
     for (let i = 0; i < 44; i++) {
         const t = i / 43;
         const z = -2.85 + t * 4.85;
         const row = i % 2;
         const x = (row === 0 ? 2.92 : 2.68) + (rand() - 0.5) * 0.14;
         const edgeFade = Math.sin(t * Math.PI);
-        const lenScale = 0.68 + 0.60 * edgeFade + rand() * 0.22;
-        pushRaceme(x, 2.46 - row * 0.04, z, lenScale, 0.88 + rand() * 0.36, rand() * Math.PI * 2, wisteriaTints[(i + 4) % wisteriaTints.length]);
+        const lenScale = 0.70 + 0.62 * edgeFade + rand() * 0.22;
+        pushRaceme(x, 2.46 - row * 0.04, z, lenScale, 0.90 + rand() * 0.34, rand() * Math.PI * 2, wisteriaTints[(i + 4) % wisteriaTints.length]);
     }
 
-    // Delicate far-corner south accents ONLY at |x| >= 2.15 (well outside [-1.1, 1.1] & seated camera yaw ±0.57)
     for (const side of [-1, 1]) {
         for (let k = 0; k < 2; k++) {
             const x = side * (2.35 + k * 0.38);
             const z = 2.66 + (rand() - 0.5) * 0.10;
-            pushRaceme(x, 2.46, z, 0.55 + rand() * 0.22, 0.86, rand() * Math.PI * 2, wisteriaTints[k % wisteriaTints.length]);
+            pushRaceme(x, 2.46, z, 0.56 + rand() * 0.22, 0.88, rand() * Math.PI * 2, wisteriaTints[k % wisteriaTints.length]);
         }
     }
 
@@ -276,8 +379,10 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
     };
 
     const racemeMat = new THREE.MeshStandardMaterial({
+        map: getWisteriaPetalTexture(),
+        alphaTest: 0.28,
         vertexColors: true,
-        roughness: 0.72,
+        roughness: 0.66,
         metalness: 0.0,
         side: THREE.DoubleSide
     });
@@ -301,8 +406,8 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
                 #else
                     float phase = 0.0;
                 #endif
-                float gust = sin(uTime * 1.45 + phase) * 0.075 + sin(uTime * 2.85 + phase * 1.7) * 0.028;
-                float crossGust = cos(uTime * 1.18 + phase * 0.85) * 0.048;
+                float gust = sin(uTime * 1.45 + phase) * 0.082 + sin(uTime * 2.85 + phase * 1.7) * 0.030;
+                float crossGust = cos(uTime * 1.18 + phase * 0.85) * 0.052;
                 transformed.x += gust * bend * uWindStrength;
                 transformed.z += crossGust * bend * uWindStrength;`
             );
@@ -332,9 +437,8 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
     root.add(wisteriaMesh);
 
     // =========================================================================
-    // DRAW CALL 3: Adjacent Rain-Ripple Mirror Pond (-17.8, groundY + 0.04, -25.2)
+    // DRAW CALL 3: Shinjuku Gyoen Crystal Dark Mirror Pond + Organic Jittered Raindrop Ripples
     // =========================================================================
-    // Scale vertices directly so fragment shader local metric coords keep raindrop rings circular!
     const pondGeo = new THREE.CircleGeometry(1.0, 48);
     pondGeo.rotateX(-Math.PI * 0.5);
     const pPos = pondGeo.attributes.position;
@@ -374,31 +478,54 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
 
             vec2 hash22(vec2 p) {
                 p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-                return fract(sin(p) * 43758.5453);
+                return fract(sin(p) * 43758.5453123);
             }
 
-            // Concentric expanding raindrop rings across a tiled metric grid
-            float rainRingLayer(vec2 p, float scale, float speed, float time) {
-                vec2 g = p * scale;
-                vec2 id = floor(g);
-                vec2 f = fract(g);
+            float hash12(vec2 p) {
+                return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+            }
+
+            mat2 rot2(float a) {
+                float c = cos(a);
+                float s = sin(a);
+                return mat2(c, -s, s, c);
+            }
+
+            // Organic jittered multi-scale stochastic raindrop ripple layer (zero uniform grid rings!)
+            // Each cell changes drop position on EVERY new cycle & varies drop period, radius, and onset!
+            float organicRainLayer(vec2 p, float scale, float baseSpeed, float time, float angle) {
+                vec2 rp = rot2(angle) * p * scale;
+                vec2 id = floor(rp);
+                vec2 f = fract(rp);
                 float accum = 0.0;
 
                 for (int y = -1; y <= 1; y++) {
                     for (int x = -1; x <= 1; x++) {
                         vec2 nbr = vec2(float(x), float(y));
                         vec2 cellId = id + nbr;
-                        vec2 rnd = hash22(cellId);
-                        float phase = fract(time * speed + rnd.x * 6.2831 + rnd.y * 1.91);
-                        vec2 dropPos = nbr + vec2(0.18, 0.18) + rnd * 0.64 - f;
+                        vec2 cellSeed = hash22(cellId);
+
+                        // Stochastic per-cell cadence so drops never pulse synchronously
+                        float speed = baseSpeed * (0.76 + 0.52 * cellSeed.x);
+                        float rawCycle = time * speed + cellSeed.y * 17.31;
+                        float cycleIdx = floor(rawCycle);
+                        float phase = fract(rawCycle);
+
+                        // Re-randomize drop landing spot & size for every individual raindrop cycle!
+                        vec2 dropRnd = hash22(cellId + vec2(cycleIdx * 19.7, cycleIdx * 37.3));
+                        float activeGate = step(0.18, hash12(cellId + vec2(cycleIdx * 7.1, 3.7)));
+
+                        vec2 dropPos = nbr + vec2(0.12, 0.12) + dropRnd * 0.76 - f;
                         float d = length(dropPos);
 
-                        float radius = phase * 0.88;
-                        float fade = (1.0 - phase) * (1.0 - phase) * smoothstep(0.0, 0.08, phase);
-                        // Primary + delicate inner harmonic concentric ring
-                        float ring1 = exp(-pow((d - radius) * 24.0, 2.0));
-                        float ring2 = exp(-pow((d - radius * 0.66) * 28.0, 2.0)) * 0.55;
-                        accum += (ring1 + ring2) * fade;
+                        float maxR = 0.56 + 0.38 * dropRnd.x;
+                        float radius = pow(phase, 0.82) * maxR;
+                        float fade = (1.0 - phase) * (1.0 - phase) * smoothstep(0.0, 0.07, phase);
+
+                        float ring1 = exp(-pow((d - radius) * 26.0, 2.0));
+                        float ring2 = exp(-pow((d - radius * 0.64) * 32.0, 2.0)) * 0.50;
+                        float ring3 = exp(-pow((d - radius * 0.36) * 38.0, 2.0)) * 0.24;
+                        accum += (ring1 + ring2 + ring3) * fade * activeGate;
                     }
                 }
                 return accum;
@@ -412,35 +539,43 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
                 float edgeAlpha = 1.0 - smoothstep(0.84, 1.0, edgeDist);
                 vec3 viewDir = normalize(cameraPosition - vWorldPos);
 
-                // Garden of Words Shinjuku Gyoen jade-bamboo mirror palette
-                float canopyDapple = 0.5 + 0.5 * sin(vMetricXZ.x * 2.6 + vMetricXZ.y * 1.9 + sin(uTime * 0.45) * 0.4);
-                vec3 deepJade = vec3(0.06, 0.20, 0.18);
-                vec3 bambooRefl = vec3(0.16, 0.36, 0.26);
-                vec3 skyRefl = mix(vec3(0.56, 0.72, 0.76), vec3(0.42, 0.52, 0.58), clamp(uRainOpacity * 1.2, 0.0, 1.0));
-                vec3 wisteriaTint = vec3(0.58, 0.48, 0.74) * smoothstep(0.1, -0.9, normPos.x) * 0.22;
+                // Shinjuku Gyoen crystal dark mirror pond reflecting pavilion timber, lush canopy & wisteria!
+                float dapple1 = sin(vMetricXZ.x * 2.4 + vMetricXZ.y * 1.7 + sin(uTime * 0.38) * 0.35);
+                float dapple2 = cos(vMetricXZ.x * 3.9 - vMetricXZ.y * 2.8 - uTime * 0.25);
+                float canopyDapple = 0.5 + 0.32 * dapple1 + 0.18 * dapple2;
 
-                float calmWave = sin(vMetricXZ.x * 4.5 + uTime * 0.9) * cos(vMetricXZ.y * 3.8 - uTime * 0.75) * 0.014;
-                vec3 nrm = normalize(vec3(calmWave, 1.0, calmWave * 0.8));
-                float fresnel = clamp(0.18 + 0.74 * pow(1.0 - max(dot(nrm, viewDir), 0.0), 3.0), 0.0, 0.92);
+                vec3 deepMirror = vec3(0.025, 0.095, 0.090);
+                vec3 lushCanopyRefl = vec3(0.095, 0.24, 0.165);
+                vec3 pavilionShadow = vec3(0.04, 0.055, 0.055);
+                float pavilionMask = smoothstep(0.25, -0.88, normPos.x) * (1.0 - smoothstep(0.35, 0.92, abs(normPos.y)));
 
-                vec3 baseWater = mix(deepJade, bambooRefl, canopyDapple * 0.65);
-                vec3 col = mix(baseWater, skyRefl + wisteriaTint, fresnel);
+                vec3 skyRefl = mix(vec3(0.46, 0.64, 0.70), vec3(0.36, 0.45, 0.52), clamp(uRainOpacity * 1.2, 0.0, 1.0));
+                vec3 wisteriaRefl = vec3(0.56, 0.45, 0.76) * smoothstep(0.05, -0.85, normPos.x) * 0.26;
 
-                // Expanding concentric raindrop ripples whenever rainOpacity > 0.05
-                float rainActive = smoothstep(0.05, 0.22, uRainOpacity);
+                float calmWave = sin(vMetricXZ.x * 4.2 + uTime * 0.85) * cos(vMetricXZ.y * 3.6 - uTime * 0.70) * 0.011;
+                vec3 nrm = normalize(vec3(calmWave, 1.0, calmWave * 0.75));
+                float fresnel = clamp(0.16 + 0.76 * pow(1.0 - max(dot(nrm, viewDir), 0.0), 3.1), 0.0, 0.90);
+
+                vec3 baseWater = mix(deepMirror, lushCanopyRefl, canopyDapple * 0.68);
+                baseWater = mix(baseWater, pavilionShadow, pavilionMask * 0.52);
+                vec3 col = mix(baseWater, skyRefl + wisteriaRefl, fresnel);
+
+                // Organic jittered multi-scale raindrop ripples (4 golden-angle rotated layers) whenever rainOpacity > 0.05
+                float rainActive = smoothstep(0.05, 0.20, uRainOpacity);
                 if (rainActive > 0.001) {
-                    float r1 = rainRingLayer(vMetricXZ, 1.35, 0.62, uTime);
-                    float r2 = rainRingLayer(vMetricXZ + vec2(3.1, 1.7), 2.15, 0.85, uTime + 1.37);
-                    float r3 = rainRingLayer(vMetricXZ - vec2(1.9, 4.2), 1.75, 0.74, uTime + 2.81);
-                    float ripples = clamp((r1 * 0.55 + r2 * 0.42 + r3 * 0.38), 0.0, 1.4);
-                    vec3 rippleSilver = vec3(0.78, 0.91, 0.95);
-                    col = mix(col, rippleSilver, clamp(ripples * 0.52 * rainActive, 0.0, 0.72));
+                    float r1 = organicRainLayer(vMetricXZ, 1.25, 0.58, uTime, 0.18);
+                    float r2 = organicRainLayer(vMetricXZ + vec2(2.73, 1.41), 1.85, 0.78, uTime + 1.19, 1.27);
+                    float r3 = organicRainLayer(vMetricXZ - vec2(1.62, 3.84), 2.55, 0.96, uTime + 2.63, 2.39);
+                    float r4 = organicRainLayer(vMetricXZ + vec2(-3.11, 2.27), 0.92, 0.46, uTime + 4.07, 3.81);
+                    float ripples = clamp(r1 * 0.52 + r2 * 0.42 + r3 * 0.34 + r4 * 0.36, 0.0, 1.45);
+                    vec3 rippleSilver = vec3(0.80, 0.91, 0.96);
+                    col = mix(col, rippleSilver, clamp(ripples * 0.50 * rainActive, 0.0, 0.74));
                 }
 
-                // Subtle shore shadow under mossy stones
-                col *= mix(1.0, 0.72, smoothstep(0.72, 1.0, edgeDist));
+                // Subtle shore shadow under mossy boulders
+                col *= mix(1.0, 0.64, smoothstep(0.70, 1.0, edgeDist));
 
-                gl_FragColor = vec4(col, 0.92 * edgeAlpha);
+                gl_FragColor = vec4(col, 0.94 * edgeAlpha);
                 #include <tonemapping_fragment>
                 #include <colorspace_fragment>
             }
@@ -451,7 +586,6 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
 
     const pondMesh = new THREE.Mesh(pondGeo, pondMat);
     pondMesh.name = 'WisteriaRainPond';
-    // If mounted on pavilionGroup (at teaCenter, groundY), local y = 0.04 puts pond at exact groundY + 0.04!
     pondMesh.position.set(pondLocalX, 0.04, pondLocalZ);
     pondMesh.receiveShadow = true;
     pondMesh.userData.isDynamic = true;
@@ -476,7 +610,6 @@ export function enhanceTeaPavilionWithWisteria(pavilionGroup, parentScene, teaCe
 
             const rain = Math.max(0, Math.min(1, rainOpacity || 0));
             swayUniforms.uTime.value = localTime;
-            // Gentle breeze in clear weather, slightly livelier rain-breeze when raining
             swayUniforms.uWindStrength.value = 0.85 + rain * 0.65;
 
             pondUniforms.uTime.value = localTime;

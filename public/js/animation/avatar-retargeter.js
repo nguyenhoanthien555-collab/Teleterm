@@ -13,6 +13,7 @@ import { HUB_DESK } from '../world/hub-layout.js';
 import { HOLOGRAM_KEYBOARD } from '../ui/hologram-layout.js';
 
 const STEP_CYCLE = Math.PI * 2;
+const CYCLE_BLEND_DURATION = 0.22;
 
 // Zero-Allocation Module Scratchpad (Argon Task #3)
 const _invLLeg = new THREE.Quaternion();
@@ -29,6 +30,7 @@ const typingWrist = new THREE.Vector3();
 const typingFinger = new THREE.Vector3();
 const typingForward = new THREE.Vector3();
 const typingYaw = new THREE.Quaternion();
+const _thighClearanceScratch = { left: 0, right: 0 };
 
 // Pre-allocated Module Scratch Target Dictionaries (Argon Task #3 - Zero-Allocation Blend Tree)
 const _scratchIdleTargets = {};
@@ -95,10 +97,15 @@ export class AvatarRetargeter {
             this.mappedBones.Head.add(this.mouthTarget);
         }
 
-        // The avatar's available shape keys drive blinks, expression and speech.
+        // The avatar's available shape keys & eye bones drive blinks, micro-saccades, expression and speech.
         this.faceRig = new AvatarFaceRig(model);
         this.turnVelocity = 0;
         this.prevRotY = undefined;
+        this.smoothedBank = 0;
+        this.smoothedLookAhead = 0;
+        this.prevSpeedNorm = 0;
+        this.stopSettle = 0;
+        this.stopSettleVel = 0;
 
         this.currentAnim = options.defaultAnim || 'Idle';
         this.time = options.phaseOffset ?? 0;
@@ -106,6 +113,9 @@ export class AvatarRetargeter {
         this.lapWeight = 0;
         this.hologramTypingWeight = 0;
         this.deskTypingWeight = 0;
+        this.cycleBlendWeight = 0;
+        this.fishingStatePrev = 'IDLE';
+        this.fishingStateTime = 0;
         this.typingArms = ['Left', 'Right'].map((side, i) => {
             const wrist = this.mappedBones[`${side}Hand`];
             return { wrist, shoulder: this.mappedBones[`${side}UpperArm`], elbow: this.mappedBones[`${side}LowerArm`],
@@ -160,13 +170,16 @@ export class AvatarRetargeter {
 
         // Secondary VRM Skirt Bones & Procedural Cloth Draping Engine
         this.skirtBones = { front: [], back: [], side: [] };
-        // Secondary VRM Hair & Ribbon Bones for Spring/Verlet Dynamics
+        // Secondary VRM Hair & Ribbon Bones for Depth-Tiered Multi-Chain Spring Dynamics
         this.hairBones = [];
+        this.hairNodes = [];
 
         // Fixed-Timestep Physics Accumulator State (Argon Task #2)
         this.physicsAccumulator = 0;
         this.physicsTime = 0;
         this.physicsGaitPhase = 0;
+        this.prevPhysicsSpeed = 0;
+
         // Hand & Finger Bones for Grip Socket & Poses (Master Spec v4 Section 75-76)
         this.fingerBones = {
             rightThumb: [],
@@ -199,6 +212,8 @@ export class AvatarRetargeter {
                 child.userData.restQuaternion = child.quaternion.clone();
                 child.userData.springAngle = 0;
                 child.userData.springVel = 0;
+                child.userData.springRoll = 0;
+                child.userData.springRollVel = 0;
                 this.hairBones.push(child);
             } else if (child.isBone) {
                 const name = child.name;
@@ -209,6 +224,9 @@ export class AvatarRetargeter {
                 else if (name.includes('R_Little') || name.includes('RightHandPinky')) this.fingerBones.rightLittle.push(child);
             }
         });
+
+        this._buildHairChains();
+
         if (this.mappedBones.LeftUpperLeg && this.mappedBones.RightUpperLeg) {
             this.skirtCloth = new SkirtCloth(this.skirtBones);
         }
@@ -217,6 +235,100 @@ export class AvatarRetargeter {
         for (const k in this.fingerBones) {
             this.fingerBones[k].sort((a, b) => a.name.localeCompare(b.name));
         }
+    }
+
+    /**
+     * Groups hair & ribbon bones into depth-tiered kinematic chains (root -> mid -> lower/tips)
+     * classified by lateral side (left/right/center) and front bangs vs flowing back/side strands.
+     */
+    _buildHairChains() {
+        this.hairNodes = [];
+        if (!this.hairBones || this.hairBones.length === 0) return;
+
+        const hairSet = new Set(this.hairBones);
+        const nodeByBone = new Map();
+        const rootPhaseMap = new Map();
+        let chainCounter = 0;
+
+        for (let i = 0; i < this.hairBones.length; i++) {
+            const bone = this.hairBones[i];
+            let depth = 0;
+            let rootBone = bone;
+            while (rootBone.parent && hairSet.has(rootBone.parent)) {
+                depth++;
+                rootBone = rootBone.parent;
+            }
+
+            if (!rootPhaseMap.has(rootBone)) {
+                rootPhaseMap.set(rootBone, (chainCounter++ * 0.71) % (Math.PI * 2));
+            }
+            const chainPhase = rootPhaseMap.get(rootBone);
+            const isRibbon = /ribbon/i.test(bone.name);
+            const isBangs = !isRibbon && (/bang|front/i.test(rootBone.name) || rootBone.position.z > 0.065);
+
+            let lateralSign = 0;
+            let side = 'center';
+            if (/_L_|Left/i.test(rootBone.name) || rootBone.position.x > 0.025) {
+                lateralSign = 1;
+                side = 'left';
+            } else if (/_R_|Right/i.test(rootBone.name) || rootBone.position.x < -0.025) {
+                lateralSign = -1;
+                side = 'right';
+            }
+
+            // Depth-tiered stiffness & damping: roots hold form, lower segments ripple gracefully like silk
+            let stiffness;
+            let damping;
+            let maxAngle;
+            let parentFollow;
+            if (isBangs) {
+                stiffness = depth === 0 ? 78.0 : (depth === 1 ? 62.0 : 48.0);
+                damping = depth === 0 ? 12.5 : (depth === 1 ? 10.2 : 8.5);
+                maxAngle = depth === 0 ? 0.14 : (depth === 1 ? 0.20 : 0.24);
+                parentFollow = depth === 0 ? 0 : (depth === 1 ? 0.32 : 0.42);
+            } else {
+                stiffness = depth === 0 ? 54.0 : (depth === 1 ? 39.0 : (depth === 2 ? 29.0 : 22.0));
+                damping = depth === 0 ? 10.2 : (depth === 1 ? 8.0 : (depth === 2 ? 6.5 : 5.4));
+                maxAngle = depth === 0 ? 0.28 : (depth === 1 ? 0.38 : (depth === 2 ? 0.48 : 0.56));
+                parentFollow = depth === 0 ? 0 : (depth === 1 ? 0.42 : (depth === 2 ? 0.50 : 0.56));
+            }
+            if (isRibbon) {
+                stiffness *= 0.84;
+                damping *= 0.88;
+                maxAngle = Math.min(0.62, maxAngle * 1.18);
+            }
+
+            const node = {
+                bone,
+                depth,
+                side,
+                lateralSign,
+                isBangs,
+                isRibbon,
+                chainPhase,
+                parentBone: hairSet.has(bone.parent) ? bone.parent : null,
+                parentNode: null,
+                stiffness,
+                damping,
+                maxAngle,
+                parentFollow,
+                angleX: 0,
+                velX: 0,
+                angleZ: 0,
+                velZ: 0
+            };
+            nodeByBone.set(bone, node);
+            this.hairNodes.push(node);
+        }
+
+        for (let i = 0; i < this.hairNodes.length; i++) {
+            const node = this.hairNodes[i];
+            if (node.parentBone) {
+                node.parentNode = nodeByBone.get(node.parentBone) || null;
+            }
+        }
+        // Sort ascending by hierarchy depth so parents always step before their children
+        this.hairNodes.sort((a, b) => a.depth - b.depth);
     }
 
     setHandPose(poseName) {
@@ -307,7 +419,9 @@ export class AvatarRetargeter {
 
     setAnimation(animName) {
         if (this.currentAnim !== animName) {
-            // Snapshot previous raw bone pose for seamless 0.35s S-curve transition
+            const wasSitting = this.isSeated || (this.currentAnim && this.currentAnim.startsWith('Sit'));
+
+            // Snapshot previous raw bone pose for seamless S-curve transition (including stand-up legs!)
             if (this.lastRawTargets && Object.keys(this.lastRawTargets).length > 0) {
                 if (!this.prevTargets) this.prevTargets = {};
                 for (const b in this.lastRawTargets) {
@@ -326,22 +440,16 @@ export class AvatarRetargeter {
                     else delete this.prevTargets[b].posX;
                 }
                 this.crossfadeElapsed = 0;
+                this.crossfadeDuration = wasSitting ? 0.32 : 0.35;
                 this.isCrossfading = true;
             }
 
-            const wasSitting = this.currentAnim && this.currentAnim.startsWith('Sit');
             this.currentAnim = animName;
             this.poseStartedAt = this.time;
             if (animName && !animName.startsWith('Sit')) {
                 this.seatConfig = null;
                 this.isSeated = false;
-                if (wasSitting) {
-                    delete this.currentRots.LeftUpperLeg;
-                    delete this.currentRots.RightUpperLeg;
-                    delete this.currentRots.LeftLowerLeg;
-                    delete this.currentRots.RightLowerLeg;
-                    delete this.currentRots.Hips;
-                }
+                // Keep this.currentRots intact so seated legs & hips interpolate smoothly via the S-curve crossfader (zero 1-frame snap!)
             }
         }
     }
@@ -349,14 +457,10 @@ export class AvatarRetargeter {
     setSeatConfig(anchor) {
         this.seatConfig = anchor || null;
         if (!anchor) {
+            const wasSeated = this.isSeated || (this.currentAnim && this.currentAnim.startsWith('Sit'));
             this.isSeated = false;
-            if (this.currentAnim && this.currentAnim.startsWith('Sit')) {
-                this.currentAnim = 'Idle';
-                delete this.currentRots.LeftUpperLeg;
-                delete this.currentRots.RightUpperLeg;
-                delete this.currentRots.LeftLowerLeg;
-                delete this.currentRots.RightLowerLeg;
-                delete this.currentRots.Hips;
+            if (wasSeated) {
+                this.setAnimation('Idle');
             }
         }
     }
@@ -373,6 +477,7 @@ export class AvatarRetargeter {
         this.time += delta;
         this.jumpPoseTime += delta;
 
+        const prevSpeed = this.speedNorm;
         if (lodOptions.moveSpeed !== undefined) {
             this.speedNorm = this.targetSpeedNorm = getGaitSpeed(lodOptions.moveSpeed);
         } else {
@@ -381,15 +486,32 @@ export class AvatarRetargeter {
             this.speedNorm += (this.targetSpeedNorm - this.speedNorm) * (1 - Math.exp(-delta * response));
             if (!isMoving && this.speedNorm < 0.02) this.speedNorm = 0;
         }
+
+        // Subtle deceleration settle weight shift when braking from a walk/run into a stop
+        const speedDrop = prevSpeed - this.speedNorm;
+        if (speedDrop > 0.002 && this.jumpState === 'GROUNDED') {
+            this.stopSettleVel += Math.min(0.65, speedDrop * 3.8);
+        }
+        const safeDelta = Math.min(Math.max(delta, 0), 0.05);
+        this.stopSettleVel += (-78.0 * this.stopSettle - 14.0 * this.stopSettleVel) * safeDelta;
+        this.stopSettle = THREE.MathUtils.clamp(this.stopSettle + this.stopSettleVel * safeDelta, -0.14, 0.14);
+        this.prevSpeedNorm = this.speedNorm;
+
         const turnDistance = lodOptions.turnDistance ?? 0;
         const gaitSpeed = Math.max(this.speedNorm, Math.min(0.32, getGaitSpeed(turnDistance / Math.max(delta, 0.001))));
         const gaitDistance = lodOptions.travelDistance === undefined ? undefined : Math.max(lodOptions.travelDistance, turnDistance);
         const pivotWeight = gaitDistance > 0 ? 1 - lodOptions.travelDistance / gaitDistance : 0;
-        if (gaitSpeed < 0.016 && this.jumpState === 'GROUNDED') {
-            this.gaitPhase = (Math.round(this.gaitPhase / Math.PI) % 2) * Math.PI;
+
+        // Smoothly damp gaitPhase toward the nearest neutral stance (0 or PI) instead of hard-snapping
+        if (gaitSpeed < 0.024 && this.jumpState === 'GROUNDED') {
+            const nearestNeutral = Math.round(this.gaitPhase / Math.PI) * Math.PI;
+            let phaseErr = nearestNeutral - this.gaitPhase;
+            phaseErr = Math.atan2(Math.sin(phaseErr), Math.cos(phaseErr));
+            const settleDamp = 1 - Math.exp(-delta * 8.5);
+            this.gaitPhase = (this.gaitPhase + phaseErr * settleDamp + STEP_CYCLE) % STEP_CYCLE;
         }
 
-        // Calculate angular turning velocity for dynamic turn banking
+        // Calculate angular turning velocity for dynamic turn banking & head look-ahead
         const rootObj = this.model?.parent || this.model;
         if (rootObj && rootObj.rotation) {
             const currentRotY = rootObj.rotation.y || 0;
@@ -403,13 +525,40 @@ export class AvatarRetargeter {
             this.prevRotY = currentRotY;
         }
 
-        // Update Face Rig (blinking, moods, visemes) — throttle if skipFaceRig is active
+        // Smoothly track cycling mount/dismount blend weight over 0.22s
+        const targetCycleWeight = lodOptions.cycling ? 1 : 0;
+        const cycleStep = delta / CYCLE_BLEND_DURATION;
+        if (this.cycleBlendWeight < targetCycleWeight) {
+            this.cycleBlendWeight = Math.min(1, this.cycleBlendWeight + cycleStep);
+        } else if (this.cycleBlendWeight > targetCycleWeight) {
+            this.cycleBlendWeight = Math.max(0, this.cycleBlendWeight - cycleStep);
+        }
+
+        // Track active fishing FSM state duration for cast arc & bite timing
+        const rawFishState = lodOptions.fishingState ? String(lodOptions.fishingState).toUpperCase() : 'IDLE';
+        if (rawFishState !== this.fishingStatePrev) {
+            this.fishingStatePrev = rawFishState;
+            this.fishingStateTime = 0;
+        } else {
+            this.fishingStateTime += delta;
+        }
+
+        // Update Face Rig (blinking, eye-gaze micro-saccades, moods, visemes)
         if (this.faceRig && !lodOptions.skipFaceRig) {
-            if (this.isSeated || this.currentAnim === 'Celebrate') {
+            if (this.currentAnim === 'Pray' || this.currentAnim === 'Meditate' || this.currentAnim === 'Zen') {
+                this.faceRig.setMood('Pray', 0.95);
+            } else if (this.jumpState === 'AIRBORNE') {
+                this.faceRig.setMood('Airborne', 0.90);
+            } else if (this.speedNorm > 0.72) {
+                this.faceRig.setMood('Sprint', 0.82);
+            } else if (this.isSeated || this.currentAnim === 'Celebrate' || this.currentAnim === 'PhotoPose' ||
+                       this.currentAnim === 'Wave' || this.currentAnim === 'VibeDance' || this.currentAnim === 'Dance') {
                 this.faceRig.setMood('Joy', 0.85);
-            } else if (this.currentAnim === 'Typing') {
-                this.faceRig.setMood('Focus', 0.75);
-            } else if (this.currentAnim === 'Thinking') {
+            } else if (this.currentAnim === 'Typing' || this.currentAnim === 'SitTyping' ||
+                       rawFishState === 'BITE' || rawFishState === 'REELING') {
+                this.faceRig.setMood('Focus', 0.78);
+            } else if (this.currentAnim === 'Thinking' || this.currentAnim === 'SitThinking' ||
+                       this.currentAnim === 'Reading' || this.currentAnim === 'SitReading') {
                 this.faceRig.setMood('Thinking', 0.85);
             } else {
                 this.faceRig.setMood('Neutral', 0.4);
@@ -480,9 +629,10 @@ export class AvatarRetargeter {
 
         this.drinkTargets = drinkTargets;
         if (isMoving) {
+            const wasSeatedMove = this.isSeated || !!this.seatConfig || (this.currentAnim && this.currentAnim.startsWith('Sit'));
             this.seatConfig = null;
-            if (this.currentAnim && this.currentAnim.startsWith('Sit')) {
-                this.currentAnim = isSprinting ? 'Run' : 'Walk';
+            if (wasSeatedMove) {
+                this.setAnimation(isSprinting ? 'Run' : 'Walk');
             }
         }
         const isSeated = !isMoving && (!!this.seatConfig || (this.currentAnim && this.currentAnim.startsWith('Sit')));
@@ -584,15 +734,19 @@ export class AvatarRetargeter {
                     case 'Bow':
                         AnimationLibrary.solveBow(poseTime, _scratchIdleTargets, this.restHipsY);
                         break;
+                    case 'Pray':
+                        AnimationLibrary.solvePray(poseTime, _scratchIdleTargets, this.restHipsY);
+                        break;
                     case 'Meditate':
                     case 'Zen':
                         AnimationLibrary.solveMeditate(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
                     case 'VibeDance':
-                    case 'Dance':
+                    case 'Dance': {
                         const danceTime = this.phaseLockEmoteTime ?? poseTime;
                         AnimationLibrary.solveVibeDance(danceTime, _scratchIdleTargets, this.restHipsY);
                         break;
+                    }
                     case 'PhotoPose':
                         AnimationLibrary.solvePhotoPose(this.time, _scratchIdleTargets, this.restHipsY);
                         break;
@@ -650,9 +804,27 @@ export class AvatarRetargeter {
                     }
                 }
             } else {
+                // Smoothly relax banking & look-ahead when stationary
+                this.smoothedBank = THREE.MathUtils.damp(this.smoothedBank, 0, 10, delta);
+                const idleLook = THREE.MathUtils.clamp(this.turnVelocity * 0.065, -0.22, 0.22);
+                this.smoothedLookAhead = THREE.MathUtils.damp(this.smoothedLookAhead, idleLook, 9.0, delta);
                 for (const bone in _scratchIdleTargets) {
                     _copyTarget(_scratchGroundTargets, bone, _scratchIdleTargets[bone]);
                 }
+                if (Math.abs(this.smoothedLookAhead) > 0.001) {
+                    if (_scratchGroundTargets.Neck) _scratchGroundTargets.Neck.y += this.smoothedLookAhead * 0.35;
+                    if (_scratchGroundTargets.Head) _scratchGroundTargets.Head.y += this.smoothedLookAhead * 0.65;
+                }
+            }
+
+            // Apply subtle deceleration settle weight absorption when stopping
+            if (Math.abs(this.stopSettle) > 0.001) {
+                if (_scratchGroundTargets.Hips) {
+                    _scratchGroundTargets.Hips.posY = (_scratchGroundTargets.Hips.posY ?? this.restHipsY) - Math.max(0, this.stopSettle) * 0.045;
+                }
+                if (_scratchGroundTargets.Spine) _scratchGroundTargets.Spine.x += this.stopSettle * 0.38;
+                if (_scratchGroundTargets.Chest) _scratchGroundTargets.Chest.x += this.stopSettle * 0.26;
+                if (_scratchGroundTargets.Head) _scratchGroundTargets.Head.x -= this.stopSettle * 0.22;
             }
 
             // 3. Continuous Airborne Blend (Argon Spec #3 - zero-hitch smooth air entry/exit)
@@ -751,12 +923,21 @@ export class AvatarRetargeter {
             }
         }
 
-        // Controlled Upper Body Layer: Overlay drinking or item carrying pose cleanly over any lower body posture
+        const windIntensity = Number.isFinite(lodOptions.windIntensity) ? Math.max(0, Math.min(3.0, lodOptions.windIntensity)) : 1.0;
+
+        // Controlled Upper Body Layer: Overlay drinking, fishing, or item carrying pose cleanly over any lower body posture
+        const activeFishing = !drinkTargets && !this.holdingUmbrella && !isSeated && !isMoving &&
+            this.currentHandPose === 'fishing_rod' &&
+            (rawFishState === 'CASTING' || rawFishState === 'WAITING' || rawFishState === 'FLOATING' ||
+             rawFishState === 'NIBBLE' || rawFishState === 'BITE' || rawFishState === 'REELING');
+
         if (drinkTargets) {
             if (drinkTargets.RightUpperArm) targets.RightUpperArm = drinkTargets.RightUpperArm;
             if (drinkTargets.RightLowerArm) targets.RightLowerArm = drinkTargets.RightLowerArm;
             if (drinkTargets.RightHand) targets.RightHand = drinkTargets.RightHand;
             if (drinkTargets.Head) targets.Head = drinkTargets.Head;
+        } else if (activeFishing) {
+            AnimationLibrary.solveFishing(rawFishState, this.fishingStateTime, this.time, targets, this.restHipsY);
         } else if (this.currentHandPose !== 'empty_hand' && !['DrinkCan', 'Coffee', 'Reading'].includes(this.currentAnim)) {
             // Natural relaxed carry posture:
             // Upper arm rests comfortably down beside ribcage with gentle gait damping / breath
@@ -781,10 +962,29 @@ export class AvatarRetargeter {
             }
         }
 
+        // Living Umbrella Carry: gait bob, gentle forearm counter-sway, and dynamic breeze lean
         if (this.holdingUmbrella) {
-            targets.RightUpperArm = { x: -0.36, y: -0.07, z: 1.43 };
-            targets.RightLowerArm = { x: -0.16, y: 1.14, z: -0.04 };
-            targets.RightHand = { x: 0.16, y: 0.10, z: -0.12 };
+            const umbBreath = Math.sin(this.time * 1.75) * 0.012;
+            const gaitBob = Math.sin(this.gaitPhase * 2.0) * 0.028 * this.speedNorm;
+            const gaitSway = Math.cos(this.gaitPhase) * 0.036 * this.speedNorm;
+            const gust = (Math.sin(this.time * 2.3) * 0.026 + Math.cos(this.time * 4.1) * 0.012) * windIntensity;
+            const speedLean = this.speedNorm * 0.095;
+
+            targets.RightUpperArm = {
+                x: -0.36 - speedLean + gaitBob * 0.75 + umbBreath,
+                y: -0.07 + gaitSway * 0.45,
+                z: 1.43 + gust * 0.5 + umbBreath * 0.5
+            };
+            targets.RightLowerArm = {
+                x: -0.16 - gaitBob * 0.45 + gust * 0.35,
+                y: 1.14 + gaitSway * 0.65 - umbBreath * 0.4,
+                z: -0.04 + gust * 0.45
+            };
+            targets.RightHand = {
+                x: 0.16 + speedLean * 0.65 - gaitBob * 0.3 + gust * 0.4,
+                y: 0.10 - gaitSway * 0.3,
+                z: -0.12 + gust * 0.55
+            };
         }
 
         const atKeyboard = isSeated && this.seatConfig?.category === 'coding_desk' &&
@@ -804,7 +1004,7 @@ export class AvatarRetargeter {
         const physicsWeight = lodOptions.physicsWeight !== undefined ? lodOptions.physicsWeight : (lodOptions.skipSecondaryMotion ? 0.0 : 1.0);
         if (this.secondaryMotion && physicsWeight > 0.001) {
             const rootPos = rootObj?.position;
-            this.secondaryMotion.update(delta, rootPos, rootObj?.rotation?.y || 0, 0.6 * physicsWeight);
+            this.secondaryMotion.update(delta, rootPos, rootObj?.rotation?.y || 0, 0.6 * windIntensity * physicsWeight);
             const spineFollow = this.secondaryMotion.getSpineFollowThrough();
             if (spineFollow) {
                 if (targets.Spine) {
@@ -837,13 +1037,13 @@ export class AvatarRetargeter {
             else delete this.lastRawTargets[boneName].posX;
         }
 
-        // 0.35s S-Curve Animation Crossfader (Eliminates abrupt snapping between animations/emotes)
+        // 0.32s-0.35s S-Curve Animation Crossfader (Eliminates abrupt snapping between animations, emotes, and stand-up)
         if (this.isCrossfading && this.prevTargets) {
             this.crossfadeElapsed += delta;
             const progress = Math.min(1.0, this.crossfadeElapsed / this.crossfadeDuration);
             // Cubic Hermite smoothstep S-curve ease (3p^2 - 2p^3)
             const sCurve = progress * progress * (3.0 - 2.0 * progress);
-            
+
             for (const boneName in this.prevTargets) {
                 const prev = this.prevTargets[boneName];
                 const next = targets[boneName];
@@ -855,6 +1055,9 @@ export class AvatarRetargeter {
                     }
                     if (prev.posY !== undefined && next.posY !== undefined) {
                         next.posY = prev.posY + (next.posY - prev.posY) * sCurve;
+                    }
+                    if (prev.posX !== undefined && next.posX !== undefined) {
+                        next.posX = prev.posX + (next.posX - prev.posX) * sCurve;
                     }
                 }
             }
@@ -894,17 +1097,17 @@ export class AvatarRetargeter {
             this.currentRots[boneName] = cur;
         }
 
-        if (!lodOptions.cycling && !isSeated && lodOptions.groundHeight && gaitDistance > 0.0003 &&
+        if (!lodOptions.cycling && this.cycleBlendWeight <= 0.01 && !isSeated && lodOptions.groundHeight && gaitDistance > 0.0003 &&
             this.jumpState === 'GROUNDED' && gaitSpeed > 0.11) {
             this.footContact.apply(this.gaitPhase / STEP_CYCLE, this.gaitStance, rootObj.rotation.y);
         } else {
             this.footContact.reset();
         }
 
-        if (this.hasAliceBoots && !lodOptions.reduced && !isSeated && !lodOptions.cycling && lodOptions.groundHeight &&
-            this.jumpState === 'GROUNDED' && (this.currentAnim === 'Idle' ||
+        if (this.hasAliceBoots && !lodOptions.reduced && !isSeated && !lodOptions.cycling && this.cycleBlendWeight <= 0.01 &&
+            lodOptions.groundHeight && this.jumpState === 'GROUNDED' && (this.currentAnim === 'Idle' ||
                 this.currentAnim === 'Walk' || this.currentAnim === 'Run')) {
-            this.footContact.fitBoots(lodOptions.groundHeight, rootObj.rotation.y, gaitSpeed < .03);
+            this.footContact.fitBoots(lodOptions.groundHeight, rootObj.rotation.y, gaitSpeed < .03, delta);
         }
 
         const lapPose = isSeated && !drinkTargets && (
@@ -937,12 +1140,11 @@ export class AvatarRetargeter {
         }
 
         // Procedural Skirt Draping & Inverse-Kinematic Cloth Compensation
-        // In VRoid models, SkirtFront and SkirtBack are children of UpperLeg.
-        // When legs pitch/rotate (sitting or walking), we must counteract the parent leg's
-        // rotation on SkirtBack to prevent the back of the skirt from sticking horizontally
-        // through chair backrests or flying up like Marilyn Monroe.
-        if (lodOptions.cycling) solveCyclePose(this, rootObj);
-        const isSitting = isSeated || !!lodOptions.cycling;
+        // Smoothly blend cycling pose over 0.22s on mount and dismount
+        if (this.cycleBlendWeight > 0.001) {
+            solveCyclePose(this, rootObj, this.cycleBlendWeight);
+        }
+        const isSitting = isSeated || this.cycleBlendWeight > 0.5;
         const lLeg = this.mappedBones.LeftUpperLeg;
         const rLeg = this.mappedBones.RightUpperLeg;
 
@@ -967,14 +1169,27 @@ export class AvatarRetargeter {
         }
 
         if (this.heldMesh && this.currentHandPose === 'fishing_rod') {
-            const state = lodOptions.fishingState;
-            const pitch = state === 'CASTING' ? 0.76 : state === 'BITE' || state === 'REELING' ? 0.54 :
-                !state || state === 'IDLE' ? 0.38 + this.speedNorm * 0.18 : 0.17;
-            this.rodPitch = THREE.MathUtils.damp(this.rodPitch ?? pitch, pitch, 10, delta);
+            let pitch;
+            if (rawFishState === 'CASTING') {
+                // Wind up high behind shoulder, then whip smoothly forward into the cast
+                const t = this.fishingStateTime;
+                pitch = t < 0.20 ? THREE.MathUtils.lerp(0.42, 1.12, t / 0.20)
+                    : t < 0.44 ? THREE.MathUtils.lerp(1.12, 0.26, (t - 0.20) / 0.24)
+                    : 0.24;
+            } else if (rawFishState === 'BITE') {
+                pitch = 0.64 + Math.sin(this.time * 16.0) * 0.04;
+            } else if (rawFishState === 'REELING') {
+                pitch = 0.56 + Math.sin(this.time * 3.8) * 0.035;
+            } else if (!lodOptions.fishingState || rawFishState === 'IDLE') {
+                pitch = 0.38 + this.speedNorm * 0.18;
+            } else {
+                pitch = rawFishState === 'NIBBLE' ? 0.22 + Math.sin(this.time * 13.0) * 0.025 : 0.17;
+            }
+            this.rodPitch = THREE.MathUtils.damp(this.rodPitch ?? pitch, pitch, 14, delta);
             aimRod(this.heldMesh, rootObj, this.rodPitch);
         }
 
-        // Apply secondary hair and skirt dynamics
+        // Apply secondary hierarchical hair/ribbon and skirt cloth dynamics
         this.solveSecondaryMotion(delta, lodOptions);
 
         // Apply dynamic katana & scabbard clearance for Kimono Robin
@@ -1095,7 +1310,7 @@ export class AvatarRetargeter {
             }
         }
 
-        // 2. SkirtFront: Follow thigh forward and drape naturally downward along gravity over lap and knees
+        // 2. SkirtFront: Follow thigh forward with enhanced sprint/jump/landing clearance so knees never poke through
         if (this.skirtBones.front.length > 0) {
             if (isSitting) {
                 if (isFloorMat) {
@@ -1137,18 +1352,27 @@ export class AvatarRetargeter {
                     }
                 }
             } else {
+                const lThighFwd = Math.max(0, -(this.mappedBones.LeftUpperLeg?.rotation.x || 0));
+                const rThighFwd = Math.max(0, -(this.mappedBones.RightUpperLeg?.rotation.x || 0));
                 for (let i = 0; i < this.skirtBones.front.length; i++) {
                     const b = this.skirtBones.front[i];
                     const isLeft = b.name.includes('_L_');
+                    const thighFwd = isLeft ? lThighFwd : rThighFwd;
                     b.quaternion.copy(b.userData.restQuaternion);
-                    // Gentle neat inward drape along front
                     if (b.name.includes('SkirtFront0')) {
-                        const thigh = this.mappedBones[isLeft ? 'LeftUpperLeg' : 'RightUpperLeg'];
-                        const follow = THREE.MathUtils.clamp(-thigh.rotation.x, 0, 0.5);
-                        _compQuat.identity().slerp(isLeft ? _invLLeg : _invRLeg, 0.66 - follow * 0.56);
+                        // Smoothly release inverse leg compensation as thigh lifts high during sprint/jump/landing
+                        const invWeight = Math.max(0, 0.66 - Math.min(thighFwd, 0.90) * 0.78);
+                        _compQuat.identity().slerp(isLeft ? _invLLeg : _invRLeg, invWeight);
                         b.quaternion.premultiply(_compQuat);
+                        // Extra proactive forward clearance for high knees (sprint, jump apex tuck, landing squash)
+                        if (thighFwd > 0.34) {
+                            b.rotateX(-(thighFwd - 0.34) * 0.32);
+                        }
                         b.rotateZ(isLeft ? -0.04 : 0.04);
                     } else if (b.name.includes('SkirtFront1')) {
+                        if (thighFwd > 0.42) {
+                            b.rotateX(-(thighFwd - 0.42) * 0.22);
+                        }
                         b.rotateZ(isLeft ? -0.03 : 0.03);
                     }
                 }
@@ -1198,39 +1422,111 @@ export class AvatarRetargeter {
 
     /**
      * Fixed-Timestep Spring Physics Sub-step (Semi-Implicit Symplectic Euler)
-     * Argon Task #2: Guaranteed multi-Hz determinism (30 / 60 / 120 FPS) and anti-death-spiral stability.
+     * Hierarchical per-bone depth-tiered hair/ribbon chains + skirt cloth dynamics.
+     * Guaranteed multi-Hz determinism (30 / 60 / 120 / 144 FPS) and zero-explosion stability.
      */
     stepSpringPhysicsFixed(dt, lodOptions = {}) {
         this.physicsTime += dt;
         const speed = this.speedNorm;
+        const speedAccel = THREE.MathUtils.clamp((speed - this.prevPhysicsSpeed) / dt, -8.0, 8.0);
+        this.prevPhysicsSpeed = speed;
+
         const cadence = THREE.MathUtils.lerp(8.2, 13.6, THREE.MathUtils.clamp((speed - 0.35) / 0.65, 0, 1));
         this.physicsGaitPhase = ((this.physicsGaitPhase || 0) + dt * cadence) % (Math.PI * 2);
 
-        // 1. Procedural Hair & Ribbon Secondary Motion with Spring Dynamics & Global Wind
-        if (!lodOptions.skipHairSprings && this.hairBones && this.hairBones.length > 0) {
-            const windPhase = this.physicsTime * 2.2;
-            const windPitch = Math.sin(windPhase) * 0.05 + Math.cos(windPhase * 1.7) * 0.025;
-            const motionInertia = -(speed * 0.28);
-            const bounce = Math.sin(this.physicsGaitPhase * 2) * (0.025 * speed);
+        const windIntensity = Number.isFinite(lodOptions.windIntensity) ? THREE.MathUtils.clamp(lodOptions.windIntensity, 0, 3.0) : 1.0;
 
-            const targetPitch = motionInertia + windPitch + bounce;
+        // 1. Hierarchical Multi-Chain Hair & Ribbon Wave Physics (depth 0 -> 1 -> 2+ parent->child cascade)
+        if (!lodOptions.skipHairSprings && this.hairNodes && this.hairNodes.length > 0) {
+            const turnVel = THREE.MathUtils.clamp(this.turnVelocity || 0, -10.0, 10.0);
+            const absTurn = Math.abs(turnVel);
+            const isAirborne = this.jumpState === 'AIRBORNE';
+            const jumpFloat = isAirborne ? THREE.MathUtils.clamp(-this.jumpVerticalVelocity * 0.044, -0.32, 0.32) : 0;
+            const landingWaveBase = this.landingSpringTime < 0.55
+                ? this.landingImpactIntensity * Math.exp(-this.landingSpringTime * 9.0) * 0.22
+                : 0;
 
-            // Hair and ribbon joints share the same spring coefficients, input
-            // and initial state. Integrate once per rig and retain per-bone telemetry.
-            const state = this.hairBones[0].userData;
-            const cur = state.springAngle || 0;
-            const vel = state.springVel || 0;
-            const newVel = vel + ((targetPitch - cur) * 42 - vel * 8.5) * dt;
-            const newAngle = cur + newVel * dt;
-            for (let i = 0; i < this.hairBones.length; i++) {
-                const data = this.hairBones[i].userData;
-                data.springAngle = newAngle;
-                data.springVel = newVel;
+            for (let i = 0; i < this.hairNodes.length; i++) {
+                const node = this.hairNodes[i];
+                const d = node.depth;
+                const depthScale = node.isBangs ? (0.42 + d * 0.14) : (0.78 + Math.min(d, 4) * 0.16);
+                const ribbonBoost = node.isRibbon ? 1.24 : 1.0;
+
+                // Traveling wind wave cascading down scalp -> mid -> tips with gentle gust swell
+                const windPhase = this.physicsTime * 2.15 - d * 0.62 + node.chainPhase;
+                const gustSwell = 0.78 + 0.22 * Math.sin(this.physicsTime * 0.58 + node.chainPhase * 0.5);
+                const windPitch = (Math.sin(windPhase) * 0.048 + Math.cos(windPhase * 1.73 + node.chainPhase) * 0.024)
+                    * windIntensity * gustSwell * depthScale * ribbonBoost;
+                const windRoll = (Math.sin(windPhase * 1.29 + 0.8) * 0.040 + Math.cos(windPhase * 2.12) * 0.016)
+                    * windIntensity * gustSwell * depthScale * ribbonBoost;
+
+                // Linear velocity drag + deceleration/acceleration forward-whip impulse
+                const motionInertia = -(speed * (node.isBangs ? 0.09 : 0.23) + speedAccel * 0.014) * depthScale;
+
+                // Phase-lagged vertical gait bounce traveling down the hair shaft
+                const bounce = Math.sin(this.physicsGaitPhase * 2.0 - d * 0.52) * (0.026 * speed) * (node.isBangs ? 0.42 : 1.0);
+
+                // Vertical jump float & damped landing wave impulse
+                const landingImpulse = landingWaveBase > 0.0005
+                    ? landingWaveBase * Math.cos(this.landingSpringTime * 11.0 - d * 0.45) * (node.isBangs ? 0.5 : 1.0)
+                    : 0;
+                const verticalPitch = (jumpFloat + landingImpulse) * (node.isBangs ? 0.45 : 1.0);
+
+                // Centrifugal yaw whip from turning: lateral whip + subtle outward flare
+                const yawWhipRoll = THREE.MathUtils.clamp(-turnVel * (0.042 + d * 0.022), -0.42, 0.42) * (node.isBangs ? 0.45 : 1.0) * ribbonBoost;
+                const centrifugalFlarePitch = -Math.min(0.16, absTurn * 0.020) * (node.isBangs ? 0.2 : 1.0);
+                const centrifugalFlareRoll = node.lateralSign * Math.min(0.12, absTurn * 0.016) * (node.isBangs ? 0.35 : 1.0);
+
+                // Inherit lagged parent motion so long hair flows like animated silk
+                const parentPitch = node.parentNode ? node.parentNode.angleX * node.parentFollow : 0;
+                const parentRoll = node.parentNode ? node.parentNode.angleZ * node.parentFollow : 0;
+
+                const targetPitch = THREE.MathUtils.clamp(
+                    motionInertia + windPitch + bounce + verticalPitch + centrifugalFlarePitch + parentPitch,
+                    -node.maxAngle,
+                    node.maxAngle
+                );
+                const targetRoll = THREE.MathUtils.clamp(
+                    windRoll + yawWhipRoll + centrifugalFlareRoll + parentRoll,
+                    -node.maxAngle,
+                    node.maxAngle
+                );
+
+                // Semi-implicit Euler spring integration with velocity & angle clamps
+                node.velX = THREE.MathUtils.clamp(
+                    node.velX + ((targetPitch - node.angleX) * node.stiffness - node.velX * node.damping) * dt,
+                    -4.5, 4.5
+                );
+                node.angleX = THREE.MathUtils.clamp(node.angleX + node.velX * dt, -node.maxAngle, node.maxAngle);
+
+                node.velZ = THREE.MathUtils.clamp(
+                    node.velZ + ((targetRoll - node.angleZ) * node.stiffness - node.velZ * node.damping) * dt,
+                    -4.5, 4.5
+                );
+                node.angleZ = THREE.MathUtils.clamp(node.angleZ + node.velZ * dt, -node.maxAngle, node.maxAngle);
+
+                // Retain per-bone telemetry on userData
+                const data = node.bone.userData;
+                data.springAngle = node.angleX;
+                data.springVel = node.velX;
+                data.springRoll = node.angleZ;
+                data.springRollVel = node.velZ;
             }
         }
 
         const landing = this.landingImpactIntensity * Math.exp(-this.landingSpringTime * 12) * 0.085;
-        this.skirtCloth?.step(dt, this.secondaryMotion, this.mappedBones.Hips?.rotation, this.isSeated, landing, this.physicsTime);
+        _thighClearanceScratch.left = Math.max(0, -(this.mappedBones.LeftUpperLeg?.rotation.x || 0));
+        _thighClearanceScratch.right = Math.max(0, -(this.mappedBones.RightUpperLeg?.rotation.x || 0));
+        this.skirtCloth?.step(
+            dt,
+            this.secondaryMotion,
+            this.mappedBones.Hips?.rotation,
+            this.isSeated,
+            landing,
+            this.physicsTime,
+            windIntensity,
+            _thighClearanceScratch
+        );
     }
 
     solveSecondaryMotion(delta, lodOptions = {}) {
@@ -1239,9 +1535,15 @@ export class AvatarRetargeter {
         // System-level Early-Exit CPU Culling: When distant (physicsWeight <= 0.001), skip all math
         if (pWeight <= 0.001) {
             if (!this.isSecondaryResetToRest) {
-                if (this.hairBones) {
-                    for (let i = 0; i < this.hairBones.length; i++) {
-                        this.hairBones[i].quaternion.copy(this.hairBones[i].userData.restQuaternion);
+                if (this.hairNodes) {
+                    for (let i = 0; i < this.hairNodes.length; i++) {
+                        const node = this.hairNodes[i];
+                        node.angleX = node.velX = node.angleZ = node.velZ = 0;
+                        node.bone.userData.springAngle = 0;
+                        node.bone.userData.springVel = 0;
+                        node.bone.userData.springRoll = 0;
+                        node.bone.userData.springRollVel = 0;
+                        node.bone.quaternion.copy(node.bone.userData.restQuaternion);
                     }
                 }
                 this.skirtCloth?.reset();
@@ -1259,14 +1561,12 @@ export class AvatarRetargeter {
             this.physicsAccumulator -= FIXED_PHYSICS_DT;
         }
 
-        // Compose local X then Z once. A single quaternion write per bone also
-        // avoids two unnecessary Euler synchronizations for every joint.
-        if (this.hairBones && this.hairBones.length > 0) {
-            const windYaw = Math.sin(this.time * 2.2 * 1.3) * 0.04 * pWeight;
-            const pitch = (this.hairBones[0].userData.springAngle || 0) * pWeight;
-            hairDelta.setFromEuler(hairAngles.set(pitch, 0, windYaw, 'XYZ'));
-            for (let i = 0; i < this.hairBones.length; i++) {
-                const b = this.hairBones[i];
+        // Apply per-bone hierarchical pitch & roll quaternion (zero-allocation)
+        if (this.hairNodes && this.hairNodes.length > 0) {
+            for (let i = 0; i < this.hairNodes.length; i++) {
+                const node = this.hairNodes[i];
+                const b = node.bone;
+                hairDelta.setFromEuler(hairAngles.set(node.angleX * pWeight, 0, node.angleZ * pWeight, 'XYZ'));
                 b.quaternion.multiplyQuaternions(b.userData.restQuaternion, hairDelta);
             }
         }
@@ -1303,7 +1603,16 @@ export class AvatarRetargeter {
         const lean = (0.038 + run * 0.14 + slopeLean) * stride;
         const yaw = Math.cos(p - 0.24) * (0.061 + run * 0.031) * stride;
         const roll = Math.sin(p - 0.19) * (0.027 - run * 0.006) * stride;
-        const bank = THREE.MathUtils.clamp(-this.turnVelocity * 0.035, -0.13, 0.13) * stride;
+
+        // Smoothly damped cornering banking & natural head/neck look-ahead into turns
+        const rawBank = THREE.MathUtils.clamp(-this.turnVelocity * (0.040 + run * 0.022), -0.16, 0.16) * stride;
+        this.smoothedBank = THREE.MathUtils.damp(this.smoothedBank, rawBank, 10.0, delta);
+        const bank = this.smoothedBank;
+
+        const rawLookAhead = THREE.MathUtils.clamp(this.turnVelocity * (0.075 + run * 0.025), -0.26, 0.26) * (0.35 + 0.65 * stride);
+        this.smoothedLookAhead = THREE.MathUtils.damp(this.smoothedLookAhead, rawLookAhead, 9.5, delta);
+        const lookAhead = this.smoothedLookAhead;
+
         const legLength = (this.leftThigh + this.leftShin + this.rightThigh + this.rightShin) * 0.5;
         const stance = THREE.MathUtils.lerp(0.58, 0.39, run);
         this.gaitStance = stance;
@@ -1320,9 +1629,9 @@ export class AvatarRetargeter {
         };
         targets.Spine = { x: lean * 0.46, y: -yaw * 0.28, z: -roll * 0.52 + bank * 0.38 };
         targets.Chest = { x: lean * 0.30, y: -yaw * 0.72, z: -roll * 0.30 + bank * 0.35 };
-        targets.UpperChest = { x: lean * 0.14, y: 0, z: bank * 0.14 };
-        targets.Neck = { x: -lean * 0.26, y: 0, z: 0 };
-        targets.Head = { x: -lean * 0.72, y: yaw * 0.21, z: -bank * 0.42 };
+        targets.UpperChest = { x: lean * 0.14, y: lookAhead * 0.12, z: bank * 0.14 };
+        targets.Neck = { x: -lean * 0.26, y: lookAhead * 0.35, z: -bank * 0.14 };
+        targets.Head = { x: -lean * 0.72, y: yaw * 0.21 + lookAhead * 0.65, z: -bank * 0.44 };
 
         const cycle = p / STEP_CYCLE;
         solveStrideLeg(targets, 'Left', cycle, stance, reach, stride, run, hipHeight, this.leftThigh, this.leftShin,

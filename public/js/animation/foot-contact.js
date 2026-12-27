@@ -67,22 +67,28 @@ export class FootContact {
     constructor(bones) {
         this.feet = ['Left', 'Right'].map(side => ({
             thigh: bones[`${side}UpperLeg`], shin: bones[`${side}LowerLeg`], foot: bones[`${side}Foot`],
-            anchor: new THREE.Vector3(), phase: -1, heading: 0
+            anchor: new THREE.Vector3(), phase: -1, heading: 0,
+            smoothedPitch: 0, smoothedLift: 0, hasBootSample: false
         })).filter(leg => leg.thigh && leg.shin && leg.foot);
         if (this.feet.length !== 2) this.feet.length = 0;
     }
 
     reset() {
-        for (const leg of this.feet) leg.phase = -1;
+        for (const leg of this.feet) {
+            leg.phase = -1;
+            leg.hasBootSample = false;
+        }
     }
 
-    fitBoots(groundHeight, heading, resting) {
+    fitBoots(groundHeight, heading, resting, delta = 0) {
         kneeForward.set(Math.sin(heading),0,Math.cos(heading));
+        const smoothRate = delta > 0 ? 1 - Math.exp(-delta * 26) : 1;
         for (const leg of this.feet) {
             const foot = leg.foot;
             foot.getWorldPosition(ankleTarget);
             const contact = resting ? 1 : THREE.MathUtils.smoothstep(leg.phase,.12,.32) *
                 (1-THREE.MathUtils.smoothstep(leg.phase,.64,.92));
+            let targetPitch = 0;
             if (contact > 0) {
                 solePoint.set(0,-.085,-.02).applyMatrix4(foot.matrixWorld);
                 const heel = groundHeight(solePoint.x,solePoint.z);
@@ -93,9 +99,17 @@ export class FootContact {
                 // Follow continuous grades while keeping the foot level across stair edges.
                 if (Math.abs(rise) < .06 && span > .04 && Math.abs(rise) > .001) {
                     const pitch = Math.atan2(rise,span);
-                    foot.rotateX(-THREE.MathUtils.clamp(pitch,-.24,.24)*contact);
-                    foot.updateWorldMatrix(false,false);
+                    targetPitch = -THREE.MathUtils.clamp(pitch,-.24,.24)*contact;
                 }
+            }
+            if (delta > 0 && leg.hasBootSample) {
+                leg.smoothedPitch += (targetPitch - leg.smoothedPitch) * smoothRate;
+            } else {
+                leg.smoothedPitch = targetPitch;
+            }
+            if (Math.abs(leg.smoothedPitch) > 0.0005) {
+                foot.rotateX(leg.smoothedPitch);
+                foot.updateWorldMatrix(false,false);
             }
             let lift = -Infinity, high = -Infinity, low = Infinity, edge = 0;
             for (let i=0;i<outsole.length;i++) {
@@ -115,7 +129,6 @@ export class FootContact {
             // a swinging boot down or shift the gameplay collider.
             if (!Number.isFinite(lift)) continue;
             let correction = THREE.MathUtils.clamp(lift+.002,-.02*contact,.31);
-            if (Math.abs(correction) < .0005) continue;
             // Seat the boot just inside the high tread when only its rounded
             // extremity touches the edge of the riser.
             if (high-low > .08 && correction > 0 && (edge < -.03 || edge > .10)) {
@@ -133,7 +146,16 @@ export class FootContact {
                     }
                 }
             }
-            ankleTarget.y += Math.min(.31,correction);
+            const clampedCorrection = Math.min(.31, correction);
+            // Lift immediately upward to prevent floor clipping, ease downward softly to prevent pops.
+            if (delta > 0 && leg.hasBootSample && clampedCorrection < leg.smoothedLift) {
+                leg.smoothedLift += (clampedCorrection - leg.smoothedLift) * smoothRate;
+            } else {
+                leg.smoothedLift = clampedCorrection;
+            }
+            leg.hasBootSample = true;
+            if (Math.abs(leg.smoothedLift) < .0005) continue;
+            ankleTarget.y += leg.smoothedLift;
             placeLimbEnd(leg.thigh,leg.shin,foot,ankleTarget,true,kneeForward);
         }
     }

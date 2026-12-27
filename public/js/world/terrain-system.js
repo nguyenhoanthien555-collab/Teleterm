@@ -385,30 +385,92 @@ export class TerrainSystem {
         groundTex.repeat.set(27.6, 27.6);
         groundTex.anisotropy = 8;
 
-        // 1. Procedural High-Frequency Micro-Normal Detail Map (Argon Terrain Spec)
-        const nSize = 256;
-        const nCanvas = document.createElement('canvas');
-        nCanvas.width = nSize;
-        nCanvas.height = nSize;
-        const nCtx = nCanvas.getContext('2d');
-        const nImg = nCtx.createImageData(nSize, nSize);
-        const nd = nImg.data;
+        // 1. Structured Multi-Octave Procedural Height-Derived Terrain Normal Map (512x512)
+        // Blends soil/grass tuft hummocks, subtle pebble relief, and organic strata ripples.
+        const nSize = 512;
+        const nShift = 9;
+        const nMask = nSize - 1;
+        const nCount = nSize * nSize;
+        const nBase = new Float32Array(nCount);
         let seed = 43758;
-        for (let i = 0; i < nd.length; i += 4) {
-            seed = (seed * 1664525 + 1013904223) >>> 0;
-            const nx = ((seed >>> 24) / 255.0 - 0.5) * 0.45;
-            seed = (seed * 1664525 + 1013904223) >>> 0;
-            const ny = ((seed >>> 24) / 255.0 - 0.5) * 0.45;
-            nd[i] = Math.floor((nx * 0.5 + 0.5) * 255);
-            nd[i + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
-            nd[i + 2] = 238;
-            nd[i + 3] = 255;
+        for (let i = 0; i < nCount; i++) {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            nBase[i] = seed / 4294967296;
         }
-        nCtx.putImageData(nImg, 0, 0);
-        const microNormalTex = new THREE.CanvasTexture(nCanvas);
+        const sampleNoise = (x, y, step) => {
+            const u = x / step;
+            const v = y / step;
+            const x0 = Math.floor(u);
+            const y0 = Math.floor(v);
+            const mask = (nSize / step) - 1;
+            const a = x0 & mask;
+            const b = (x0 + 1) & mask;
+            const p = (y0 & mask) << nShift;
+            const q = ((y0 + 1) & mask) << nShift;
+            const tx = u - x0;
+            const ty = v - y0;
+            const top = nBase[p + a] * (1 - tx) + nBase[p + b] * tx;
+            const bot = nBase[q + a] * (1 - tx) + nBase[q + b] * tx;
+            return top + (bot - top) * ty;
+        };
+
+        const heightField = new Float32Array(nCount);
+        const twoPiOverSize = (Math.PI * 2) / nSize;
+        for (let y = 0; y < nSize; y++) {
+            const yc = y << nShift;
+            for (let x = 0; x < nSize; x++) {
+                const idx = yc + x;
+                const hummock = sampleNoise(x, y, 64) * 0.36 + sampleNoise(x, y, 32) * 0.26;
+                const tuft = sampleNoise(x, y, 16) * 0.17 + sampleNoise(x, y, 8) * 0.11;
+                const pebbleRaw = sampleNoise(x, y, 4);
+                const pebble = pebbleRaw > 0.72 ? (pebbleRaw - 0.72) * 0.42 : 0.0;
+                const ripple = 0.045 * Math.sin(
+                    (x * 6 + y * 2) * twoPiOverSize + sampleNoise(x, y, 32) * 3.2
+                );
+                const soilGrain = (nBase[idx] - 0.5) * 0.055;
+                heightField[idx] = hummock + tuft + pebble + ripple + soilGrain;
+            }
+        }
+
+        const nPixels = new Uint8Array(nCount * 4);
+        const normalStrength = 2.15;
+        for (let y = 0; y < nSize; y++) {
+            const ym = ((y - 1) & nMask) << nShift;
+            const yc = y << nShift;
+            const yp = ((y + 1) & nMask) << nShift;
+            for (let x = 0; x < nSize; x++) {
+                const xm = (x - 1) & nMask;
+                const xp = (x + 1) & nMask;
+                const tl = heightField[ym + xm];
+                const tc = heightField[ym + x];
+                const tr = heightField[ym + xp];
+                const ml = heightField[yc + xm];
+                const mr = heightField[yc + xp];
+                const bl = heightField[yp + xm];
+                const bc = heightField[yp + x];
+                const br = heightField[yp + xp];
+
+                const dx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+                const dy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+                const nx = -dx * normalStrength;
+                const ny = -dy * normalStrength;
+                const invLen = 1 / Math.hypot(nx, ny, 1.0);
+                const p4 = (yc + x) << 2;
+                nPixels[p4] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+                nPixels[p4 + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+                nPixels[p4 + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+                nPixels[p4 + 3] = 255;
+            }
+        }
+        const microNormalTex = new THREE.DataTexture(nPixels, nSize, nSize);
+        microNormalTex.colorSpace = THREE.NoColorSpace;
         microNormalTex.wrapS = microNormalTex.wrapT = THREE.RepeatWrapping;
-        microNormalTex.repeat.set(36.8, 36.8);
+        microNormalTex.magFilter = THREE.LinearFilter;
+        microNormalTex.minFilter = THREE.LinearMipmapLinearFilter;
+        microNormalTex.generateMipmaps = true;
+        microNormalTex.repeat.set(32, 32);
         microNormalTex.anisotropy = 8;
+        microNormalTex.needsUpdate = true;
 
         // 2. Chiseled Cliff Stone Strata Albedo Map for Slopes > 30 deg (Argon Terrain Spec)
         const rSize = 256;
@@ -457,11 +519,11 @@ export class TerrainSystem {
         sandTex.colorSpace = THREE.SRGBColorSpace;
         sandTex.anisotropy = 4;
 
-        // 3. PBR Ground Material with Triplanar Slope Blending & Micro-Normal Details
+        // 3. PBR Ground Material with Triplanar Slope Blending & Structured Multi-Octave Relief
         const groundMat = new THREE.MeshStandardMaterial({
             map: groundTex,
             normalMap: microNormalTex,
-            normalScale: new THREE.Vector2(0.06, 0.06),
+            normalScale: new THREE.Vector2(0.36, 0.36),
             roughness: 0.88,
             metalness: 0.02
         });
@@ -511,16 +573,43 @@ export class TerrainSystem {
                  vec3 grass = texture2D(map, meadowUV).rgb;
                  vec2 crossUV = mat2(0.39, 0.31, -0.31, 0.39) * meadowUV;
                  diffuseColor.rgb *= mix(grass, texture2D(map, crossUV).rgb, .32);
+
+                 // Multi-scale organic meadow tinting (warm sunlit olive patches & cool deep-emerald swales)
+                 float meadowMacro = 0.5
+                     + 0.28 * sin(vWorldPosition.x * 0.043 + sin(vWorldPosition.z * 0.037) * 1.4)
+                     + 0.22 * cos(vWorldPosition.z * 0.051 - cos(vWorldPosition.x * 0.031) * 1.2);
+                 float meadowMid = 0.5 + 0.5 * sin(vWorldPosition.x * 0.17 + vWorldPosition.z * 0.13 + meadowMacro * 2.1);
+                 float sunPatch = smoothstep(0.30, 0.78, meadowMacro * 0.68 + meadowMid * 0.32);
+                 float coolSwale = 1.0 - smoothstep(0.16, 0.56, meadowMacro);
+                 vec3 meadowTint = mix(vec3(0.84, 0.91, 0.83), vec3(1.09, 1.06, 0.90), sunPatch);
+                 meadowTint *= mix(vec3(1.0), vec3(0.79, 0.90, 0.85), coolSwale * 0.48);
+                 diffuseColor.rgb *= meadowTint;
+
+                 // Steep caldera rock strata contrast, crevice darkening & mossy rock-grass transition
                  float slope = dot(vWorldNormal, vec3(0.0, 1.0, 0.0));
                  float rockFactor = 1.0 - smoothstep(uSlopeThreshold - uSlopeFalloff, uSlopeThreshold + uSlopeFalloff, slope);
-                 vec4 rockColor = texture2D(tRockAlbedo, vWorldPosition.xz * 0.12);
-                 vec3 inland = mix(diffuseColor.rgb, rockColor.rgb, rockFactor);
+                 vec2 rockUV = vWorldPosition.xz * 0.11 + vec2(vWorldPosition.y * 0.045, -vWorldPosition.y * 0.06);
+                 vec4 rockColor = texture2D(tRockAlbedo, rockUV);
+                 float strataBand = 0.5 + 0.5 * sin(vWorldPosition.y * 1.65 + sin(vWorldPosition.x * 0.14 + vWorldPosition.z * 0.11) * 1.9);
+                 float rockLuma = dot(rockColor.rgb, vec3(0.299, 0.587, 0.114));
+                 float rockCrevice = mix(0.68, 1.12, smoothstep(0.26, 0.62, rockLuma));
+                 vec3 rockShaded = rockColor.rgb * mix(vec3(0.74, 0.72, 0.70), vec3(1.12, 1.08, 1.02), strataBand) * rockCrevice;
+                 float rockMossCollar = smoothstep(0.06, 0.38, rockFactor) * (1.0 - smoothstep(0.42, 0.84, rockFactor));
+                 vec3 inland = mix(diffuseColor.rgb, rockShaded, rockFactor);
+                 inland = mix(inland, inland * vec3(0.64, 0.74, 0.58), rockMossCollar * 0.56);
+
+                 // Damp mossy riverbanks & wet darkened gravel edges
                  float riverZ = 27.0 + sin(vWorldPosition.x * 0.05) * 3.2 + sin(vWorldPosition.x * 0.12) * 0.6;
                  float shore = abs(vWorldPosition.z - riverZ);
                  float irregular = sin(vWorldPosition.x * 1.4) * 0.22 + sin(vWorldPosition.x * 3.7) * 0.08;
                  float gravel = 1.0 - smoothstep(5.2, 7.35 + irregular, shore);
-                 vec3 riverGravel = mix(vec3(0.19, 0.145, 0.11), rockColor.rgb, 0.35);
+                 float dampBank = (1.0 - smoothstep(6.2, 9.6 + irregular * 1.4, shore)) * smoothstep(4.6, 6.4, shore);
+                 inland = mix(inland, inland * vec3(0.65, 0.73, 0.57), dampBank * 0.62);
+                 float wetGravel = 1.0 - smoothstep(3.6, 5.6, shore);
+                 vec3 riverGravel = mix(vec3(0.19, 0.145, 0.11), rockShaded, 0.35) * mix(1.0, 0.74, wetGravel);
                  inland = mix(inland, riverGravel, gravel * 0.90);
+
+                 // Coastal dunes & subtle wet-sand darkening along the waterline
                  float duneLine = 48.0 + sin(vWorldPosition.x * 0.13) * 1.6 + sin(vWorldPosition.x * 0.49) * 0.36;
                  float coastline = smoothstep(duneLine - 3.3, duneLine + 3.3, vWorldPosition.z)
                      * (1.0 - smoothstep(69.0, 116.0, abs(vWorldPosition.x - 10.0)));
@@ -528,13 +617,21 @@ export class TerrainSystem {
                  sandCoords.y += sin(vWorldPosition.x * 0.86 + vWorldPosition.z * 0.19) * 0.071;
                  vec3 sandColor = texture2D(tSandAlbedo, sandCoords).rgb;
                  float wet = smoothstep(70.0, 80.0, vWorldPosition.z);
-                 vec3 wetSand = sandColor * vec3(0.61, 0.60, 0.59);
+                 vec3 wetSand = sandColor * vec3(0.56, 0.54, 0.52);
+                 float terrainWetSheen = clamp(coastline * wet + wetGravel * gravel * 0.45, 0.0, 1.0);
+
                  vec2 tintUV = clamp((vWorldPosition.xz + vec2(80., 90.)) / vec2(160., 200.), 0.002, 0.998);
                  float tintMask = (1.0 - smoothstep(74.0, 79.5, abs(vWorldPosition.x)))
                      * (1.0 - smoothstep(84.0, 89.5, -vWorldPosition.z))
                      * (1.0 - smoothstep(104.0, 109.5, vWorldPosition.z));
                  vec3 landscapeTint = mix(vec3(1.0), texture2D(tLandscape, tintUV).rgb, tintMask);
                  diffuseColor.rgb = mix(inland, mix(sandColor, wetSand, wet), coastline) * landscapeTint;`
+            );
+
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <roughnessmap_fragment>',
+                `#include <roughnessmap_fragment>
+                 roughnessFactor = mix(roughnessFactor, 0.28, terrainWetSheen * 0.78);`
             );
         };
 

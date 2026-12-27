@@ -248,9 +248,11 @@ export class PortalHub {
                 return;
             }
             this.nextSunshineAt = now + 12000;
-            this.game.playPlayerEmote?.('Bow');
+            this.game.playPlayerEmote?.('Pray');
             this.game.spatialAudioZoneManager?.ringShrineBell?.();
             this.realms.sky_shrine?.triggerSunshine(SUNSHINE_DURATION_MS, now);
+            this.game.postProcessing?.setGradingMood?.('sky_shrine_sun');
+            this._lastGradingMood = 'sky_shrine_sun';
             globalThis.window?.multiplayerClient?.sendSkyShrineSunshine?.();
             this.game.onToast?.(
                 lang('☀ 100% Nắng Rực Rỡ! Mây giông đang tan ra trên Đền Tầng Mây.', '☀ 100% Sunshine Girl! The storm clouds part above the Sky Shrine.'),
@@ -438,8 +440,16 @@ export class PortalHub {
 
         w.updatePlayerContactShadow?.(0);
         if (entering) {
+            const mood = targetWorldId === 'ever_after'
+                ? 'ever_after'
+                : (realm.isSunshineActive ? 'sky_shrine_sun' : 'sky_shrine_storm');
+            w.dayNightCycle?.setEnvironmentMoodOverride?.(mood);
+            w.postProcessing?.setGradingMood?.(mood);
+            this._lastGradingMood = mood;
             realm.syncShadow?.(w);
         } else {
+            w.dayNightCycle?.setEnvironmentMoodOverride?.(null);
+            this._lastGradingMood = null;
             w.worldComposition?.weather?.syncSunLight?.(w.player?.position, w.dayNightCycle?.sunDirection);
         }
         if (w.renderer?.shadowMap) w.renderer.shadowMap.needsUpdate = true;
@@ -470,6 +480,14 @@ export class PortalHub {
         const realm = this.realms[this.activeWorldId];
         if (!realm) return;
         realm.update(delta, game);
+        if (this.activeWorldId === 'sky_shrine') {
+            const desiredMood = realm.isSunshineActive ? 'sky_shrine_sun' : 'sky_shrine_storm';
+            if (this._lastGradingMood !== desiredMood) {
+                this._lastGradingMood = desiredMood;
+                game.dayNightCycle?.setEnvironmentMoodOverride?.(desiredMood);
+                game.postProcessing?.setGradingMood?.(desiredMood);
+            }
+        }
 
         const meta = REALM_META[this.activeWorldId];
         if (!meta || !this.chip) return;

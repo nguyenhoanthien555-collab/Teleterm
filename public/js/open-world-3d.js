@@ -127,7 +127,7 @@ const gameplayOverlaySelector = [
 ].map(selector => `${selector}:not(.hidden):not([hidden]):not([style*="display: none"])`).join(',');
 const isTextInput = element => !!(element?.isContentEditable || element?.closest?.('input, textarea, select, .xterm'));
 const EMOTE_DURATION = {
-    Wave: 2.4, Bow: 1.8, VibeDance: 4.8, Dance: 4.8, Celebrate: 3.0,
+    Wave: 2.4, Bow: 1.8, Pray: 3.6, VibeDance: 4.8, Dance: 4.8, Celebrate: 3.0,
     DrinkCan: 2.4, Coffee: 2.4, Stretch: 3.6, Chatting: 3.3,
     Meditate: Infinity, Zen: Infinity, Thinking: Infinity, PhotoPose: Infinity, Reading: Infinity, Vibing: Infinity
 };
@@ -2118,8 +2118,15 @@ export class OpenWorld3D {
         this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=2')
             .then(({ CinematicPostProcessing }) => {
                 this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera);
+                if (this.dayNightCycle) this.dayNightCycle.postProcessing = this.postProcessing;
                 const preset = (this.graphicsSettings?.platform === 'mobile') ? 'low' : (this.graphicsSettings?.preset || 'high');
                 this.postProcessing.setQualityPreset(preset);
+                if (this.portalHub?.activeWorldId === 'ever_after') {
+                    this.postProcessing.setGradingMood?.('ever_after');
+                } else if (this.portalHub?.activeWorldId === 'sky_shrine') {
+                    const shrine = this.portalHub.realms?.sky_shrine;
+                    this.postProcessing.setGradingMood?.(shrine?.isSunshineActive ? 'sky_shrine_sun' : 'sky_shrine_storm');
+                }
                 console.log('[CinematicPostProcessing] Pipeline initialized with preset:', preset);
             })
             .catch(err => {
@@ -2271,7 +2278,7 @@ export class OpenWorld3D {
 
         this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=38')
             .then(({ PcMaxMaterialEnhancer }) => {
-                this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene);
+                this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene, this.renderer);
                 const stillEnabled = this.graphicsSettings?.platform === 'pc' && (this.graphicsSettings?.preset === 'max' || this.graphicsSettings?.preset === 'high');
                 this.pcMaxMaterialEnhancer.setEnabled(stillEnabled, stillEnabled && this.graphicsSettings.preset === 'max');
             })
@@ -3642,25 +3649,34 @@ export class OpenWorld3D {
         contact.position.set(px, surfaceY + 0.022 + slopeLift, pz);
     }
 
+    getAmbientWindIntensity() {
+        if (this.portalHub?.activeWorldId === 'sky_shrine') return 1.85;
+        if (this.portalHub?.activeWorldId === 'ever_after') return 1.55;
+        const p = this.player?.position;
+        if (p && (p.z > 48 || (p.x > 85 && p.z < -85))) return 1.35;
+        return 1.0;
+    }
+
     updatePlayerMovement(delta) {
         if (!this.player || delta <= 0) return;
+        const windIntensity = this.getAmbientWindIntensity();
         if (this.isCycling) {
             const { position, rotation } = this.player;
             rotation.y = updateBicycle(this.locomotion, position, this.keys, this.joystickVector,
                 this.cameraRotation.yaw, delta, this.collisionSystem, rotation.y);
             position.y = this.getTerrainHeight(position.x, position.z);
             this.updatePlayerContactShadow(delta);
-            this.retargeter?.update(delta, false, false, { cycling: true, travelDistance: 0 });
+            this.retargeter?.update(delta, false, false, { cycling: true, travelDistance: 0, windIntensity });
             this.updateCycleRig(this, this.player, this.retargeter, true, this.locomotion.distance, delta);
             return;
         }
         if (this.isSitting) {
             this.updatePlayerContactShadow(delta);
-            this.retargeter?.update(delta);
+            this.retargeter?.update(delta, false, false, { windIntensity });
             return;
         }
         if (this.worldComposition?.umihara?.isRidingTrain) {
-            this.retargeter?.update(delta);
+            this.retargeter?.update(delta, false, false, { windIntensity: 1.25 });
             return;
         }
 
@@ -3692,6 +3708,7 @@ export class OpenWorld3D {
         this.updatePlayerContactShadow(delta);
         this.retargeter?.update(delta, speed > 0.06, speed > 3.8, {
             clink,
+            windIntensity,
             fishingState: this.zenFishing?.state,
             moveSpeed: speed,
             travelDistance: distance,

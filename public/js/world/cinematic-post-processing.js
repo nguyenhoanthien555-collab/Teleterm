@@ -15,6 +15,144 @@ export const QUALITY_PRESETS = {
 };
 
 /**
+ * Tasteful Makoto Shinkai linear-HDR color grading presets.
+ * Keeps defaults crisp and airy (vignette <= 0.14), preserving black depth & HDR headroom.
+ */
+export const SHINKAI_GRADING_PRESETS = Object.freeze({
+    midday: Object.freeze({
+        shadowTint: [0.04, 0.11, 0.21],
+        shadowStrength: 0.16,
+        highlightTint: [1.035, 1.012, 0.965],
+        highlightStrength: 0.46,
+        contrast: 1.03,
+        saturation: 1.06,
+        vignette: 0.10
+    }),
+    dawn: Object.freeze({
+        shadowTint: [0.07, 0.08, 0.20],
+        shadowStrength: 0.18,
+        highlightTint: [1.055, 0.995, 0.945],
+        highlightStrength: 0.52,
+        contrast: 1.035,
+        saturation: 1.07,
+        vignette: 0.11
+    }),
+    kataware: Object.freeze({
+        shadowTint: [0.08, 0.07, 0.22],
+        shadowStrength: 0.22,
+        highlightTint: [1.075, 1.005, 0.915],
+        highlightStrength: 0.58,
+        contrast: 1.045,
+        saturation: 1.08,
+        vignette: 0.13
+    }),
+    night: Object.freeze({
+        shadowTint: [0.03, 0.08, 0.18],
+        shadowStrength: 0.20,
+        highlightTint: [1.04, 1.01, 0.95],
+        highlightStrength: 0.44,
+        contrast: 1.04,
+        saturation: 1.05,
+        vignette: 0.13
+    }),
+    sky_shrine_storm: Object.freeze({
+        shadowTint: [0.04, 0.09, 0.18],
+        shadowStrength: 0.20,
+        highlightTint: [0.99, 1.015, 1.035],
+        highlightStrength: 0.36,
+        contrast: 1.035,
+        saturation: 1.03,
+        vignette: 0.12
+    }),
+    sky_shrine_sun: Object.freeze({
+        shadowTint: [0.04, 0.11, 0.22],
+        shadowStrength: 0.15,
+        highlightTint: [1.05, 1.02, 0.955],
+        highlightStrength: 0.52,
+        contrast: 1.035,
+        saturation: 1.07,
+        vignette: 0.09
+    }),
+    ever_after: Object.freeze({
+        shadowTint: [0.08, 0.05, 0.19],
+        shadowStrength: 0.22,
+        highlightTint: [1.07, 0.975, 0.94],
+        highlightStrength: 0.54,
+        contrast: 1.045,
+        saturation: 1.08,
+        vignette: 0.14
+    })
+});
+
+export const ShinkaiFilmicGradeShader = {
+    name: 'ShinkaiFilmicGradeShader',
+    uniforms: {
+        tDiffuse: { value: null },
+        uShadowTint: { value: new THREE.Vector3(0.04, 0.11, 0.21) },
+        uShadowStrength: { value: 0.16 },
+        uHighlightTint: { value: new THREE.Vector3(1.035, 1.012, 0.965) },
+        uHighlightStrength: { value: 0.46 },
+        uContrast: { value: 1.03 },
+        uSaturation: { value: 1.06 },
+        uVignette: { value: 0.10 }
+    },
+    vertexShader: /* glsl */`
+        varying vec2 vUv;
+        void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+    `,
+    fragmentShader: /* glsl */`
+        uniform sampler2D tDiffuse;
+        uniform vec3 uShadowTint;
+        uniform float uShadowStrength;
+        uniform vec3 uHighlightTint;
+        uniform float uHighlightStrength;
+        uniform float uContrast;
+        uniform float uSaturation;
+        uniform float uVignette;
+        varying vec2 vUv;
+
+        void main() {
+            vec4 texel = texture2D(tDiffuse, vUv);
+            vec3 col = max(texel.rgb, vec3(0.0));
+
+            // Perceptual HDR-safe luminance guide (preserves full linear HDR peaks for OutputPass ACES)
+            float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            float tLuma = luma / (1.0 + luma);
+
+            // 1. Subtle cool cyan-indigo shadow whisper (scales smoothly to zero at pure black)
+            float blackProtect = smoothstep(0.002, 0.06, luma);
+            float shadowWeight = pow(clamp(1.0 - tLuma * 1.95, 0.0, 1.0), 2.0) * blackProtect;
+            col += uShadowTint * shadowWeight * uShadowStrength * (luma + 0.035);
+
+            // 2. Warm golden-ivory highlight kiss (multiplicative so HDR highlights never clip)
+            float highWeight = smoothstep(0.30, 0.85, tLuma);
+            col *= mix(vec3(1.0), uHighlightTint, highWeight * uHighlightStrength);
+
+            // 3. Gentle S-curve micro-contrast around linear 18% grey pivot with HDR peak protection
+            float safeLuma = max(luma, 1e-5);
+            float contrastLuma = pow(safeLuma / 0.18, uContrast) * 0.18;
+            float hdrDamp = 1.0 / (1.0 + max(0.0, luma - 0.85) * 0.75);
+            float targetLuma = mix(luma, contrastLuma, hdrDamp);
+            col *= targetLuma / safeLuma;
+
+            // 4. Soft saturation lift
+            float postLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = max(vec3(0.0), mix(vec3(postLuma), col, uSaturation));
+
+            // 5. Delicate edge vignette (<= 0.14)
+            vec2 centered = vUv - 0.5;
+            float vig = 1.0 - smoothstep(0.24, 0.72, dot(centered, centered)) * min(uVignette, 0.14);
+            col *= vig;
+
+            gl_FragColor = vec4(col, texel.a);
+        }
+    `
+};
+
+/**
  * CinematicPostProcessing - Master Post-Processing Pipeline for TeleTerm 3D
  * Architected by Lead Architect Gemini 4 Argon.
  * Features:
@@ -53,8 +191,10 @@ export class CinematicPostProcessing {
         this.composer = null;
         this.renderPass = null;
         this.bloomPass = null;
+        this.gradePass = null;
         this.aaPass = null;
         this.outputPass = null;
+        this.currentGradingMood = 'midday';
 
         this._initPipeline();
     }
@@ -91,6 +231,11 @@ export class CinematicPostProcessing {
                 0.44,  // radius: soft cinematic light dispersion
                 0.83   // threshold: emissive cyber items, fireflies & sun flare bloom beautifully
             );
+
+            // 2b. Subtle Shinkai Filmic Color Grading Pass (Linear HDR, right before OutputPass)
+            this.gradePass = new ShaderPass(ShinkaiFilmicGradeShader);
+            this.gradePass.enabled = true;
+            this.setGradingMood('midday');
 
             // 3. Three.js r186 Tone Mapping & Color Space OutputPass
             this.outputPass = new OutputPass();
@@ -200,11 +345,41 @@ export class CinematicPostProcessing {
         // Pass 3: SMAA (Linear HDR subpixel AA, before color space compression)
         if (this.aaPass && this.aaPass.isSMAAPass) this.composer.addPass(this.aaPass);
 
+        // Pass 3b: Shinkai Filmic Color Grading (Linear HDR, right before OutputPass)
+        if (this.gradePass && this.gradePass.enabled) this.composer.addPass(this.gradePass);
+
         // Pass 4: OutputPass (Tone Mapping + Color Space sRGB transfer)
         if (this.outputPass) this.composer.addPass(this.outputPass);
 
         // Pass 5: FXAA (LDR screen-space AA, placed after OutputPass per Three.js r186 guidelines)
         if (this.aaPass && !this.aaPass.isSMAAPass) this.composer.addPass(this.aaPass);
+    }
+
+    /**
+     * Adapt the subtle Shinkai filmic color grading to match active time-of-day or realm mood.
+     * @param {'midday'|'dawn'|'kataware'|'night'|'sky_shrine_storm'|'sky_shrine_sun'|'ever_after'} mood
+     */
+    setGradingMood(mood = 'midday') {
+        const key = SHINKAI_GRADING_PRESETS[mood] ? mood : 'midday';
+        this.currentGradingMood = key;
+        if (!this.gradePass?.uniforms) return;
+        const p = SHINKAI_GRADING_PRESETS[key];
+        const u = this.gradePass.uniforms;
+        u.uShadowTint.value.set(p.shadowTint[0], p.shadowTint[1], p.shadowTint[2]);
+        u.uShadowStrength.value = p.shadowStrength;
+        u.uHighlightTint.value.set(p.highlightTint[0], p.highlightTint[1], p.highlightTint[2]);
+        u.uHighlightStrength.value = p.highlightStrength;
+        u.uContrast.value = p.contrast;
+        u.uSaturation.value = p.saturation;
+        u.uVignette.value = Math.min(0.14, p.vignette);
+    }
+
+    setGradingEnabled(enabled) {
+        if (!this.gradePass) return;
+        const next = Boolean(enabled);
+        if (this.gradePass.enabled === next) return;
+        this.gradePass.enabled = next;
+        this._rebuildPassChain();
     }
 
     _updateFXAAUniforms(width, height) {

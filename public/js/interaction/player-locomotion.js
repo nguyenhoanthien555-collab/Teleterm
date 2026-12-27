@@ -18,6 +18,7 @@ export class PlayerLocomotion {
         this.velocityZ = 0;
         this.distance = 0;
         this.speed = 0;
+        this.acceleration = 0;
         this.facing = null;
         this.turnSpeed = 0;
     }
@@ -51,8 +52,12 @@ export class PlayerLocomotion {
         const strideScale = steering * steering * (3 - 2 * steering);
         const targetX = directionX * pace * strideScale;
         const targetZ = directionZ * pace * strideScale;
-        const braking = !magnitude || this.velocityX * directionX + this.velocityZ * directionZ < 0;
-        const response = grounded ? (braking ? 22 : 13 + 9 * (1 - strideScale)) : (magnitude ? 4 : 2.1);
+        const reversing = magnitude > 0 && (this.velocityX * directionX + this.velocityZ * directionZ < 0);
+        const stopping = !magnitude;
+        // Crisp acceleration launch, tactile coast-to-stop deceleration, and ultra-responsive reversal braking
+        const response = grounded
+            ? (reversing ? 24 : (stopping ? 17.5 : 14 + 9 * (1 - strideScale)))
+            : (magnitude ? 4 : 2.1);
         const blend = 1 - Math.exp(-response * delta);
 
         // Integrate the eased velocity so short taps travel the same distance at different frame rates.
@@ -63,6 +68,7 @@ export class PlayerLocomotion {
 
         const oldX = position.x;
         const oldZ = position.z;
+        const prevSpeed = this.speed;
         let slid = false;
         if (Math.hypot(dx, dz) > 0.0001) {
             const nextX = oldX + dx;
@@ -88,6 +94,7 @@ export class PlayerLocomotion {
         const movedZ = position.z - oldZ;
         this.distance = Math.min(Math.hypot(movedX, movedZ), SPRINT_SPEED * delta);
         this.speed = this.distance / delta;
+        this.acceleration = Math.max(-24, Math.min(24, (this.speed - prevSpeed) / delta));
         this.facing = this.speed > 0.12 && (!grounded || slid || intent === null)
             ? Math.atan2(movedX, movedZ) : intent;
     }

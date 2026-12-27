@@ -1,19 +1,35 @@
 /**
  * TELETERM 3D — AVATAR FACE RIG & BIOMECHANICAL EXPRESSION ENGINE
- * Controls 57 VRoid blendshapes/morph targets across all humanoid face meshes.
+ * Controls 57 VRoid blendshapes/morph targets across all humanoid face meshes,
+ * plus optional eye-bone micro-saccades when eye bones (e.g. J_Adj_L/R_FaceEye) exist.
+ *
  * Features:
- * - Autonomous natural blinking with randomized intervals (2.4s - 5.0s) and smooth eyelid curves
+ * - Autonomous natural blinking with randomized intervals (2.4s - 5.2s) and smooth eyelid curves
  * - Double-blink micro-saccades for lifelike realism
- * - Closed-Mouth Resting Posture (Fcl_MTH_Close = 0.75, Fcl_MTH_Fun = 0.50): eliminates creepy open mouth
- * - Synchronized Morph Multi-Mesh Binding across all 7 face layers (Skin, Mouth Cavity, Eyelines, Brows, Eyes)
+ * - Autonomous subtle eye-gaze micro-saccades (gracefully no-ops if no eye bones exist)
+ * - Smoothly blended emotional moods:
+ *   'Neutral', 'Joy', 'Smile', 'Focus', 'Thinking', 'Relaxed', 'Pray', 'Sprint', 'Airborne'
+ * - Synchronized Morph Multi-Mesh Binding across all face layers
  * - Phoneme/speech viseme cycling during dialogue and voice communication with smooth closed-mouth dampening
- * - Non-destructive blending with existing animation retargeter
  */
+
+const MOOD_MORPH_KEYS = [
+    'Fcl_EYE_Joy',
+    'Fcl_EYE_Angry',
+    'Fcl_EYE_Surprised',
+    'Fcl_EYE_Spread',
+    'Fcl_BRW_Joy',
+    'Fcl_BRW_Fun',
+    'Fcl_BRW_Angry',
+    'Fcl_BRW_Surprised',
+    'Fcl_ALL_Neutral'
+];
 
 export class AvatarFaceRig {
     constructor(model) {
         this.model = model;
         this.faceMeshes = [];
+        this.eyeBones = [];
 
         // Blinking system
         this.blinkTimer = 1.8 + Math.random() * 2.2;
@@ -21,11 +37,25 @@ export class AvatarFaceRig {
         this.blinkProgress = 0;
         this.blinkDuration = 0.15; // 150ms realistic human blink
         this.isDoubleBlink = false;
+        this.blinkCloseVal = 0;
 
-        // Current target mood & weights
-        this.currentMood = 'Neutral'; // 'Neutral', 'Joy', 'Smile', 'Focus', 'Thinking', 'Relaxed'
+        // Eye-gaze micro-saccades (subtle, anime-film alive eyes)
+        this.saccadeTimer = 1.4 + Math.random() * 1.8;
+        this.targetGazeYaw = 0;
+        this.targetGazePitch = 0;
+        this.gazeYaw = 0;
+        this.gazePitch = 0;
+
+        // Current target mood & smoothly damped per-morph expression values
+        this.currentMood = 'Neutral';
         this.moodWeight = 0.0;
         this.targetMoodWeight = 1.0;
+        this.moodEyeClose = 0.0;
+        this.moodMorphState = {};
+        for (let i = 0; i < MOOD_MORPH_KEYS.length; i++) {
+            this.moodMorphState[MOOD_MORPH_KEYS[i]] = 0.0;
+        }
+        this._moodTargets = {};
 
         // Speech Visemes & Resting Mouth State (Natural Bind Pose Rest Position)
         this.isSpeaking = false;
@@ -40,11 +70,20 @@ export class AvatarFaceRig {
     findFaceMeshes() {
         if (!this.model) return;
         this.faceMeshes = [];
+        this.eyeBones = [];
         this.model.traverse((child) => {
             if (child.isMesh && child.morphTargetDictionary && child.morphTargetInfluences) {
                 // Ensure frustum culling doesn't clip face sub-meshes at screen boundaries
                 child.frustumCulled = false;
                 this.faceMeshes.push(child);
+            }
+            if (child.isBone && /(?:FaceEye|Eye_L|Eye_R|LeftEye|RightEye)/i.test(child.name)) {
+                this.eyeBones.push({
+                    bone: child,
+                    restX: child.rotation.x,
+                    restY: child.rotation.y,
+                    restZ: child.rotation.z
+                });
             }
         });
     }
@@ -109,29 +148,34 @@ export class AvatarFaceRig {
     }
 
     update(delta) {
-        if (this.faceMeshes.length === 0 && this.model) {
+        if (!Number.isFinite(delta) || delta <= 0) return;
+        if (this.faceMeshes.length === 0 && this.eyeBones.length === 0 && this.model) {
             this.findFaceMeshes();
         }
-        if (this.faceMeshes.length === 0) return;
+        if (this.faceMeshes.length === 0 && this.eyeBones.length === 0) return;
 
         // 1. Update Autonomous Blinking
         this.updateBlinking(delta);
 
-        // 2. Update Emotional Mood & Expression Layer
+        // 2. Update Emotional Mood & Expression Layer (and composite eyelid closure cleanly)
         this.updateMood(delta);
 
-        // 3. Update Closed-Mouth Resting Posture & Speech Visemes
+        // 3. Update Subtle Eye-Gaze Micro-Saccades (eye bones when available)
+        this.updateEyeSaccades(delta);
+
+        // 4. Update Closed-Mouth Resting Posture & Speech Visemes
         this.updateSpeechAndMouth(delta);
     }
 
     updateBlinking(delta) {
         if (!this.isBlinking) {
+            this.blinkCloseVal = 0;
             this.blinkTimer -= delta;
             if (this.blinkTimer <= 0) {
                 this.isBlinking = true;
                 this.blinkProgress = 0;
                 this.blinkDuration = 0.13 + Math.random() * 0.04;
-                this.isDoubleBlink = Math.random() < 0.22; // 22% chance of micro-saccade double blink
+                this.isDoubleBlink = Math.random() < 0.22; // 22% chance of double blink
             }
         } else {
             this.blinkProgress += delta / this.blinkDuration;
@@ -151,47 +195,121 @@ export class AvatarFaceRig {
                 }
             }
 
-            const smoothClose = Math.sin(closeVal * Math.PI * 0.5);
-            this.setMorph('Fcl_EYE_Close', smoothClose);
+            this.blinkCloseVal = Math.sin(closeVal * Math.PI * 0.5);
         }
     }
 
     updateMood(delta) {
-        this.moodWeight += (this.targetMoodWeight - this.moodWeight) * Math.min(1.0, delta * 5.0);
+        const moodAlpha = 1.0 - Math.exp(-delta * 6.5);
+        this.moodWeight += (this.targetMoodWeight - this.moodWeight) * moodAlpha;
         const w = this.moodWeight;
 
+        const targets = this._moodTargets;
+        for (let i = 0; i < MOOD_MORPH_KEYS.length; i++) {
+            targets[MOOD_MORPH_KEYS[i]] = 0.0;
+        }
+        let targetEyeClose = 0.0;
+
         switch (this.currentMood) {
+            case 'Pray':
+                // Peacefully closed eyes with serene brows & gentle warmth
+                targetEyeClose = 0.92 * w;
+                targets.Fcl_BRW_Joy = 0.20 * w;
+                targets.Fcl_BRW_Fun = 0.18 * w;
+                break;
+
+            case 'Sprint':
+                // Subtle focused athletic determination
+                targets.Fcl_BRW_Angry = 0.22 * w;
+                targets.Fcl_BRW_Fun = 0.12 * w;
+                targets.Fcl_EYE_Angry = 0.14 * w;
+                break;
+
+            case 'Airborne':
+                // Bright alert eyes and playful exhilaration mid-air
+                targets.Fcl_EYE_Surprised = 0.24 * w;
+                targets.Fcl_EYE_Spread = 0.16 * w;
+                targets.Fcl_BRW_Surprised = 0.22 * w;
+                targets.Fcl_EYE_Joy = 0.12 * w;
+                break;
+
             case 'Joy':
             case 'Smile':
-                this.setMorph('Fcl_EYE_Joy', 0.30 * w);
-                this.setMorph('Fcl_BRW_Joy', 0.35 * w);
-                this.setMorph('Fcl_ALL_Neutral', 0);
+                targets.Fcl_EYE_Joy = 0.30 * w;
+                targets.Fcl_BRW_Joy = 0.35 * w;
                 break;
 
             case 'Focus':
             case 'Thinking':
-                this.setMorph('Fcl_EYE_Joy', 0);
-                this.setMorph('Fcl_BRW_Joy', 0);
-                this.setMorph('Fcl_BRW_Fun', 0.30 * w);
-                this.setMorph('Fcl_ALL_Neutral', 0.25 * w);
+                targets.Fcl_BRW_Fun = 0.30 * w;
+                targets.Fcl_ALL_Neutral = 0.25 * w;
                 break;
 
             case 'Relaxed':
-                this.setMorph('Fcl_BRW_Fun', 0.15 * w);
-                this.setMorph('Fcl_EYE_Joy', 0.15 * w);
+                targets.Fcl_BRW_Fun = 0.15 * w;
+                targets.Fcl_EYE_Joy = 0.15 * w;
                 break;
 
             case 'Neutral':
             default:
-                this.setMorph('Fcl_EYE_Joy', 0);
-                this.setMorph('Fcl_BRW_Joy', 0);
-                this.setMorph('Fcl_BRW_Fun', 0);
-                this.setMorph('Fcl_ALL_Neutral', 0.10 * w);
+                targets.Fcl_ALL_Neutral = 0.10 * w;
                 break;
+        }
+
+        const morphAlpha = 1.0 - Math.exp(-delta * 9.0);
+        for (let i = 0; i < MOOD_MORPH_KEYS.length; i++) {
+            const key = MOOD_MORPH_KEYS[i];
+            const next = this.moodMorphState[key] + (targets[key] - this.moodMorphState[key]) * morphAlpha;
+            this.moodMorphState[key] = next;
+            this.setMorph(key, next);
+        }
+
+        this.moodEyeClose += (targetEyeClose - this.moodEyeClose) * morphAlpha;
+        // Composite peaceful closed-eye mood (e.g. Pray) with autonomous blinks seamlessly
+        const combinedEyeClose = Math.max(this.blinkCloseVal, this.moodEyeClose);
+        this.setMorph('Fcl_EYE_Close', combinedEyeClose);
+    }
+
+    updateEyeSaccades(delta) {
+        if (!this.eyeBones || this.eyeBones.length === 0) return;
+
+        // Calm gaze to center when eyes are closed (e.g. Pray) or sprinting intently forward
+        const eyesClosed = this.moodEyeClose > 0.45;
+        if (eyesClosed || this.currentMood === 'Sprint') {
+            this.targetGazeYaw = 0;
+            this.targetGazePitch = eyesClosed ? 0.015 : 0;
+        } else {
+            this.saccadeTimer -= delta;
+            if (this.saccadeTimer <= 0) {
+                this.saccadeTimer = 1.3 + Math.random() * 2.4;
+                if (Math.random() < 0.52) {
+                    // Return to clean forward focal point
+                    this.targetGazeYaw = 0;
+                    this.targetGazePitch = 0;
+                } else {
+                    const spread = this.currentMood === 'Thinking' ? 1.25 : 1.0;
+                    this.targetGazeYaw = (Math.random() * 2 - 1) * 0.045 * spread;
+                    this.targetGazePitch = (Math.random() * 2 - 1) * 0.022 * spread;
+                }
+            }
+        }
+
+        // Fast natural saccadic snap-ease between fixation points
+        const saccadeBlend = 1.0 - Math.exp(-delta * 18.0);
+        this.gazeYaw += (this.targetGazeYaw - this.gazeYaw) * saccadeBlend;
+        this.gazePitch += (this.targetGazePitch - this.gazePitch) * saccadeBlend;
+
+        for (let i = 0; i < this.eyeBones.length; i++) {
+            const entry = this.eyeBones[i];
+            if (!entry.bone) continue;
+            entry.bone.rotation.x = entry.restX + this.gazePitch;
+            entry.bone.rotation.y = entry.restY + this.gazeYaw;
         }
     }
 
     updateSpeechAndMouth(delta) {
+        if (this.faceMeshes.length === 0) return;
+
         let openA = 0;
         let openO = 0;
         let openI = 0;
@@ -231,13 +349,14 @@ export class AvatarFaceRig {
         this.setMorph('Fcl_MTH_E', openE);
         this.setMorph('Fcl_MTH_Joy', 0); // Guarantee 0 to eliminate open gaping mouth hole
 
-        // Dynamic expression mouth suppression (Argon Spec):
-        // When speech visemes open the mouth, expression mouth morphs (smile/fun) smoothly yield to 0.0
-        // Formula: w_expression = w_target * (1.0 - min(1.0, totalAperture / 0.25))
+        // Dynamic expression mouth suppression:
+        // When speech visemes open the mouth, expression mouth morphs smoothly yield to 0.0
         const totalAperture = openA + openO + openI + openE + openU;
         const visemeSuppression = 1.0 - Math.min(1.0, totalAperture / 0.25);
         const isSmiling = this.currentMood === 'Joy' || this.currentMood === 'Smile';
-        const targetFun = isSmiling ? (0.12 * (this.moodWeight || 1.0) * visemeSuppression) : 0.0;
+        const isSerene = this.currentMood === 'Pray' || this.currentMood === 'Relaxed' || this.currentMood === 'Airborne';
+        const baseFun = isSmiling ? 0.14 : (isSerene ? 0.10 : 0.0);
+        const targetFun = baseFun * (this.moodWeight || 1.0) * visemeSuppression;
         const targetClose = 0.0;
 
         // Framerate-independent exponential damping (120Hz robust)
