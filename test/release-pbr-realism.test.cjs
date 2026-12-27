@@ -321,16 +321,18 @@ describe('Item 59b: CinematicPostProcessing setScene, WebGL2 MSAA & AgX preset',
         assert.equal(pp.renderPass.scene, sceneB);
         assert.equal(pp.gtaoPass.scene, sceneB);
 
-        // Realism preset integrity: AgX @ 0.98, bloom 1.18 / 0.12, GTAO + Volumetrics + RealismOptical ON, SMAA skipped
+        // Realism preset integrity: AgX @ 1.04, bloom 1.14 / 0.14, GTAO + Volumetrics + RealismOptical (AgX-Punchy) ON, SMAA skipped
         pp.setQualityPreset(QUALITY_PRESETS.REALISM);
         assert.equal(pp.isRealismMode(), true);
         assert.equal(renderer.toneMapping, THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping);
-        assert.equal(renderer.toneMappingExposure, 0.98);
-        assert.equal(pp.bloomPass.threshold, 1.18);
-        assert.equal(pp.bloomPass.strength, 0.12);
+        assert.equal(renderer.toneMappingExposure, 1.04);
+        assert.equal(pp.bloomPass.threshold, 1.14);
+        assert.equal(pp.bloomPass.strength, 0.14);
         assert.equal(pp.gtaoPass.enabled, true);
         assert.equal(pp.volumetricPass.enabled, true);
         assert.equal(pp.realismPass.enabled, true);
+        assert.ok(pp.realismPass.uniforms.uSaturation.value > 1.0, 'AgX-Punchy uSaturation must exceed 1.0');
+        assert.ok(pp.realismPass.uniforms.uVibrance.value > 0.0, 'AgX-Punchy uVibrance must be positive');
         assert.equal(pp.gradePass.enabled, false);
         assert.equal(pp.aaPass, null, 'Hardware MSAA must skip redundant software SMAA/FXAA pass');
 

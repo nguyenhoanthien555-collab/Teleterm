@@ -32,8 +32,8 @@ export class AtmosphereSystem {
     }
 
     build() {
-        // 1. Exponential Squared Atmospheric Depth Fog (Soft Morning Haze, smooth distance fading)
-        this.scene.fog = new THREE.FogExp2(0xdceefb, 0.0075);
+        // 1. Exponential Squared Atmospheric Depth Fog (Crisp aerial perspective)
+        this.scene.fog = new THREE.FogExp2(0xb8dcfa, 0.0020);
 
         // 2. High-Resolution Anime Sky Dome (2048x1024 for pristine gradients)
         const skyGeo = new THREE.SphereGeometry(360, 48, 32);
@@ -200,9 +200,9 @@ export class AtmosphereSystem {
         if (!this.scene.fog) return;
 
         if (status === 'FAILED') {
-            this.scene.fog.color.setHex(0xd0e2ee);
+            this.scene.fog.color.setHex(0xb8cfe2);
             if (this.scene.fog.isFogExp2) {
-                this.scene.fog.density = 0.0125;
+                this.scene.fog.density = 0.0040;
             } else {
                 this.scene.fog.near = 35;
                 this.scene.fog.far = 200;
@@ -217,9 +217,9 @@ export class AtmosphereSystem {
                 this.ambientLight.intensity = 0.35;
             }
         } else {
-            this.scene.fog.color.setHex(0xdceefb);
+            this.scene.fog.color.setHex(0xb8dcfa);
             if (this.scene.fog.isFogExp2) {
-                this.scene.fog.density = 0.0075;
+                this.scene.fog.density = 0.0020;
             } else {
                 this.scene.fog.near = 38;
                 this.scene.fog.far = 220;
@@ -268,11 +268,11 @@ export class AtmosphereSystem {
             const phase = typeof timeOfDaySystem.getPhase === 'function' ? timeOfDaySystem.getPhase() : { id: 'day' };
             if (this.scene.fog.isFogExp2) {
                 if (phase.id === 'night') {
-                    this.scene.fog.density = 0.0115;
+                    this.scene.fog.density = 0.0036;
                 } else if (phase.id === 'sunset') {
-                    this.scene.fog.density = 0.0092;
+                    this.scene.fog.density = 0.0028;
                 } else {
-                    this.scene.fog.density = 0.0075;
+                    this.scene.fog.density = 0.0020;
                 }
             } else {
                 if (phase.id === 'night') {

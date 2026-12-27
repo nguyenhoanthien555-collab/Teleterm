@@ -708,26 +708,27 @@ export class TerrainSystem {
                  vec2 crossUV = mat2(0.39, 0.31, -0.31, 0.39) * meadowUV;
                  diffuseColor.rgb *= mix(grass, texture2D(map, crossUV).rgb, .32);
 
-                 // Multi-scale organic meadow tinting (warm sunlit olive patches & cool deep-emerald swales)
+                 // Multi-scale organic meadow tinting (vivid spring emerald & warm sunlit golden patches)
                  float meadowMacro = 0.5
                      + 0.28 * sin(vWorldPosition.x * 0.043 + sin(vWorldPosition.z * 0.037) * 1.4)
                      + 0.22 * cos(vWorldPosition.z * 0.051 - cos(vWorldPosition.x * 0.031) * 1.2);
                  float meadowMid = 0.5 + 0.5 * sin(vWorldPosition.x * 0.17 + vWorldPosition.z * 0.13 + meadowMacro * 2.1);
                  float sunPatch = smoothstep(0.30, 0.78, meadowMacro * 0.68 + meadowMid * 0.32);
                  float coolSwale = 1.0 - smoothstep(0.16, 0.56, meadowMacro);
-                 vec3 meadowTint = mix(vec3(0.84, 0.91, 0.83), vec3(1.09, 1.06, 0.90), sunPatch);
-                 meadowTint *= mix(vec3(1.0), vec3(0.79, 0.90, 0.85), coolSwale * 0.48);
+                 vec3 meadowTint = mix(vec3(0.76, 0.98, 0.72), vec3(1.06, 1.14, 0.80), sunPatch);
+                 meadowTint *= mix(vec3(1.0), vec3(0.72, 0.92, 0.80), coolSwale * 0.45);
                  diffuseColor.rgb *= meadowTint;
 
-                 // Photographic CC0 meadow_earth detail splat preserving painterly macro layout
+                 // Photographic CC0 meadow detail luminance relief preserving lush spring meadow color
                  if (uPbrReady > 0.01) {
                      vec2 pbrMeadowUv = vWorldPosition.xz * 0.22;
                      vec3 pbrMeadowA = texture2D(tPbrMeadowDiff, pbrMeadowUv).rgb;
                      vec3 pbrMeadowB = texture2D(tPbrMeadowDiff, mat2(0.6, 0.8, -0.8, 0.6) * pbrMeadowUv * 0.57).rgb;
                      vec3 pbrMeadow = mix(pbrMeadowA, pbrMeadowB, 0.35);
                      float pbrLuma = max(0.18, dot(pbrMeadow, vec3(0.299, 0.587, 0.114)));
-                     vec3 meadowDetail = mix(diffuseColor.rgb * (0.58 + pbrLuma * 0.84), pbrMeadow * meadowTint * 1.08, 0.42);
-                     diffuseColor.rgb = mix(diffuseColor.rgb, meadowDetail, uPbrReady * uPbrStrength);
+                     float microRelief = clamp(0.76 + (pbrLuma - 0.36) * 0.85, 0.68, 1.24);
+                     vec3 meadowDetail = mix(diffuseColor.rgb * microRelief, pbrMeadow * meadowTint * 1.05, 0.10);
+                     diffuseColor.rgb = mix(diffuseColor.rgb, meadowDetail, uPbrReady * min(uPbrStrength, 0.65));
                  }
 
                  // Steep caldera rock strata: true tri-planar basalt_cliff projection with crevice & moss collar

@@ -8,6 +8,7 @@ const REALISM_ENV_CANVAS_W = 256;
 const REALISM_ENV_CANVAS_H = 128;
 const REALISM_ENV_INTENSITY_BOOST = 0.02;
 const REALISM_ENV_INTENSITY_MAX = 0.74;
+const REALISM_HDRI_INTENSITY_SCALE = 0.56;
 
 /**
  * Strict positive allowlist for selective physical clearcoat in Realism mode.
@@ -25,12 +26,13 @@ const REALISM_PHOTOMETRIC_SKIP_RE = /Sky|Sun|Moon|Star|Cloud|Halo|Glow|Beam|Emis
 const ANISOTROPY_TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap'];
 
 export const PHOTOMETRIC_ALBEDO_MIN = 0.04;
-export const PHOTOMETRIC_ALBEDO_MAX = 0.80;
+export const PHOTOMETRIC_ALBEDO_MAX = 0.88;
 
 /**
  * Photometric Albedo Calibration for Realism mode:
- * Clamps over-saturated synthetic neon greens/oranges and out-of-range linear reflectance
- * into natural dielectric physical linear bounds [0.04, 0.80].
+ * Gently reins in extreme synthetic neon tints (sat > 0.92) while preserving
+ * vibrant anime foliage, vermilion Torii, warm timber, and out-of-range linear reflectance
+ * into natural dielectric physical linear bounds [0.04, 0.88].
  *
  * @param {THREE.Color} color - Input linear RGB color
  * @param {THREE.Color} [target] - Optional output color (mutates input if omitted)
@@ -47,16 +49,10 @@ export function calibratePhotometricAlbedo(color, target = color) {
     const sat = maxC > 1e-5 ? (maxC - minC) / maxC : 0;
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-    // Gently rein in hyper-saturated neon greens & oranges into photographic foliage/mineral tones
-    const isNeonGreen = g > Math.max(r, b) * 1.38 && sat > 0.56;
-    const isNeonOrange = r > g * 1.24 && r > b * 2.15 && sat > 0.60;
+    // Only gently tame truly synthetic extreme neons (sat > 0.92) to preserve vibrant original colors
     let desat = 0;
-    if (isNeonGreen) {
-        desat = THREE.MathUtils.clamp((sat - 0.50) * 0.58, 0.14, 0.34);
-    } else if (isNeonOrange) {
-        desat = THREE.MathUtils.clamp((sat - 0.54) * 0.55, 0.12, 0.32);
-    } else if (sat > 0.74) {
-        desat = THREE.MathUtils.clamp((sat - 0.72) * 0.50, 0.05, 0.22);
+    if (sat > 0.92) {
+        desat = THREE.MathUtils.clamp((sat - 0.90) * 0.45, 0.0, 0.08);
     }
 
     if (desat > 0) {
@@ -65,7 +61,7 @@ export function calibratePhotometricAlbedo(color, target = color) {
         b = THREE.MathUtils.lerp(b, luma, desat);
     }
 
-    // Clamp linear RGB channels into realistic PBR dielectric range [0.04, 0.80]
+    // Clamp linear RGB channels into realistic PBR dielectric range [0.04, 0.88]
     r = THREE.MathUtils.clamp(r, PHOTOMETRIC_ALBEDO_MIN, PHOTOMETRIC_ALBEDO_MAX);
     g = THREE.MathUtils.clamp(g, PHOTOMETRIC_ALBEDO_MIN, PHOTOMETRIC_ALBEDO_MAX);
     b = THREE.MathUtils.clamp(b, PHOTOMETRIC_ALBEDO_MIN, PHOTOMETRIC_ALBEDO_MAX);
@@ -541,6 +537,10 @@ export function createDynamicEnvironment(renderer = null) {
                 if (activeScene.environment !== hdriTex) {
                     activeScene.environment = hdriTex;
                 }
+                const scaledHdriIntensity = Number((manager.getDefaultIntensity(lastMoodKey, true) * REALISM_HDRI_INTENSITY_SCALE).toFixed(3));
+                if (activeScene.environmentIntensity !== scaledHdriIntensity) {
+                    activeScene.environmentIntensity = scaledHdriIntensity;
+                }
                 if (activeScene.userData) {
                     activeScene.userData.environmentHdri = hdriKey;
                 }
@@ -604,9 +604,12 @@ export function createDynamicEnvironment(renderer = null) {
             }
 
             const tex = this.getTexture(resolvedKey, useRealism);
+            const baseTargetIntensity = this.getDefaultIntensity(resolvedKey, useRealism);
             const targetIntensity = Number.isFinite(intensityOverride)
                 ? THREE.MathUtils.clamp(intensityOverride, 0.0, 2.0)
-                : this.getDefaultIntensity(resolvedKey, useRealism);
+                : ((useRealism && hdriTextureSet.has(tex))
+                    ? Number((baseTargetIntensity * REALISM_HDRI_INTENSITY_SCALE).toFixed(3))
+                    : baseTargetIntensity);
 
             if (scene.environment !== tex) {
                 scene.environment = tex;

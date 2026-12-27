@@ -142,17 +142,17 @@ function blendPbrAlbedoDetailCanvas(baseTex, pbrAlbedo) {
             lumSum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
         }
         const meanLum = Math.max(32, lumSum / count);
-        const targetMean = 196;
+        const targetMean = 170;
         const gain = targetMean / meanLum;
         for (let i = 0; i < px.length; i += 4) {
             const luma = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-            // Softly desaturate toward neutral bright luminance so architectural vertexColors stay faithful
-            const r = (px[i] * 0.42 + luma * 0.58) * gain;
-            const g = (px[i + 1] * 0.42 + luma * 0.58) * gain;
-            const b = (px[i + 2] * 0.42 + luma * 0.58) * gain;
-            px[i] = Math.max(36, Math.min(246, Math.round(r)));
-            px[i + 1] = Math.max(36, Math.min(246, Math.round(g)));
-            px[i + 2] = Math.max(36, Math.min(246, Math.round(b)));
+            // Retain natural wood warmth & stone depth while keeping vertexColors faithful
+            const r = (px[i] * 0.68 + luma * 0.32) * gain;
+            const g = (px[i + 1] * 0.68 + luma * 0.32) * gain;
+            const b = (px[i + 2] * 0.68 + luma * 0.32) * gain;
+            px[i] = Math.max(20, Math.min(244, Math.round(r)));
+            px[i + 1] = Math.max(20, Math.min(244, Math.round(g)));
+            px[i + 2] = Math.max(20, Math.min(244, Math.round(b)));
         }
         ctx.putImageData(data, 0, 0);
         const out = new THREE.CanvasTexture(canvas);

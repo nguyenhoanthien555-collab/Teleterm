@@ -2161,7 +2161,7 @@ export class OpenWorld3D {
 
     initPostProcessing() {
         if (this.postProcessingLoad || this.graphicsSettings.platform === 'mobile') return;
-        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=6')
+        this.postProcessingLoad = import('./world/cinematic-post-processing.js?v=7')
             .then(({ CinematicPostProcessing }) => {
                 this.postProcessing = new CinematicPostProcessing(this.renderer, this.scene, this.camera);
                 if (this.dayNightCycle) this.dayNightCycle.postProcessing = this.postProcessing;
@@ -2339,7 +2339,7 @@ export class OpenWorld3D {
             return;
         }
 
-        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=41')
+        this.pcMaxMaterialEnhancerLoad ||= import('./world/pc-max-materials.js?v=42')
             .then(({ PcMaxMaterialEnhancer }) => {
                 this.pcMaxMaterialEnhancer ||= new PcMaxMaterialEnhancer(this.scene, this.renderer);
                 const stillRealism = this.graphicsSettings?.preset === 'realism' || this.graphicsSettings?.shaderMode === 'realism';
@@ -2360,9 +2360,9 @@ export class OpenWorld3D {
             this.sunFlareMesh.visible = isEnhanced;
         }
 
-        // Tone Mapping Exposure & Warmth - Preserve AgX exposure (0.98) in Realism Ultra+ mode
+        // Tone Mapping Exposure & Warmth - Preserve AgX-Punchy exposure (1.04) in Realism Ultra+ mode
         if (this.renderer) {
-            this.renderer.toneMappingExposure = isRealism ? 0.98 : (isEnhanced ? 1.08 : 1.00);
+            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isEnhanced ? 1.08 : 1.00);
         }
 
         // Camera-mounted soft avatar fill light
@@ -2401,10 +2401,10 @@ export class OpenWorld3D {
             }
         }
 
-        // Ghibli Atmospheric Depth Fog (Soft horizon haze)
+        // Ghibli Atmospheric Depth Fog (Crisp horizon haze)
         if (this.scene) {
             if (isEnhanced) {
-                this.scene.fog = new THREE.FogExp2(0xb8d5f4, 0.0022);
+                this.scene.fog = new THREE.FogExp2(0xa8d4f8, 0.0019);
             } else {
                 this.scene.fog = null;
             }
@@ -2452,7 +2452,7 @@ export class OpenWorld3D {
         // Calibrate tone mapping exposure & atmospheric lighting
         if (this.renderer) {
             const isRealism = Boolean(this.postProcessing?.isRealismMode?.() || this.graphicsSettings?.shaderMode === 'realism');
-            this.renderer.toneMappingExposure = isRealism ? 0.98 : (isLight ? 1.05 : 1.00);
+            this.renderer.toneMappingExposure = isRealism ? 1.04 : (isLight ? 1.05 : 1.00);
         }
 
         const atmos = this.worldComposition?.atmosphereSystem || this.worldComposition?.atmosphere;

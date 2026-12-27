@@ -27,7 +27,7 @@ export const SHINKAI_GRADING_PRESETS = Object.freeze({
         highlightTint: [1.035, 1.012, 0.965],
         highlightStrength: 0.46,
         contrast: 1.03,
-        saturation: 1.06,
+        saturation: 1.12,
         vignette: 0.10
     }),
     dawn: Object.freeze({
@@ -36,7 +36,7 @@ export const SHINKAI_GRADING_PRESETS = Object.freeze({
         highlightTint: [1.055, 0.995, 0.945],
         highlightStrength: 0.52,
         contrast: 1.035,
-        saturation: 1.07,
+        saturation: 1.13,
         vignette: 0.11
     }),
     kataware: Object.freeze({
@@ -45,7 +45,7 @@ export const SHINKAI_GRADING_PRESETS = Object.freeze({
         highlightTint: [1.075, 1.005, 0.915],
         highlightStrength: 0.58,
         contrast: 1.045,
-        saturation: 1.08,
+        saturation: 1.14,
         vignette: 0.13
     }),
     night: Object.freeze({
@@ -54,7 +54,7 @@ export const SHINKAI_GRADING_PRESETS = Object.freeze({
         highlightTint: [1.04, 1.01, 0.95],
         highlightStrength: 0.44,
         contrast: 1.04,
-        saturation: 1.05,
+        saturation: 1.10,
         vignette: 0.13
     }),
     sky_shrine_storm: Object.freeze({
@@ -63,7 +63,7 @@ export const SHINKAI_GRADING_PRESETS = Object.freeze({
         highlightTint: [0.99, 1.015, 1.035],
         highlightStrength: 0.36,
         contrast: 1.035,
-        saturation: 1.03,
+        saturation: 1.08,
         vignette: 0.12
     }),
     sky_shrine_sun: Object.freeze({
@@ -72,7 +72,7 @@ export const SHINKAI_GRADING_PRESETS = Object.freeze({
         highlightTint: [1.05, 1.02, 0.955],
         highlightStrength: 0.52,
         contrast: 1.035,
-        saturation: 1.07,
+        saturation: 1.13,
         vignette: 0.09
     }),
     ever_after: Object.freeze({
@@ -81,7 +81,7 @@ export const SHINKAI_GRADING_PRESETS = Object.freeze({
         highlightTint: [1.07, 0.975, 0.94],
         highlightStrength: 0.54,
         contrast: 1.045,
-        saturation: 1.08,
+        saturation: 1.14,
         vignette: 0.14
     })
 });
@@ -95,7 +95,7 @@ export const ShinkaiFilmicGradeShader = {
         uHighlightTint: { value: new THREE.Vector3(1.035, 1.012, 0.965) },
         uHighlightStrength: { value: 0.46 },
         uContrast: { value: 1.03 },
-        uSaturation: { value: 1.06 },
+        uSaturation: { value: 1.12 },
         uVignette: { value: 0.10 }
     },
     vertexShader: /* glsl */`
@@ -179,6 +179,8 @@ export const RealismOpticalShader = {
         resolution: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
         uSharpness: { value: 0.28 },
         uContrast: { value: 1.15 },
+        uSaturation: { value: 1.24 },
+        uVibrance: { value: 0.24 },
         uExposure: { value: 1.0 },
         uVignette: { value: 0.12 },
         uGrain: { value: 0.0065 },
@@ -196,6 +198,8 @@ export const RealismOpticalShader = {
         uniform vec2 resolution;
         uniform float uSharpness;
         uniform float uContrast;
+        uniform float uSaturation;
+        uniform float uVibrance;
         uniform float uExposure;
         uniform float uVignette;
         uniform float uGrain;
@@ -242,12 +246,24 @@ export const RealismOpticalShader = {
             float targetLuma = mix(guidedLuma, contrastLuma, hdrDamp);
             col *= targetLuma / safeLuma;
 
-            // Whisper of neutral-cool ambient shadow depth without crushing blacks or cartoon tinting
+            // Whisper of rich cool-azure shadow depth & warm sunlit highlight kiss without crushing blacks
             float postLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
             float tLuma = postLuma / (1.0 + postLuma);
             float blackProtect = smoothstep(0.002, 0.055, postLuma);
             float shadowWeight = pow(clamp(1.0 - tLuma * 2.1, 0.0, 1.0), 2.0) * blackProtect;
-            col += vec3(0.012, 0.026, 0.048) * shadowWeight * (postLuma + 0.02);
+            col += vec3(0.014, 0.036, 0.072) * shadowWeight * (postLuma + 0.02);
+
+            float highWeight = smoothstep(0.32, 0.86, tLuma);
+            col *= mix(vec3(1.0), vec3(1.035, 1.010, 0.955), highWeight * 0.42);
+
+            // AgX-Punchy perceptual vibrance + saturation in Linear HDR (restores greens, skies & timber compressed by AgX)
+            float satLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            float maxChan = max(col.r, max(col.g, col.b));
+            float minChan = min(col.r, min(col.g, col.b));
+            float curSat = (maxChan > 1e-4) ? ((maxChan - minChan) / maxChan) : 0.0;
+            float vibBoost = 1.0 + uVibrance * (1.0 - curSat) * smoothstep(0.015, 0.14, satLuma) * hdrDamp;
+            float totalSat = uSaturation * vibBoost;
+            col = max(vec3(0.0), mix(vec3(satLuma), col, totalSat));
 
             // Restrained physical exposure & mood color temperature response
             col *= max(uExposure, 0.0) * uMoodTint;
@@ -1181,7 +1197,7 @@ export class CinematicPostProcessing {
                 this._savedNonRealismExposure = this.renderer.toneMappingExposure || 1.25;
             }
             this.renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
-            this.renderer.toneMappingExposure = 0.98;
+            this.renderer.toneMappingExposure = 1.04;
             if (this.gradePass) this.gradePass.enabled = false;
             if (this.realismPass) this.realismPass.enabled = true;
             if (this.gtaoPass) this.gtaoPass.enabled = true;
@@ -1207,8 +1223,8 @@ export class CinematicPostProcessing {
                 this.enabled = true;
                 if (this.bloomPass) {
                     this.bloomPass.enabled = true;
-                    this.bloomPass.threshold = 1.18;
-                    this.bloomPass.strength = 0.12;
+                    this.bloomPass.threshold = 1.14;
+                    this.bloomPass.strength = 0.14;
                     this.bloomPass.radius = 0.36;
                 }
                 // Skip software 3-pass SMAAPass when WebGL2 Hardware MSAA is active

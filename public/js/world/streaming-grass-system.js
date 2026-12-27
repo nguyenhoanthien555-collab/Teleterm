@@ -166,33 +166,33 @@ export class StreamingGrassSystem {
             + 0.22 * Math.cos(z * 0.051 - Math.cos(x * 0.031) * 1.2);
         const sunPatch = THREE.MathUtils.smoothstep(meadowMacro, 0.26, 0.76);
 
-        // Base pastoral spring meadow (photometrically grounded linear-friendly RGB)
-        let r = THREE.MathUtils.lerp(0.24, 0.42, sunPatch);
-        let g = THREE.MathUtils.lerp(0.41, 0.56, sunPatch);
-        let b = THREE.MathUtils.lerp(0.18, 0.24, sunPatch);
+        // Base vibrant Japanese spring meadow
+        let r = THREE.MathUtils.lerp(0.15, 0.33, sunPatch);
+        let g = THREE.MathUtils.lerp(0.45, 0.66, sunPatch);
+        let b = THREE.MathUtils.lerp(0.10, 0.16, sunPatch);
 
         // Northwest Bamboo Forest cool mossy loam
         if (x < -12 && z < -12 && z > -55) {
             const bw = THREE.MathUtils.smoothstep(-x, 12, 22) * THREE.MathUtils.smoothstep(-z, 12, 20);
-            r = THREE.MathUtils.lerp(r, 0.19, bw * 0.55);
-            g = THREE.MathUtils.lerp(g, 0.36, bw * 0.55);
-            b = THREE.MathUtils.lerp(b, 0.22, bw * 0.55);
+            r = THREE.MathUtils.lerp(r, 0.11, bw * 0.55);
+            g = THREE.MathUtils.lerp(g, 0.40, bw * 0.55);
+            b = THREE.MathUtils.lerp(b, 0.16, bw * 0.55);
         }
 
         // Northeast Autumn Maple warm golden-olive understory
         if (x > 16 && z < -12 && z > -54) {
             const mw = THREE.MathUtils.smoothstep(x, 16, 28) * THREE.MathUtils.smoothstep(-z, 12, 22);
-            r = THREE.MathUtils.lerp(r, 0.45, mw * 0.50);
-            g = THREE.MathUtils.lerp(g, 0.43, mw * 0.50);
-            b = THREE.MathUtils.lerp(b, 0.17, mw * 0.50);
+            r = THREE.MathUtils.lerp(r, 0.44, mw * 0.50);
+            g = THREE.MathUtils.lerp(g, 0.48, mw * 0.50);
+            b = THREE.MathUtils.lerp(b, 0.12, mw * 0.50);
         }
 
         // Far North Alpine cool highland sedge
         if (z < -42) {
             const aw = THREE.MathUtils.smoothstep(-z, 42, 65);
-            r = THREE.MathUtils.lerp(r, 0.25, aw * 0.45);
-            g = THREE.MathUtils.lerp(g, 0.39, aw * 0.45);
-            b = THREE.MathUtils.lerp(b, 0.25, aw * 0.45);
+            r = THREE.MathUtils.lerp(r, 0.16, aw * 0.45);
+            g = THREE.MathUtils.lerp(g, 0.42, aw * 0.45);
+            b = THREE.MathUtils.lerp(b, 0.19, aw * 0.45);
         }
 
         outColor.setRGB(r, g, b);
@@ -318,19 +318,19 @@ export class StreamingGrassSystem {
             shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <color_fragment>',
                 `#include <color_fragment>
-                 // Root matches underlying ground color with subtle grounded AO; tip lifts to sunlit meadow green
-                 vec3 rootCol = diffuseColor.rgb * 0.72;
-                 vec3 tipCol = diffuseColor.rgb * vec3(1.16, 1.24, 0.92) + vec3(0.04, 0.06, 0.01);
+                 // Root matches underlying ground color with subtle grounded AO; tip lifts to vibrant sunlit meadow green
+                 vec3 rootCol = diffuseColor.rgb * 0.62;
+                 vec3 tipCol = diffuseColor.rgb * vec3(1.12, 1.30, 0.78) + vec3(0.025, 0.065, 0.0);
                  vec3 bladeCol = mix(rootCol, tipCol, smoothstep(0.05, 0.92, vBladeTip));
 
                  // Occasional wildflower blossoms right in the same 1 InstancedMesh draw call
                  if (vFlowerType > 0.5 && vBladeTip > 0.66) {
                      float petalMask = smoothstep(0.66, 0.88, vBladeTip);
                      vec3 petalCol = vFlowerType < 1.5
-                         ? vec3(0.76, 0.62, 0.14)  // Golden Nanohana
+                         ? vec3(0.92, 0.72, 0.10)  // Golden Nanohana
                          : (vFlowerType < 2.5
-                             ? vec3(0.78, 0.79, 0.76)  // Soft White Daisy
-                             : vec3(0.78, 0.55, 0.62)); // Subtle Clover/Sakura Pink
+                             ? vec3(0.92, 0.93, 0.90)  // Crisp White Daisy
+                             : vec3(0.92, 0.50, 0.64)); // Vivid Clover/Sakura Pink
                      bladeCol = mix(bladeCol, petalCol, petalMask);
                  }
                  diffuseColor.rgb = bladeCol;`
