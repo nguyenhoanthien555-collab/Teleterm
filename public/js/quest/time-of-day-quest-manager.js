@@ -16,9 +16,14 @@ export class TimeOfDayQuestManager {
 
     update() {
         const manager = window.questManager;
-        const phase = this.dayNightCycle?.getCurrentPhase().id;
+        const phase = this.dayNightCycle?.getCurrentPhase()?.id;
         if (!manager?.isInitialized || !phase || phase === this.currentPhaseId) return;
 
+        // Immediately clear stale toast from previous time phase
+        if (this.toast) {
+            this.toast.remove();
+            this.toast = null;
+        }
         this.currentPhaseId = phase;
         void manager.fetchState().then(state => {
             if (this.currentPhaseId !== phase) return;

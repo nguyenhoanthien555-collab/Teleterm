@@ -315,6 +315,14 @@ class LofiVibeEngine {
                 toggleTrigger.addEventListener('click', () => {
                     panel.classList.toggle('hidden');
                 });
+                window.addEventListener('keydown', (e) => {
+                    if (e.code === 'Escape' && !panel.classList.contains('hidden')) {
+                        const higherModalOpen = document.querySelector('dialog[open], #photo-studio-modal:not(.hidden), #modal-goshuincho:not([hidden]), #modal-fish-dex:not(.hidden), #modal-graphics-settings:not(.hidden), #modal-torii-warp:not(.hidden)');
+                        if (!higherModalOpen) {
+                            panel.classList.add('hidden');
+                        }
+                    }
+                });
             }
 
             if (playBtn) {

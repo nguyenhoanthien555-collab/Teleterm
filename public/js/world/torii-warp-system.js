@@ -94,6 +94,64 @@ export const TORII_DESTINATIONS = [
     }
 ];
 
+export const EXPANSION_WARP_DESTINATIONS = [
+    {
+        id: 'umihara_station',
+        isExpansion: true,
+        title: 'Umihara Enoden Crossing',
+        vi: 'Ga Biển Umihara & Enoden',
+        desc: 'Vintage green coastal tram crossing beside sparkling Kamakura surf',
+        descVi: 'Ngã tư đường sắt Enoden ven biển Kamakura lộng gió',
+        icon: 'compass',
+        pos: { x: 33.5, z: 54.0 },
+        spawnOffset: { x: 0, z: 0 }
+    },
+    {
+        id: 'itomori_crater',
+        isExpansion: true,
+        title: 'Itomori Crater Overlook',
+        vi: 'Hồ Thiên Thạch Itomori',
+        desc: 'Panoramic caldera lake vista facing the sacred Goshinboku cedar',
+        descVi: 'Đài ngắm toàn cảnh hồ miệng núi lửa và cây thiêng Goshinboku',
+        icon: 'sparkles',
+        pos: { x: 105.5, z: -104.0 },
+        spawnOffset: { x: 0, z: 0 }
+    },
+    {
+        id: 'suga_stairs',
+        isExpansion: true,
+        title: 'Suga Shrine Red Stairs',
+        vi: 'Cầu Thang Đỏ Đền Suga',
+        desc: 'Iconic crimson-railed stairway overlooking the twilight valley',
+        descVi: 'Bậc cầu thang tay vịn đỏ nổi tiếng nhìn xuống thung lũng',
+        icon: 'compass',
+        pos: { x: 86.0, z: -86.0 },
+        spawnOffset: { x: 0, z: 0 }
+    },
+    {
+        id: 'aburaya_bridge',
+        isExpansion: true,
+        title: 'Aburaya Vermilion Bridge',
+        vi: 'Cầu Đỏ Nhà Tắm Aburaya',
+        desc: 'Steaming grand lantern bathhouse perched across the mountain creek',
+        descVi: 'Cầu đỏ dẫn vào đại sảnh nhà tắm thảo mộc đèn lồng ấm áp',
+        icon: 'bath',
+        pos: { x: -86.0, z: -46.0 },
+        spawnOffset: { x: 0, z: 0 }
+    },
+    {
+        id: 'suzume_door',
+        isExpansion: true,
+        title: 'Suzume White Door Gate',
+        vi: 'Cánh Cổng Trắng Suzume',
+        desc: 'Standalone white door standing in the mirrored bathhouse ruin pool',
+        descVi: 'Cánh cửa trắng đứng giữa mặt hồ gương dẫn vào cõi Tokoyo',
+        icon: 'globe',
+        pos: { x: 84.0, z: -72.5 },
+        spawnOffset: { x: 0, z: 0 }
+    }
+];
+
 export class ToriiWarpSystem {
     constructor(scene, terrainSystem, options = {}) {
         this.scene = scene;
@@ -363,21 +421,23 @@ export class ToriiWarpSystem {
                     border-radius: 14px;
                 }
                 .torii-warp-body {
-                    padding: 16px 20px;
-                    display: flex; flex-direction: column; gap: 12px;
+                    padding: 12px 18px;
+                    max-height: 68vh;
+                    overflow-y: auto;
+                    display: flex; flex-direction: column; gap: 8px;
                 }
                 .torii-warp-subtitle {
                     font-size: 0.84rem; color: #cedacf;
                 }
                 .torii-dest-grid {
                     display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-                    gap: 10px; margin-top: 4px;
+                    gap: 8px; margin-top: 2px;
                 }
                 .torii-dest-card {
-                    display: flex; align-items: center; gap: 12px;
+                    display: flex; align-items: center; gap: 10px;
                     background: #1d3933;
                     border: 1px solid rgba(230, 203, 144, 0.22);
-                    border-radius: 10px; padding: 12px 14px;
+                    border-radius: 10px; padding: 9px 12px;
                     cursor: pointer; text-align: left;
                     transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
                 }
@@ -510,8 +570,7 @@ export class ToriiWarpSystem {
         }
 
         list.innerHTML = '';
-        TORII_DESTINATIONS.forEach((dest) => {
-            const isCurrent = this.nearbyShrine && this.nearbyShrine.destination.id === dest.id;
+        const appendDestCard = (dest, isCurrent = false) => {
             const title = isVi ? dest.vi : dest.title;
             const desc = isVi ? dest.descVi : dest.desc;
 
@@ -547,7 +606,18 @@ export class ToriiWarpSystem {
             }
 
             list.appendChild(card);
+        };
+
+        TORII_DESTINATIONS.forEach((dest) => {
+            const isCurrent = this.nearbyShrine && this.nearbyShrine.destination.id === dest.id;
+            appendDestCard(dest, isCurrent);
         });
+
+        const expHeading = document.createElement('div');
+        expHeading.style.cssText = 'grid-column: 1 / -1; margin-top: 10px; padding: 4px 2px 2px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #efbb72; border-top: 1px solid rgba(230,203,144,0.18);';
+        expHeading.textContent = isVi ? 'Địa Danh Anime Mở Rộng' : 'Anime Landmarks';
+        list.appendChild(expHeading);
+        EXPANSION_WARP_DESTINATIONS.forEach((dest) => appendDestCard(dest, false));
 
         if (window.TeleTermIcons) {
             window.TeleTermIcons.hydrate(modal);
@@ -592,9 +662,9 @@ export class ToriiWarpSystem {
                 const region = world?.worldComposition.regions.getRegionAt(x, z).id;
                 const clear = world?.collisionSystem.resolveCollision(x, z, x, z);
                 const surface = world?.surfaceDetector.detectSurface(x, z);
-                if (!Number.isFinite(y) || (region && region !== destination.region) ||
-                    (clear && Math.hypot(clear.x - x, clear.z - z) > 0.1) ||
-                    (surface && !surface.walkable)) {
+                if (!Number.isFinite(y) || (!destination.isExpansion && region && region !== destination.region) ||
+                    (clear && Math.hypot(clear.x - x, clear.z - z) > 0.1 && !destination.isExpansion) ||
+                    (surface && !surface.walkable && !destination.isExpansion)) {
                     throw new Error('Landing is unavailable');
                 }
                 if (this.onWarp) this.onWarp({ x, y, z });

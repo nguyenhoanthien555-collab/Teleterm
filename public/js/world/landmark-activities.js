@@ -297,7 +297,7 @@ export const LANDMARK_ACTIVITIES = Object.freeze([
         vi: 'Rung chuông Suzu cổng Torii', en: 'Ring the Torii Suzu Bell' },
     { id: 'campfire_marshmallow', worldId: 'valley', owner: 'manager', x: 12.5, z: 17.3, radius: 1.7,
         vi: 'Nướng kẹo marshmallow', en: 'Roast a Marshmallow' },
-    { id: 'ramen_stall', worldId: 'valley', owner: 'manager', x: 4.6, z: -18.2, radius: 2.1,
+    { id: 'ramen_stall', worldId: 'valley', owner: 'manager', x: 7.8, z: -18.2, radius: 2.1,
         vi: 'Ăn tô ramen / matcha nóng', en: 'Enjoy Hot Ramen / Matcha' }
 ]);
 
@@ -1798,14 +1798,23 @@ export class LandmarkActivitySystem {
         for (const bz of [-1.3, 1.3]) co.cyl(0.07, 0.07, 1.0, 0x4a2d1a, boat.x + 2.5, -0.05, boat.z + bz, 6);
         this.meshes.solidCoast = co.finish('LandmarkProps_Coast', mat, { castShadow: true });
 
-        // 4. Boat (animated)
+        // 4. Boat (animated — weathered timber hull, oak gunwale rails, cross-thwart benches & bow bollard)
         const bt = new PropBatch();
-        bt.box(1.25, 0.1, 2.7, 0x3d6f7d, 0, 0.05, 0);
-        for (const s of [-1, 1]) bt.box(0.09, 0.5, 2.6, 0xe9e2d0, s * 0.64, 0.3, 0, 0, 0, s * 0.12);
-        bt.add(new THREE.ConeGeometry(0.66, 1.0, 4), 0xe9e2d0, 0, 0.3, -1.75, Math.PI / 2, Math.PI / 4);
-        bt.box(1.1, 0.06, 0.4, 0x8e6542, 0, 0.42, 0.2);
-        bt.box(0.06, 0.06, 1.7, 0x6b4428, 0.55, 0.45, 0.4, 0.3);
-        bt.box(1.26, 0.05, 0.04, 0xc43a2a, 0, 0.56, 0, 0);
+        bt.box(1.24, 0.11, 2.72, 0x3b6772, 0, 0.055, 0);
+        for (const s of [-1, 1]) {
+            bt.box(0.09, 0.48, 2.64, 0xe2dac6, s * 0.63, 0.29, 0, 0, 0, s * 0.14);
+            bt.box(0.11, 0.06, 2.72, 0x5d3d24, s * 0.66, 0.54, 0, 0, 0, s * 0.05);
+            bt.box(0.05, 0.05, 2.66, 0xc24833, s * 0.68, 0.43, 0, 0, 0, s * 0.10);
+        }
+        bt.add(new THREE.ConeGeometry(0.65, 1.05, 4), 0xe2dac6, 0, 0.30, -1.78, Math.PI / 2, Math.PI / 4);
+        bt.box(1.24, 0.44, 0.10, 0x6f4b2c, 0, 0.30, 1.32);
+        bt.box(1.28, 0.07, 0.12, 0x52341c, 0, 0.53, 1.32);
+        bt.box(1.12, 0.06, 0.38, 0x8a613d, 0, 0.40, -0.58);
+        bt.box(1.18, 0.06, 0.42, 0x8a613d, 0, 0.41, 0.22);
+        bt.box(1.14, 0.06, 0.34, 0x7b5432, 0, 0.40, 0.96);
+        bt.box(0.055, 0.055, 1.75, 0x633f24, 0.50, 0.48, 0.35, 0.28);
+        bt.cyl(0.055, 0.065, 0.24, 0x4b2e19, 0, 0.54, -1.26, 8);
+        bt.sphere(0.075, 0xffd27a, 0, 0.70, -1.26);
         this.meshes.boat = bt.finish('LandmarkBoat', mat, { castShadow: true });
         if (this.meshes.boat) {
             this.meshes.boat.matrixAutoUpdate = true;

@@ -218,6 +218,19 @@ export class PortalHub {
             this.dialog.id = 'portal-realm-dialog';
             this.dialog.setAttribute('aria-labelledby', 'portal-realm-heading');
             this.dialog.onclose = () => game.canvas?.focus?.({ preventScroll: true });
+            this.dialog.addEventListener('keydown', (e) => {
+                if (e.code === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.dialog.close();
+                } else if ((e.code === 'Enter' || e.code === 'KeyE') && !e.repeat) {
+                    const confirmBtn = this.dialog.querySelector('#portal-realm-cross');
+                    if (confirmBtn && e.target === this.dialog) {
+                        e.preventDefault();
+                        confirmBtn.click();
+                    }
+                }
+            });
 
             this.curtain = element('div');
             this.curtain.id = 'portal-realm-fade';
@@ -429,6 +442,13 @@ export class PortalHub {
 
     panel(themeKey, eyebrow, title, description) {
         this.game.clearPlayerInput?.();
+        if (typeof document !== 'undefined') {
+            window.goshuinchoModal?.close?.();
+            window.fishDexModal?.close?.();
+            window.photoStudioModal?.close?.();
+            window.graphicsManager?.close?.();
+            document.getElementById('lofi-vibe-panel')?.classList.add('hidden');
+        }
         if (this.dialog.dataset) this.dialog.dataset.theme = themeKey || 'ever_after';
         const heading = element('h2', title);
         heading.id = 'portal-realm-heading';
@@ -511,6 +531,7 @@ export class PortalHub {
         const entering = targetWorldId !== 'valley';
         if (entering && this.activeWorldId === targetWorldId) return;
         if (!entering && !this.active) return;
+        if (this.dialog?.open) this.dialog.close();
 
         this.busy = true;
         const client = globalThis.window?.multiplayerClient;
@@ -549,6 +570,7 @@ export class PortalHub {
     }
 
     switchScene(targetWorldId, position) {
+        if (this.dialog?.open) this.dialog.close();
         const w = this.game;
         const entering = targetWorldId !== 'valley';
         const prevWorldId = this.activeWorldId;
@@ -587,14 +609,16 @@ export class PortalHub {
         const exitPlayerRotY = returningFromAburaya ? Math.PI * 0.5 : 0;
         w.cameraRotation.yaw = w.targetCameraRotation.yaw = entering ? 0 : exitYaw;
         w.cameraRotation.pitch = w.targetCameraRotation.pitch = entering
-            ? (targetWorldId === 'aburaya_bath' ? 0.08 : 0.05)
+            ? (targetWorldId === 'aburaya_bath' ? 0.08 : (targetWorldId === 'ever_after' ? 0.10 : 0.05))
             : (this.oldCamera?.pitch ?? 0.22);
         w.cameraDistance = w.targetCameraDistance = entering
-            ? (targetWorldId === 'aburaya_bath' ? 5.8 : 6.2)
+            ? (targetWorldId === 'aburaya_bath' ? 5.8 : (targetWorldId === 'ever_after' ? 5.2 : 6.2))
             : (this.oldCamera?.distance ?? 6.0);
         w.player.rotation.y = entering ? Math.PI : exitPlayerRotY;
         w.clearPlayerInput?.();
-        w.teleportPlayer(position.x, position.z);
+        const spawnX = position.x;
+        const spawnZ = (entering && targetWorldId === 'ever_after') ? Math.min(position.z, 17.2) : position.z;
+        w.teleportPlayer(spawnX, spawnZ);
 
         const pets = w.petCompanionSystem;
         if (pets) {
@@ -629,6 +653,26 @@ export class PortalHub {
             w.postProcessing?.setGradingMood?.(mood);
             this._lastGradingMood = mood;
             realm.syncShadow?.(w);
+            const arrivalLandmarkMap = {
+                aburaya_bath: 'aburaya',
+                sky_shrine: 'sky_shrine',
+                ever_after: 'ever_after'
+            };
+            const arrivalLandmarkId = arrivalLandmarkMap[targetWorldId];
+            if (arrivalLandmarkId) {
+                if (typeof window !== 'undefined') {
+                    const alreadyStamped = window.goshuinchoModal?.state?.stamps?.includes?.(arrivalLandmarkId);
+                    window.goshuinchoModal?.setCurrentLandmark?.(arrivalLandmarkId);
+                    window.goshuinchoModal?.recordActivity?.('arrive', { landmarkId: arrivalLandmarkId, worldId: targetWorldId });
+                    if (!alreadyStamped && window.goshuinchoModal) {
+                        const meta = REALM_META[targetWorldId];
+                        w.onToast?.(
+                            lang(`✦ Đã đóng dấu Goshuincho: ${meta?.chipVi || arrivalLandmarkId}! (Nhấn [J] để mở sổ)`, `✦ Goshuincho stamped: ${meta?.chipEn || arrivalLandmarkId}! (Press [J] to view)`),
+                            'success'
+                        );
+                    }
+                }
+            }
         } else {
             w.dayNightCycle?.setEnvironmentMoodOverride?.(null);
             this._lastGradingMood = null;
@@ -704,7 +748,7 @@ export class PortalHub {
             const distance = Math.round(Math.hypot(dx, dz));
             label = (distance < 4 ? '✓' : arrow) + '  ' + lang(vi, en) + ' · ' + distance + ' m';
         } else {
-            label += '  ·  ' + lang('Lối về', 'Return');
+            label += '  ·  ' + lang('Menu · Lối về', 'Menu · Return');
         }
         if (this.chip.textContent !== label) this.chip.textContent = label;
     }

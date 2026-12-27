@@ -326,6 +326,11 @@ export class FishDexModal {
     }
 
     open() {
+        document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch { /* ignore */ } });
+        window.goshuinchoModal?.close?.();
+        window.photoStudioModal?.close?.();
+        window.graphicsManager?.close?.();
+        document.getElementById('lofi-vibe-panel')?.classList.add('hidden');
         this.isOpen = true;
         this.modal.classList.remove('hidden');
         this.renderGrid();

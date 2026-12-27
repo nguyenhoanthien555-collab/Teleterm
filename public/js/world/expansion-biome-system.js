@@ -670,12 +670,12 @@ export class ExpansionBiomeSystem {
         if (distToPolyline(x, z, ABURAYA_APPROACH_TRAIL) < 4.6) return true;
         if (distToPolyline(x, z, EAST_COAST_SPUR) < 4.5) return true;
         if (distToPolyline(x, z, CAUSEWAY_APPROACH_SPUR) < 4.5) return true;
-        // Suga Stairs corridor & Overlook sightline
+        // Suga Stairs corridor & wide scenic Overlook sightline fan down to Itomori Lake & Goshinboku
         const sl = sugaStairsLocal(x, z);
-        if (sl.u > -0.02 && sl.u < 1.16 && Math.abs(sl.v) < 4.7) return true;
-        if (Math.hypot(x - ITOMORI_OVERLOOK.x, z - ITOMORI_OVERLOOK.z) < 6.4) return true;
-        // Sightline cone from Overlook (104.3,-104.3) -> Goshinboku (125,-130) & SW Rim -> Causeway
-        if (x > 100 && x < 130 && z > -134 && z < -93) return true;
+        if (sl.u > -0.10 && sl.u < 1.35 && Math.abs(sl.v) < 6.8) return true;
+        if (Math.hypot(x - ITOMORI_OVERLOOK.x, z - ITOMORI_OVERLOOK.z) < 8.8) return true;
+        // Sightline cone from Suga Overlook (104.3,-104.3) -> Goshinboku (125,-130) & SW Rim -> Causeway
+        if (x > 96 && x < 134 && z > -138 && z < -90) return true;
         // Itomori caldera bowl + causeway
         const rC = Math.hypot(x - ITOMORI_CRATER.cx, z - ITOMORI_CRATER.cz);
         if (rC < 36.2) return true;

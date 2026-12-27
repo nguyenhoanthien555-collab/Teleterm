@@ -216,7 +216,8 @@ export class StreamingGrassSystem {
             uPlayerPos: { value: new THREE.Vector3(0, 0, 0) },
             uPlayerRadius: { value: 1.45 },
             uPlayerBendStrength: { value: 0.92 },
-            uRingRadius: { value: this.radius }
+            uRingRadius: { value: this.radius },
+            uDaylight: { value: 1.0 }
         };
         this.shaderUniforms = uniforms;
 
@@ -316,6 +317,7 @@ export class StreamingGrassSystem {
             shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <common>',
                 `#include <common>
+                 uniform float uDaylight;
                  varying float vBladeTip;
                  varying float vFlowerType;`
             );
@@ -325,7 +327,7 @@ export class StreamingGrassSystem {
                 `#include <color_fragment>
                  // Root matches underlying ground color with subtle grounded AO; tip lifts to vibrant sunlit meadow green
                  vec3 rootCol = diffuseColor.rgb * 0.62;
-                 vec3 tipCol = diffuseColor.rgb * vec3(1.12, 1.30, 0.78) + vec3(0.025, 0.065, 0.0);
+                 vec3 tipCol = diffuseColor.rgb * vec3(1.12, 1.30, 0.78) + vec3(0.025, 0.065, 0.0) * uDaylight;
                  vec3 bladeCol = mix(rootCol, tipCol, smoothstep(0.05, 0.92, vBladeTip));
 
                  // Occasional wildflower blossoms right in the same 1 InstancedMesh draw call
@@ -338,7 +340,9 @@ export class StreamingGrassSystem {
                              : vec3(0.92, 0.50, 0.64)); // Vivid Clover/Sakura Pink
                      bladeCol = mix(bladeCol, petalCol, petalMask);
                  }
-                 diffuseColor.rgb = bladeCol;`
+                 // Blend smoothly into cool moonlight at night so grass never glows bright daytime green
+                 vec3 nightTint = bladeCol * vec3(0.24, 0.30, 0.42);
+                 diffuseColor.rgb = mix(nightTint, bladeCol, clamp(uDaylight, 0.0, 1.0));`
             );
         };
 
@@ -468,6 +472,16 @@ export class StreamingGrassSystem {
         this.enabled = Boolean(enabled);
         if (this.mesh) {
             this.mesh.visible = this.enabled;
+        }
+    }
+
+    setDaylight(factor) {
+        if (this.shaderUniforms?.uDaylight) {
+            this.shaderUniforms.uDaylight.value = THREE.MathUtils.clamp(
+                Number.isFinite(factor) ? factor : 1.0,
+                0.0,
+                1.0
+            );
         }
     }
 

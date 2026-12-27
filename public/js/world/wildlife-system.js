@@ -1333,7 +1333,7 @@ export class WildlifeSystem {
             }
 
             const wobble = c.pauseTimer > 0 ? 0 : Math.sin(time * 22.0 + c.phase) * 0.14;
-            dummy.position.set(c.x, c.y + 0.015, c.z);
+            dummy.position.set(c.x, c.y + 0.055, c.z);
             dummy.rotation.set(0, c.dir > 0 ? 0.12 : -0.12, wobble);
             dummy.scale.setScalar(c.scale);
             dummy.updateMatrix();

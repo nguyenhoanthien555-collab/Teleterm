@@ -391,6 +391,13 @@ export class GoshuinchoModal {
 
     open() {
         if (this.isOpen) return;
+        if (hasDom()) {
+            document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch { /* ignore */ } });
+            document.getElementById('lofi-vibe-panel')?.classList.add('hidden');
+            window.fishDexModal?.close?.();
+            window.photoStudioModal?.close?.();
+            window.graphicsManager?.close?.();
+        }
         this.isOpen = true;
         if (!this.overlay) { this.renderCount(); return; }
         this._returnFocus = document.activeElement;
@@ -538,6 +545,7 @@ export class GoshuinchoModal {
         if (action === 'close') return this.close();
         if (action === 'toggle-landmark') return this.toggleLandmark(el.dataset.landmark);
         if (action === 'track') return this.track(el.dataset.landmark);
+        if (action === 'warp') return this.warpTo(el.dataset.landmark);
         if (action === 'send-wish') return this.submitWish();
         return undefined;
     }
@@ -549,6 +557,34 @@ export class GoshuinchoModal {
         const open = this.expanded.has(id);
         section.classList.toggle('gsc-expanded', open);
         section.querySelector('.gsc-lm-head')?.setAttribute('aria-expanded', String(open));
+    }
+
+    warpTo(id) {
+        const landmark = GOSHUINCHO_LANDMARKS.find(l => l.id === id);
+        const w = hasDom() ? window.openWorld3D : null;
+        if (!landmark || !w) return false;
+        this.close();
+        if (w.portalHub?.active && landmark.portalWorld !== w.portalHub.activeWorldId) {
+            w.portalHub.confirm?.('valley');
+            this.toast(isVi() ? 'Hãy quay về Thung Lũng trước khi dịch chuyển tới cõi khác.' : 'Return to the Valley before warping to another realm.', 'info');
+            return false;
+        }
+        const safeOffsets = {
+            aburaya: { x: -86.0, z: -46.0 },
+            itomori: { x: 105.5, z: -104.0 },
+            umihara: { x: 33.5, z: 54.0 },
+            sky_shrine: { x: 78.0, z: 62.5 },
+            ever_after: { x: 84.0, z: -72.5 },
+            wisteria: { x: -22.0, z: -21.5 },
+            kumorin: { x: -31.5, z: -21.5 }
+        };
+        const dest = safeOffsets[id] || { x: landmark.x, z: landmark.z };
+        if (typeof w.teleportPlayer === 'function') {
+            w.teleportPlayer(dest.x, dest.z);
+            this.toast(`${isVi() ? 'Đã dịch chuyển tới' : 'Warped to'} ${pick(landmark.name)}`, 'success');
+            return true;
+        }
+        return this.track(id);
     }
 
     /** Item 46 — 1-click compass waypoint: hands { id, name, x, z, worldId } to the host trail guide. */
@@ -671,7 +707,10 @@ export class GoshuinchoModal {
                 <p class="gsc-blurb">${esc(pick(lm.blurb))}</p>
                 <ul class="gsc-acts">${acts}</ul>
                 ${fishHtml}
-                <button type="button" class="gsc-btn gsc-primary" data-action="track" data-landmark="${lm.id}">${vi ? 'Dẫn đường' : 'Lead'} · ${vi ? 'Lead' : 'Dẫn đường'}</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <button type="button" class="gsc-btn gsc-primary" data-action="track" data-landmark="${lm.id}">${vi ? 'Dẫn đường' : 'Lead'}</button>
+                  <button type="button" class="gsc-btn" data-action="warp" data-landmark="${lm.id}">${vi ? 'Dịch chuyển' : 'Warp'}</button>
+                </div>
               </div>
             </section>`;
         }).join('');

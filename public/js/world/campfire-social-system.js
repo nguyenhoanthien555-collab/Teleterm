@@ -335,42 +335,47 @@ export class CampfireSocialSystem {
     }
 
     /**
-     * 5. Anime-Stylized Flame Core with triple intersecting planes
+     * 5. Soft Layered Translucent Additive Flame Core
      */
     buildFlameCore() {
         const flameGroup = new THREE.Group();
-        flameGroup.position.set(this.center.x, this.groundY + 0.28, this.center.z);
+        flameGroup.position.set(this.center.x, this.groundY + 0.25, this.center.z);
 
-        // Core bright yellow-white inner flame
-        const innerGeo = new THREE.ConeGeometry(0.16, 0.55, 8);
+        // Soft glowing additive inner flame tongue (tapered organic profile)
+        const innerGeo = new THREE.CylinderGeometry(0.025, 0.14, 0.44, 10, 4, true);
+        innerGeo.translate(0, 0.22, 0);
         const innerMat = new THREE.MeshBasicMaterial({
-            color: 0xfef08a,
+            color: 0xfff3b0,
             transparent: true,
-            opacity: 0.95
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
         });
         const innerCone = new THREE.Mesh(innerGeo, innerMat);
-        innerCone.position.y = 0.25;
         flameGroup.add(innerCone);
         this.flameMaterials.push(innerMat);
 
-        // 3 Intersecting Outer Planes merged into 1 geometry inside dynamic flameGroup
+        // 4 Layered Organic Flame Tongues (soft amber/coral additive blend)
         const outerPlanes = [];
-        for (let i = 0; i < 3; i++) {
-            const rotY = (i / 3) * Math.PI;
-            const planeGeo = new THREE.PlaneGeometry(0.55, 0.72);
-            planeGeo.translate(0, 0.36, 0);
-            planeGeo.rotateY(rotY);
-            outerPlanes.push(planeGeo);
+        for (let i = 0; i < 4; i++) {
+            const rotY = (i / 4) * Math.PI;
+            const tongue = new THREE.ConeGeometry(0.24 - i * 0.015, 0.62 - i * 0.04, 8, 3, true);
+            tongue.translate(0, 0.30, 0);
+            tongue.rotateZ((i % 2 === 0 ? 1 : -1) * 0.08);
+            tongue.rotateY(rotY);
+            outerPlanes.push(tongue);
         }
         const mergedOuterFlame = mergeCampfireGeos(outerPlanes);
         for (const g of outerPlanes) g.dispose();
         if (mergedOuterFlame) {
             const outerMat = new THREE.MeshBasicMaterial({
-                color: 0xf59e0b, // Amber flame
+                color: 0xf97316, // Warm organic ember orange
                 transparent: true,
-                opacity: 0.82,
+                opacity: 0.42,
                 side: THREE.DoubleSide,
-                depthWrite: false
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
             });
             const outerMesh = new THREE.Mesh(mergedOuterFlame, outerMat);
             flameGroup.add(outerMesh);

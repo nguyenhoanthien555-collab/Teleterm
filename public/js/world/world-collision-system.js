@@ -99,6 +99,8 @@ export class WorldCollisionSystem {
             { minX: VILLAGE_BOARD.x - 1.03, minZ: VILLAGE_BOARD.z - 0.14, maxX: VILLAGE_BOARD.x + 1.03, maxZ: VILLAGE_BOARD.z + 0.14 },
             // Parked Vintage Bicycle in Village Roadside Rest Stop
             { minX: 3.20, minZ: -20.10, maxX: 4.40, maxZ: -18.90 },
+            // Village Ramen Stall counter (solid body; front serving area stays walkable)
+            { minX: 6.75, minZ: -18.65, maxX: 8.85, maxZ: -17.75 },
             // Maple Stream Rest Stop: Round Timber Picnic Tea Table (Solid obstacle)
             { minX: 41.15, minZ: -32.85, maxX: 42.85, maxZ: -31.15 },
             { minX: bowl.x - 0.8, minZ: bowl.z - 0.45, maxX: bowl.x + 0.8, maxZ: bowl.z + 0.45 }
@@ -384,11 +386,11 @@ export class WorldCollisionSystem {
             }
         }
 
-        // Keep players and pets on the outside of the koi pond's stone rim.
+        // Keep players and pets dry on the outside of the koi pond's stone rim.
         const dxPond = resX - ZEN_POND.x;
         const dzPond = resZ - ZEN_POND.z;
-        const pondX = ZEN_POND.radiusX + 0.26 + radius;
-        const pondZ = ZEN_POND.radiusZ + 0.26 + radius;
+        const pondX = ZEN_POND.radiusX + 0.56 + radius;
+        const pondZ = ZEN_POND.radiusZ + 0.56 + radius;
         if (Math.abs(dxPond) < pondX && Math.abs(dzPond) < pondZ) {
             const dist = Math.hypot(dxPond / pondX, dzPond / pondZ);
             if (dist > 1e-6 && dist < 1) {
@@ -437,6 +439,20 @@ export class WorldCollisionSystem {
         const weatheringPos = constrainWeatheringGate(resX, resZ, radius);
         resX = weatheringPos.x;
         resZ = weatheringPos.z;
+
+        // 6. Clamp southern ocean wade depth (~waist/chest deep) outside pier & 6th Station causeway
+        if (resZ > 74.0 && !isOnPier(resX, resZ) && Math.abs(resX - 34.0) > 9.5 && resX > -65.0) {
+            const groundH = this.terrain?.getTerrainHeight?.(resX, resZ);
+            if (Number.isFinite(groundH) && groundH < -0.68) {
+                const prevH = this.terrain?.getTerrainHeight?.(oldX, oldZ);
+                if (Number.isFinite(prevH) && prevH >= -0.68) {
+                    resX = oldX;
+                    resZ = oldZ;
+                } else {
+                    resZ = Math.min(resZ, 78.0);
+                }
+            }
+        }
 
         return { x: resX, z: resZ };
     }

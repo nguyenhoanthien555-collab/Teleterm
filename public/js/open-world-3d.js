@@ -552,6 +552,13 @@ export class OpenWorld3D {
                 this.goshuinchoModal?.toggle();
             });
         }
+        const btnPhotoStudio = document.getElementById('btn-open-photo-studio');
+        if (btnPhotoStudio) {
+            btnPhotoStudio.addEventListener('click', () => {
+                if (this.photoStudio?.isOpen) this.photoStudio.close();
+                else this.photoStudio?.open();
+            });
+        }
 
         this.developerPresence = new DeveloperPresenceSystem({
             onPresenceChange: (state, text) => this.onPlayerPresenceChange(state, text)
@@ -640,7 +647,8 @@ export class OpenWorld3D {
             const fpsEl = document.getElementById('top-fps-chip');
             const ftEl = document.getElementById('top-frametime-chip');
             const badgeEl = document.getElementById('top-gfx-profile-badge');
-            if (fpsEl) fpsEl.textContent = data.fps;
+            const smoothFps = Math.min(240, Math.max(1, Math.round(data.avgFps ?? data.fps ?? 60)));
+            if (fpsEl) fpsEl.textContent = smoothFps;
             if (ftEl) ftEl.textContent = data.frameTimeMs;
             if (badgeEl) badgeEl.textContent = data.profile.toUpperCase();
         };
@@ -1724,6 +1732,7 @@ export class OpenWorld3D {
 
     equipHandheldItem(itemDef) {
         if (this.isCycling) this.setCycling(false);
+        if (this.playerEmote || this.isSitting) this.cancelPlayerAction({ keepVehicle: true });
         this.unequipHandheldItem();
         itemDef = ITEM_REGISTRY[itemDef?.id ?? itemDef] ?? itemDef;
         if (!itemDef?.holdable || !this.retargeter?.mappedBones?.RightHand) return;
@@ -2187,6 +2196,13 @@ export class OpenWorld3D {
     applyGraphicsSettings(settings) {
         if (!settings) return;
         this.graphicsSettings = { ...this.graphicsSettings, ...settings };
+        if (settings.preset || settings.shaderMode || settings.platform) {
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem('teleterm_graphics_settings', JSON.stringify(this.graphicsSettings));
+                }
+            } catch (e) {}
+        }
         this.updatePcMaxEnvironmentMaterials();
 
         if (this.postProcessing && (settings.preset || settings.platform || settings.shaderMode)) {
@@ -2356,9 +2372,9 @@ export class OpenWorld3D {
         const isRealism = (mode === 'realism');
         const isEnhanced = (mode === 'enhanced' || isRealism);
 
-        // Sun corona, god rays & bloom
+        // Sun corona, god rays & bloom (hidden when volumetric shader handles light in Realism)
         if (this.sunFlareMesh) {
-            this.sunFlareMesh.visible = isEnhanced;
+            this.sunFlareMesh.visible = (mode === 'enhanced');
         }
 
         // Tone Mapping Exposure & Warmth - Calibrated eye-friendly exposure in Realism & Max modes
@@ -3204,6 +3220,12 @@ export class OpenWorld3D {
                     case 'modal-goshuincho':
                         close = () => this.goshuinchoModal?.close();
                         break;
+                    case 'modal-graphics-settings':
+                        close = () => window.graphicsManager?.close();
+                        break;
+                    case 'portal-realm-dialog':
+                        close = () => overlay.close?.();
+                        break;
                     case 'modal-zen-pomodoro':
                         close = () => this.zenGardenPomodoro?.close();
                         break;
@@ -3216,10 +3238,14 @@ export class OpenWorld3D {
                     case 'telescope-view':
                         close = () => this.closeTelescope();
                         break;
-                    default:
+                    default: {
+                        const lofiPanel = document.getElementById('lofi-vibe-panel');
                         if (this.emoteWheel?.isOpen) close = () => this.emoteWheel.close();
                         else if (window.radialEmoteWheel?.isOpen) close = () => window.radialEmoteWheel.close();
+                        else if (!overlay && lofiPanel && !lofiPanel.classList.contains('hidden')) close = () => lofiPanel.classList.add('hidden');
                         else if (!overlay && !isTextInput(e.target) && this.canCancelPlayerAction()) close = () => this.cancelPlayerAction();
+                        break;
+                    }
                 }
                 if (close && !e.repeat) {
                     e.preventDefault();
@@ -3230,7 +3256,7 @@ export class OpenWorld3D {
                 return;
             }
 
-            const closeStudio = code === 'KeyO' && overlay?.id === 'photo-studio-modal';
+            const closeStudio = (code === 'KeyO' || code === 'KeyP') && overlay?.id === 'photo-studio-modal';
             const closeEmotes = code === 'KeyG' && this.emoteWheel?.isOpen;
             if ((closeStudio || closeEmotes) && !isTextInput(e.target) && !e.repeat) {
                 e.preventDefault();
@@ -3248,7 +3274,7 @@ export class OpenWorld3D {
                 return;
             }
             const movement = movementKeys[code];
-            if (!movement && !['Space', 'KeyB', 'KeyE', 'KeyZ', 'KeyG', 'KeyO', 'KeyJ', 'KeyH'].includes(code)) return;
+            if (!movement && !['Space', 'KeyB', 'KeyE', 'KeyZ', 'KeyG', 'KeyO', 'KeyP', 'KeyJ', 'KeyH'].includes(code)) return;
             e.preventDefault();
             e.stopPropagation();
             if (e.repeat) return;
@@ -3279,7 +3305,9 @@ export class OpenWorld3D {
                     this.emoteWheel?.toggle();
                     break;
                 case 'KeyO':
-                    this.photoStudio?.open();
+                case 'KeyP':
+                    if (this.photoStudio?.isOpen) this.photoStudio.close();
+                    else this.photoStudio?.open();
                     break;
                 case 'KeyB':
                     this.trailGuide.open();
@@ -3489,6 +3517,8 @@ export class OpenWorld3D {
                     game: this
                 });
             }
+            const sunY = this.dayNightCycle?.sunDirection?.y ?? 1.0;
+            this.streamingGrass?.setDaylight?.(THREE.MathUtils.clamp((sunY + 0.08) / 0.38, 0.0, 1.0));
             this.streamingGrass?.update(delta, this.player?.position, this.getAmbientWindIntensity(), this._worldElapsedTime);
             this.landmarkActivities?.update(delta, this.player?.position, 'valley', this);
             const ambAudio = this.worldComposition?.ambientAudio;
@@ -3614,8 +3644,9 @@ export class OpenWorld3D {
         window.multiplayerClient?.projectPeerPlates?.(this.camera);
 
         // 6. Update Minecraft BSL/Complementary Sun Shader FX (Warmth, Corona & Specular Shimmer)
-        if (this.sunFlareMesh && this.graphicsSettings?.shaderMode === 'enhanced') {
-            this.updateSunShaderFx();
+        if (this.sunFlareMesh) {
+            if (this.graphicsSettings?.shaderMode === 'enhanced') this.updateSunShaderFx();
+            else this.sunFlareMesh.visible = false;
         }
         this.footfallEffects?.update(delta, this.renderer.getPixelRatio());
         if (!inForest && this.player) this.worldComposition.localLights.update(this.player.position);
@@ -3937,13 +3968,33 @@ export class OpenWorld3D {
         const x = position.x + Math.sin(viewYaw) * orbit;
         const y = this.cameraFollowY + Math.sin(this.cameraRotation.pitch) * this.cameraDistance + 1.65;
         const z = position.z + Math.cos(viewYaw) * orbit;
-        const focus = this.cameraFocus.set(position.x, this.cameraFollowY + 1.22, position.z);
+        const focusYOffset = this.isCycling ? 1.42 : 1.22;
+        const focus = this.cameraFocus.set(position.x, this.cameraFollowY + focusYOffset, position.z);
         const direction = this.cameraSweep.set(x, Math.max(y, this.getTerrainHeight(x, z) + 0.45), z).sub(focus);
         let desiredDistance = direction.length();
         direction.divideScalar(desiredDistance);
         const extraObstacles = position.x > 20 && position.z < -17 && position.z > -52 ? this.mapleCameraObstacles
             : position.z < -43 ? this.pineCameraObstacles : null;
         let clearance = this.traceCameraClearance(focus, direction, desiredDistance, extraObstacles);
+        if (this.isCycling && !this.inIsolatedRealm && this.collisionSystem?.buildings) {
+            const bx = focus.x + direction.x * clearance;
+            const bz = focus.z + direction.z * clearance;
+            const by = focus.y + direction.y * clearance;
+            for (const b of this.collisionSystem.buildings) {
+                if (bx > b.minX - 0.55 && bx < b.maxX + 0.55 && bz > b.minZ - 0.55 && bz < b.maxZ + 0.55 && by < (b.roofY ?? 6) + 0.45) {
+                    for (let t = 0.6; t < clearance; t += 0.35) {
+                        const sx = focus.x + direction.x * t;
+                        const sz = focus.z + direction.z * t;
+                        const sy = focus.y + direction.y * t;
+                        if (sx > b.minX - 0.55 && sx < b.maxX + 0.55 && sz > b.minZ - 0.55 && sz < b.maxZ + 0.55 && sy < (b.roofY ?? 6) + 0.45) {
+                            clearance = Math.max(0.95, t - 0.35);
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
         const pitch = this.cameraRotation.pitch;
         const autoFrame = !this.inIsolatedRealm && !fishing && !this.isSitting &&
             this.cameraDistance > 3 && pitch > .06;
@@ -4133,6 +4184,13 @@ export class OpenWorld3D {
                             resolvedIcon, prompt.label || (prompt.text || '').replace(/^\[E\]\s*/, ''), actionId);
                     }
                 }
+
+                // Subtle fishing cast prompt when standing near coastal pier/shore with rod equipped
+                if (!interactionCandidates.length && this.rodTipObject &&
+                    ((playerPos.z > 78 && Math.abs(playerPos.x - 10.5) < 4.5) || Math.hypot(playerPos.x - 32.2, playerPos.z + 26.0) < 4.2)) {
+                    const castLabel = i18n?.getLanguage?.() === 'vi' ? 'Quăng cần câu cá [Chuột trái]' : 'Cast Fishing Line [Left Click]';
+                    addInteractionCandidate('fish_cast_hint', null, 1.5, playerPos, playerPos.y + 1.35, 'fish', castLabel);
+                }
             }
         }
 
@@ -4275,6 +4333,8 @@ export class OpenWorld3D {
             }
         } else if (type === 'landmark_activity') {
             this.landmarkActivities?.interact?.(data, this);
+        } else if (type === 'fish_cast_hint') {
+            this.useHeldItem?.();
         } else if (type === 'seat_exit') {
             this.standUp();
         } else if (type === 'torii_warp') {
@@ -4428,14 +4488,13 @@ export class OpenWorld3D {
 
         // Update text and SVG only when the action changes. The position can change every frame.
         const i18n = window.TeleTermI18n;
-        const extraCount = Math.max(0, interactionCandidates.length - 1);
-        const contentKey = target.icon + '|' + target.actionText + '|' + i18n?.currentLang + '|' + extraCount;
+        const contentKey = target.icon + '|' + target.actionText + '|' + i18n?.currentLang;
         const contentChanged = this.promptContentKey !== contentKey;
         if (contentChanged) {
             this.promptContentKey = contentKey;
             prompt.querySelector('.interact-prompt-prefix').textContent = i18n?.t('prompt_press') ?? 'Press';
             prompt.querySelector('.interact-prompt-to').textContent = i18n?.t('prompt_to') ?? 'to';
-            prompt.querySelector('#interact-prompt-text').textContent = extraCount > 0 ? `${target.actionText} (+${extraCount})` : target.actionText;
+            prompt.querySelector('#interact-prompt-text').textContent = target.actionText;
             const svgIcon = getInteractionIcon(target.type, target.actionId || target.icon, { size: 14 }) || window.TeleTermIcons?.render(target.icon, { size: 14 }) || '';
             prompt.querySelector('#interact-prompt-icon').innerHTML = svgIcon;
             prompt.setAttribute('aria-label', target.actionText);
@@ -4463,7 +4522,9 @@ export class OpenWorld3D {
             screenY - this.promptHeight < chat.bottom && screenY > chat.top;
         const overAvatar = Math.abs(screenX - width / 2) < this.promptEdgeMargin + height * 0.10 &&
             screenY > height * 0.24 && screenY - this.promptHeight < height * 0.88;
-        const docked = this.isMobileDevice || target.type === 'seat_exit' || overAvatar || overChat || _tempProj.z < -1 || _tempProj.z > 1 ||
+        const topLeftHudZone = screenX < 290 && screenY < 260;
+        const docked = this.isMobileDevice || target.type === 'seat_exit' || overAvatar || overChat || topLeftHudZone ||
+            screenY < 112 || screenY > height - 118 || _tempProj.z < -1 || _tempProj.z > 1 ||
             Math.abs(_tempProj.x) > 0.79 || Math.abs(_tempProj.y) > 0.77 ||
             screenX < this.promptEdgeMargin || screenX > width - this.promptEdgeMargin;
         prompt.classList.toggle('docked-bottom', docked);

@@ -105,12 +105,14 @@ body.desktop-app .desktop-titlebar {
     justify-content: space-between;
     padding: 48px 56px 36px 56px;
     box-sizing: border-box;
-    /* Pure Anthropic Warm Obsidian with subtle geometric dot grid */
-    background-color: #141311;
+    /* Atmospheric Sakura-Dusk Anime Horizon blended with Warm Obsidian */
+    background-color: #161419;
     background-image: 
-        radial-gradient(ellipse at 50% 28%, rgba(218, 119, 86, 0.07) 0%, rgba(20, 19, 17, 0.94) 60%, #141311 100%),
-        radial-gradient(rgba(240, 235, 228, 0.065) 1px, transparent 1px);
-    background-size: 100% 100%, 28px 28px;
+        radial-gradient(ellipse at 50% 82%, rgba(235, 134, 108, 0.24) 0%, rgba(164, 96, 136, 0.14) 36%, rgba(22, 20, 28, 0) 68%),
+        radial-gradient(ellipse at 50% 18%, rgba(88, 126, 186, 0.18) 0%, rgba(22, 20, 28, 0) 58%),
+        linear-gradient(180deg, #131624 0%, #1d1826 52%, #2b1d24 100%),
+        radial-gradient(rgba(255, 240, 232, 0.06) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px;
     color: #f5f4ef;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     overflow: hidden;
@@ -525,9 +527,9 @@ body.desktop-app .teleterm-launcher-overlay {
 .launcher-modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(14, 13, 11, 0.78);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: rgba(18, 14, 26, 0.36);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     z-index: 99999;
     display: flex;
     align-items: center;

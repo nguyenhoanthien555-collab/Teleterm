@@ -378,6 +378,7 @@ export class PhotoStudioModal {
             body.photo-studio-open :is(#mobile-rpg-actions, #virtual-joystick-zone, #world-interact-prompt,
                 #player-inventory-hotbar, #hotbar-item-title-banner, #btn-floating-chat-open,
                 .genshin-quest-tracker, .tod-quest-toast, #trail-bearing, #campfire-lofi-badge,
+                #lofi-vibe-panel, .lofi-vibe-panel,
                 .cyber-top-nav, #desktop-titlebar) {
                 display: none !important;
             }
@@ -700,6 +701,11 @@ export class PhotoStudioModal {
             this.previousFov = cam.fov;
         }
         if (typeof document !== 'undefined') {
+            document.getElementById('lofi-vibe-panel')?.classList.add('hidden');
+            window.goshuinchoModal?.close?.();
+            window.fishDexModal?.close?.();
+            window.graphicsManager?.close?.();
+            document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch { /* ignore */ } });
             const slider = document.getElementById('studio-time-slider');
             const label = document.getElementById('studio-time-label');
             if (slider && clock) slider.value = clock.time;

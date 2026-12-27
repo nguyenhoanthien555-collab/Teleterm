@@ -89,6 +89,7 @@ class TeleTermApp {
                 }
             });
             window.graphicsManager = this.graphicsManager;
+            window.graphicsSettingsManager = this.graphicsManager;
             universalSettingsModal.init();
         } catch (err) {
             console.error('[TeleTerm Init] GraphicsSettingsManager warning:', err);

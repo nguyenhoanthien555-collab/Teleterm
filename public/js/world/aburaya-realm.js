@@ -1051,6 +1051,22 @@ export class AburayaRealm {
             });
         }
 
+        // 2F Corridor Hanging Scrolls (Kakejiku) & Cedar Pedestal Accent Pieces (0 extra draw calls)
+        for (const sx of [-8.25, -2.75, 2.75, 8.85]) {
+            timber.box(0x6e3a28, 0.86, 1.82, 0.05, sx, 7.65, -13.94);
+            timber.box(0xf4e8cd, 0.68, 1.44, 0.06, sx, 7.68, -13.92);
+            timber.box(0xc84b31, 0.24, 0.24, 0.07, sx, 7.98, -13.90);
+            brass.column(goldBrass, 0.03, 0.03, 0.96, sx, 6.72, -13.91, 6, 0, 0, Math.PI * 0.5);
+            brass.column(goldBrass, 0.03, 0.03, 0.96, sx, 8.56, -13.91, 6, 0, 0, Math.PI * 0.5);
+        }
+        for (const sz of [-3.75, 1.65]) {
+            timber.box(0x6e3a28, 0.05, 1.82, 0.86, -16.94, 7.65, sz);
+            timber.box(0xf4e8cd, 0.06, 1.44, 0.68, -16.92, 7.68, sz);
+            timber.box(0x3a645a, 0.07, 0.28, 0.22, -16.90, 7.95, sz);
+            brass.column(goldBrass, 0.03, 0.03, 0.96, -16.91, 6.72, sz, 6, Math.PI * 0.5);
+            brass.column(goldBrass, 0.03, 0.03, 0.96, -16.91, 8.56, sz, 6, Math.PI * 0.5);
+        }
+
         // =====================================================================
         // 6. RECEPTION DESK & BATH-TOKEN RACK (x = 6.2, z = 8.8)
         // =====================================================================
@@ -1178,17 +1194,17 @@ export class AburayaRealm {
         const mainWaterGeo = new THREE.PlaneGeometry(8.95, 6.95, 28, 22);
         mainWaterGeo.rotateX(-Math.PI * 0.5);
         const mainWater = new THREE.Mesh(mainWaterGeo, mainWaterMat);
-        mainWater.position.set(-4.0, 0.34, -2.5);
+        mainWater.position.set(-4.0, 0.45, -2.5);
         mainWater.renderOrder = 2;
         this.scene.add(mainWater);
 
-        // 2. Upper Private Cedar Bath Water Surface (x: 5.95..10.15, z: -8.35..-2.45, y = 0.34m)
+        // 2. Upper Private Cedar Bath Water Surface (x: 5.95..10.15, z: -8.35..-2.45, y = 0.45m)
         const privWaterMat = createBathwaterMaterial(new THREE.Vector2(0.50, 0.11));
         this.bathWaterMaterials.push(privWaterMat);
         const privWaterGeo = new THREE.PlaneGeometry(4.25, 5.95, 16, 20);
         privWaterGeo.rotateX(-Math.PI * 0.5);
         const privWater = new THREE.Mesh(privWaterGeo, privWaterMat);
-        privWater.position.set(8.05, 0.34, -5.4);
+        privWater.position.set(8.05, 0.45, -5.4);
         privWater.renderOrder = 2;
         this.scene.add(privWater);
 
@@ -1236,9 +1252,9 @@ export class AburayaRealm {
             const hoop = new THREE.Mesh(new THREE.CylinderGeometry(0.164, 0.160, 0.025, 12), hoopMat);
             hoop.position.y = 0.04;
             g.add(body, hoop);
-            g.position.set(sp.x, 0.37, sp.z);
+            g.position.set(sp.x, 0.48, sp.z);
             this.scene.add(g);
-            this.floatingBuckets.push({ group: g, baseY: 0.37, phase: sp.phase });
+            this.floatingBuckets.push({ group: g, baseY: 0.48, phase: sp.phase });
         }
     }
 
@@ -1309,6 +1325,9 @@ export class AburayaRealm {
         this._targetDeep.setHex(palette.deep);
         this._targetShallow.setHex(palette.shallow);
         this._targetSteam.setHex(palette.steam);
+        if (recipe && typeof window !== 'undefined') {
+            window.goshuinchoModal?.recordActivity?.('herbal_brew', { landmarkId: 'aburaya', recipeId: recipe.id });
+        }
 
         if (this.herbalFloatMesh) {
             this.herbalFloatMesh.visible = !!recipe;

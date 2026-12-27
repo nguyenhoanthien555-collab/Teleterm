@@ -395,9 +395,9 @@ export class PathSystem {
             mesh.geometry.dispose();
         };
 
-        // Generate Ribbon Mesh for Hilltop Branch
-        addSharedPathMesh(this.generateRibbonMesh(hillCurve, 60, 2.2, pathMat));
-        addSharedPathMesh(this.generateRibbonMesh(approach, 12, 2.12, pathMat));
+        // Generate Ribbon Mesh for Hilltop Branch (feathered round endcap at viewing pad)
+        addSharedPathMesh(this.generateRibbonMesh(hillCurve, 60, 2.2, pathMat, true));
+        addSharedPathMesh(this.generateRibbonMesh(approach, 12, 2.12, pathMat, true));
 
         // Generate Ribbon Mesh for Bamboo Forest Branch
         addSharedPathMesh(this.generateRibbonMesh(bambooCurve, 45, 2.0, pathMat, true));
@@ -428,11 +428,11 @@ export class PathSystem {
 
         // Expansion ring dirt/stone trails connecting core Valley to Aburaya, Itomori, Suzume & Umihara
         const expansionTrails = [
-            { waypoints: ABURAYA_APPROACH_TRAIL, segments: 24, width: 2.0, roundEnd: false },
-            { waypoints: ITOMORI_TRAIL, segments: 48, width: 2.1, roundEnd: false },
+            { waypoints: ABURAYA_APPROACH_TRAIL, segments: 24, width: 2.0, roundEnd: true },
+            { waypoints: ITOMORI_TRAIL, segments: 48, width: 2.1, roundEnd: true },
             { waypoints: SUZUME_BRANCH_TRAIL, segments: 14, width: 1.65, roundEnd: true },
             { waypoints: EAST_COAST_SPUR, segments: 40, width: 1.9, roundEnd: true },
-            { waypoints: CAUSEWAY_APPROACH_SPUR, segments: 18, width: 2.0, roundEnd: false }
+            { waypoints: CAUSEWAY_APPROACH_SPUR, segments: 18, width: 2.0, roundEnd: true }
         ];
         for (const spec of expansionTrails) {
             const branch = new THREE.CatmullRomCurve3(spec.waypoints.map(([x, z]) =>

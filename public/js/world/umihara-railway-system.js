@@ -2170,7 +2170,7 @@ export class UmiharaRailwaySystem {
             if (activeGame?.player) {
                 const gy = this._groundY(enodenState.x, enodenState.z);
                 activeGame.player.position.set(
-                    enodenState.x,
+                    enodenState.x - 4.6,
                     gy + 1.08,
                     enodenState.z - 0.14
                 );
@@ -2303,7 +2303,11 @@ export class UmiharaRailwaySystem {
 
         if (game?.player) {
             const gy = this._groundY(eState.x, eState.z);
-            game.player.position.set(eState.x, gy + 1.08, eState.z - 0.14);
+            game.player.position.set(
+                eState.x - 4.6,
+                gy + 1.08,
+                eState.z - 0.14
+            );
             game.player.rotation.y = eState.yaw;
             game.isGrounded = true;
             game.verticalVelocity = 0;
@@ -2317,11 +2321,11 @@ export class UmiharaRailwaySystem {
                 pitch: game.targetCameraRotation.pitch,
                 dist: game.targetCameraDistance
             };
-            // Scenic coastal window camera facing south across the ocean
-            game.targetCameraRotation.yaw = 0.0;
-            game.targetCameraRotation.pitch = 0.08;
+            // Scenic coastal angle from the north looking south across Enoden toward the ocean
+            game.targetCameraRotation.yaw = Math.PI + 0.34;
+            game.targetCameraRotation.pitch = 0.22;
             if (typeof game.targetCameraDistance === 'number') {
-                game.targetCameraDistance = 4.8;
+                game.targetCameraDistance = 9.5;
             }
         }
         this._attachEscapeExit();

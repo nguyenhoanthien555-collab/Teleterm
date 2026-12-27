@@ -485,11 +485,11 @@ function createEverAfterGroundMaps() {
             const n = macro + turf;
             const mossPatch = smoothstep(0.42, 0.72, macro + bladeStroke * 0.15);
 
-            // Deep painterly twilight emerald-indigo soil & heather turf (multiplied gently by vertex colors)
+            // Softly balanced painterly twilight emerald-indigo soil & heather turf (gentler contrast against starry sky)
             const p4 = idx * 4;
-            albedo[p4] = Math.round(clamp(158 + (n - 0.5) * 95 + (1 - mossPatch) * 28, 78, 240));
-            albedo[p4 + 1] = Math.round(clamp(174 + (n - 0.5) * 90 + mossPatch * 34 + bladeStroke * 12, 92, 248));
-            albedo[p4 + 2] = Math.round(clamp(168 + (n - 0.5) * 86 + (1 - mossPatch) * 18, 86, 240));
+            albedo[p4] = Math.round(clamp(166 + (n - 0.5) * 62 + (1 - mossPatch) * 20, 118, 224));
+            albedo[p4 + 1] = Math.round(clamp(178 + (n - 0.5) * 58 + mossPatch * 24 + bladeStroke * 10, 128, 232));
+            albedo[p4 + 2] = Math.round(clamp(176 + (n - 0.5) * 56 + (1 - mossPatch) * 16, 124, 228));
             albedo[p4 + 3] = 255;
 
             height[idx] = clamp(0.45 + (macro - 0.37) * 0.75 + (turf - 0.12) * 0.65 + bladeStroke * 0.16, 0, 1);

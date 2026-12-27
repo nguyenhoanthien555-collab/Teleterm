@@ -533,7 +533,7 @@ export class GraphicsSettingsManager {
         // Top Navigation Telemetry Chip: 1-click open to Graphics modal
         const topGfxChip = document.getElementById('top-gfx-telemetry-chip');
         if (topGfxChip) {
-            topGfxChip.addEventListener('click', () => this.openModal());
+            topGfxChip.addEventListener('click', () => this.open());
         }
 
         // Presets: Low, Medium, High, Max, Realism (Ultra+), Custom
